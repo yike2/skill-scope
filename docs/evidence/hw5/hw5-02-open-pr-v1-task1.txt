@@ -1,0 +1,250 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /open-pr                                                                      
+
+⏺ Bash(git branch --show-current && gh pr view; echo "exit=$?")
+  ⎿  feat/21-open-pr-skill
+     no pull requests found for branch "feat/21-open-pr-skill"
+     exit=1
+
+⏺ Bash(gh issue view 21; echo ---; git log --oneline main..HEAD; echo ---; git
+      diff --stat main...HEAD; echo ---; git status -sb)
+  ⎿  title:  feat(claude): /open-pr skill
+     state:  OPEN
+     author: yike2
+     … +37 lines (ctrl+o to expand)
+
+⏺ Local main may be behind origin/main (the #20 merge shows up). Let me check
+  against the remote.
+
+⏺ Bash(git fetch origin main -q && git log --oneline origin/main..HEAD; echo
+      ---; git diff --stat origin/main...HEAD; echo ---; git rev-parse main
+      origin/main)
+  ⎿  1661993 feat(claude): /open-pr skill v1 (#21)
+     5e639a4 Merge pull request #23 from yike2/feat/20-docs-mcp-server
+     f8e4530 feat(claude): Claude Code docs MCP server in .mcp.json (#20)
+     … +8 lines (ctrl+o to expand)
+
+⏺ Bash(gh pr view 23 --json state,baseRefName,mergedAt,mergeCommit; git branch
+      -r --contains 5e639a4)
+  ⎿  {
+       "baseRefName": "hw5-Yike",
+       "mergeCommit": {
+     … +7 lines (ctrl+o to expand)
+
+⏺ PR #23 was merged into hw5-Yike, not main. Let me check the branch against
+  that base.
+
+⏺ Bash(git fetch origin hw5-Yike -q && git log --oneline origin/hw5-Yike..HEAD;
+      echo ---; git diff --stat origin/hw5-Yike...HEAD; gh pr list --state all
+      --limit 8 --js…)
+  ⎿  1661993 feat(claude): /open-pr skill v1 (#21)
+     ---
+      .claude/skills/open-pr/SKILL.md | 71 ++++++++++++++++++++++++++++++++
+     … +33 lines (ctrl+o to expand)
+
+⏺ Now the checks.
+
+⏺ Bash(for c in "format:check" "lint" "typecheck"; do pnpm -s $c >/dev/null 2>&1
+      && echo "$c PASS" || echo "$c FAIL"; done; pnpm test:unit 2>&1 | tail
+      -25; echo "test…)
+  ⎿  format:check PASS
+     lint PASS
+     typecheck PASS
+     … +29 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+⏺ Bash(sed -n '/## Pull requests/,/^## [^P]/p' docs/dev/workflow.md)
+  ⎿  ## Pull requests
+
+     PRs target `main`. The body uses these sections:
+     … +3 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Here's the draft. Before you approve, there's one thing you need to decide.
+
+  Base branch: the skill and docs/dev/workflow.md both say PRs target main. But
+  this branch was cut from hw5-Yike, where PR #23 (#20, the docs MCP server) was
+  merged, and that work isn't on main yet. Against main, this PR would also
+  carry the #20 commits and the .mcp.json change. Against hw5-Yike, it has only
+  the one skill commit. I wrote the draft for hw5-Yike. Tell me if you want main
+  and I'll add the #20 commits and redo the summary.
+
+  ---
+
+  Title (37 chars): feat(claude): /open-pr skill v1 (#21)
+
+  Body:
+
+  ## Summary
+  Adds v1 of the `/open-pr` project skill (`.claude/skills/open-pr/SKILL.md`)
+  for issue #21. The
+  skill turns the current branch into a pull request that follows
+  `docs/dev/workflow.md`:
+  - It checks that the branch name matches `<type>/<issue#>-<slug>` and that no
+  PR exists yet.
+  - It reads the issue, the commits and the diff stat.
+  - It runs the checks from the Definition of Done.
+  - It builds a title in the form `type(scope): summary (#N)`, at most 72
+  characters.
+  - It fills the body sections from the PR template and ends the body with
+  `Closes #N` or `Part of #N`.
+  - It shows the draft and waits for explicit approval before it runs `gh pr
+  create`. It stays
+    read-only until then.
+
+  This replaces the PR instructions we kept repeating in every prompt.
+
+  ## Commits
+  - 1661993 feat(claude): /open-pr skill v1 (#21)
+
+  ## Checks
+  - `pnpm format:check`: pass
+  - `pnpm lint`: pass
+  - `pnpm typecheck`: pass
+  - `pnpm test:unit`: pass, 129 tests. Coverage: statements 98.55%, branches
+  81.75%,
+    functions 100%, lines 100%.
+  - `pnpm audit --audit-level high`: pass (no high/critical; 1 low, 2 moderate)
+  - Security checklist (`docs/dev/security.md`): TODO
+
+  ## Out of scope
+  - No v2 yet. These acceptance criteria are still open: "Used on at least 2
+  real tasks, with
+    session logs as evidence" and "A v2 improves on v1 based on real use; what
+  changed and why is
+    documented". This PR is the skill's first real use.
+  - No changes to `docs/dev/workflow.md` or to any package code.
+
+  ## AI Disclosure
+  - Tool: Claude Code (Claude Opus 5.5)
+  - Approx. % AI-generated: TODO
+  - Human review: TODO
+
+  Part of #21
+
+  ---
+
+  Why Part of #21: four of the six acceptance criteria are met: the file and
+  metadata, the title format, the body sections, and approval before create. The
+  two-real-uses and v2 criteria are still open.
+
+  A finding for v2: the skill hard-codes main as the base and compares with
+  main..HEAD. On this branch that silently pulled in the #20 commits. v2 could
+  detect the parent branch, or ask for the base when the diff includes commits
+  from other issues.
+
+  To create the PR, I need you to:
+  1. Pick the base: hw5-Yike or main.
+  2. Fill in the three TODOs: security checklist, % AI-generated and human
+     review.
+  3. Approve the draft, or send edits.
+
+✻ Baked for 1m 11s · done 2:43 PM
+
+※ recap: The PR draft for issue #21, the /open-pr skill v1, is ready and all checks pass. Next, pick the base branch (hw5-Yike or main), fill in the three TODOs, and approve so I can create the PR. (turn off recaps in /config)
+
+❯ 1. Base: hw5-Yike. Use gh pr create --base hw5-Yike.                          
+  2. TODOs:                                                                     
+     - Security checklist: reviewed. The skill adds no allowed-tools, runs only 
+  read-only                                                                     
+       commands until approval, and gh pr create stays behind the "ask"         
+  permission rule.                                                              
+       No secrets or Session content in the PR body.                            
+     - Approx. % AI-generated: ~90%                                             
+     - Human review: reviewed the plan, answered its open questions (unpushed   
+  branch, real                                                                  
+       check results, TODO placeholders, no attribution line), and reviewed the 
+  final                                                                         
+       SKILL.md before committing.                                              
+  3. Approved. Show me the final body once, then create the PR.                 
+
+⏺ Here's the final body. You decided on no attribution line, so I left it out.
+
+  Title: feat(claude): /open-pr skill v1 (#21)
+
+  ## Summary
+  Adds v1 of the `/open-pr` project skill (`.claude/skills/open-pr/SKILL.md`)
+  for issue #21. The
+  skill turns the current branch into a pull request that follows
+  `docs/dev/workflow.md`:
+  - It checks that the branch name matches `<type>/<issue#>-<slug>` and that no
+  PR exists yet.
+  - It reads the issue, the commits and the diff stat.
+  - It runs the checks from the Definition of Done.
+  - It builds a title in the form `type(scope): summary (#N)`, at most 72
+  characters.
+  - It fills the body sections from the PR template and ends the body with
+  `Closes #N` or `Part of #N`.
+  - It shows the draft and waits for explicit approval before it runs `gh pr
+  create`. It stays
+    read-only until then.
+
+  This replaces the PR instructions we kept repeating in every prompt.
+
+  ## Commits
+  - 1661993 feat(claude): /open-pr skill v1 (#21)
+
+  ## Checks
+  - `pnpm format:check`: pass
+  - `pnpm lint`: pass
+  - `pnpm typecheck`: pass
+  - `pnpm test:unit`: pass, 129 tests. Coverage: statements 98.55%, branches
+  81.75%,
+    functions 100%, lines 100%.
+  - `pnpm audit --audit-level high`: pass (no high/critical; 1 low, 2 moderate)
+  - Security checklist (`docs/dev/security.md`): reviewed. The skill adds no
+  `allowed-tools`. It
+    runs only read-only commands until approval, and `gh pr create` stays behind
+  the "ask"
+    permission rule. The PR body has no secrets and no Session content.
+
+  ## Out of scope
+  - No v2 yet. These acceptance criteria are still open: "Used on at least 2
+  real tasks, with
+    session logs as evidence" and "A v2 improves on v1 based on real use; what
+  changed and why is
+    documented". This PR is the skill's first real use.
+  - No changes to `docs/dev/workflow.md` or to any package code.
+
+  ## AI Disclosure
+  - Tool: Claude Code (Claude Opus 5.5)
+  - Approx. % AI-generated: ~90%
+  - Human review: reviewed the plan, answered its open questions (unpushed
+  branch, real check
+    results, TODO placeholders, no attribution line), and reviewed the final
+  SKILL.md before
+    committing.
+
+  Part of #21
+
+⏺ Bash(gh pr create --base hw5-Yike --title "feat(claude): /open-pr skill v1
+      (#21)" --body "$(cat <<'EOF'
+      ## Summary…)
+  ⎿  https://github.com/yike2/skill-scope/pull/24
+     hint: if you need to wait for this pull request to be reviewed, merged
+     , or closed before continuing, use this instead of polling:
+     … +11 lines (ctrl+o to expand)
+
+⏺ I opened the PR: https://github.com/yike2/skill-scope/pull/24
+
+  - Base: hw5-Yike, as you chose. Against that base the PR has just the one
+    skill commit, 1661993.
+  - Title: feat(claude): /open-pr skill v1 (#21)
+  - Last line: Part of #21, because two acceptance criteria are still open: at
+    least 2 real uses with Session logs, and a documented v2. This run counts as
+    the first real use.
+
+  Following your note about "no attribution line", I left out the "Generated
+  with Claude Code" footer.
+
+  A note for v2: the skill hard-codes main as the base, but this PR needed
+  hw5-Yike. If it had used main, the PR would also have picked up the #20
+  commits. v2 could ask for the base, or detect it, whenever the diff includes
+  commits from other issues.
+
+✻ Cogitated for 21s · done 2:47 PM

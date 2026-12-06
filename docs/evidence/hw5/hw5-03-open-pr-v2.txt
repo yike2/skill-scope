@@ -1,0 +1,490 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ Task: issue #21 — improve the /open-pr skill from v1 to v2, based on its      
+  first real use (PR #24).                                                      
+                                                                                
+  Findings from real use of v1:                                                 
+  1. The base branch is hard-coded to main. This branch was cut from hw5-Yike,  
+  so                                                                            
+     main..HEAD also listed commits from another issue (#20). Claude had to     
+  improvise                                                                     
+     four extra commands to detect the right base; the skill did not tell it    
+  how.                                                                          
+  2. It compared against local main without fetching, so the comparison can be  
+  stale.                                                                        
+  3. Step 9 hard-codes --base main.                                             
+                                                                                
+  Required v2 changes (keep everything else in v1 as is):                       
+  - Accept an optional base branch as an argument: /open-pr [base]. Use the     
+    claude-code-docs MCP server (not the "claude.ai Claude Docs" connector) to  
+  confirm the                                                                   
+    correct frontmatter for argument hints and argument placeholders, and cite  
+  the doc section.                                                              
+  - If no base is given: default to main, but after git fetch origin, check     
+  whether                                                                       
+    origin/<base>..HEAD contains commits whose issue number is not N. If it     
+  does, stop,                                                                   
+    list those commits, suggest the remote branch that already contains them as 
+  the base,                                                                     
+    and ask the user to choose.                                                 
+  - Always fetch first and compare against origin/<base>, never a local branch. 
+  - Use the chosen base in every comparison and in gh pr create --base <base>.  
+  - Show the chosen base at the top of the draft.                               
+                                                                                
+  Constraints:                                                                  
+  - Edit only .claude/skills/open-pr/SKILL.md. Do not create other files. Do    
+  not commit.                                                                   
+  - Keep it simple (KISS/YAGNI); do not run the subagent Feature workflow.      
+  - List anything unclear as open questions.                                    
+                                                                                
+  Show the plan, then stop and wait for my approval.                            
+
+  Read 1 file (ctrl+o to expand)
+
+  Called claude-code-docs 4 times · 1 failed (ctrl+o to expand)
+
+⏺ Docs confirmed (argument-hint + arguments/$name). Writing the plan now.
+
+⏺ Updated plan
+  ⎿  /plan to preview
+  ⎿  Rejected Claude's plan:
+     ╭─────────────────────────────────────────────────────────────────────────╮
+     │ /open-pr v2: choosable, fetched base branch (issue #21)                 │
+     │                                                                         │
+     │ Context                                                                 │
+     │                                                                         │
+     │ First real use of /open-pr v1 (PR #24) showed the base is hard-coded to │
+     │ main: the branch was cut                                                │
+     │ from hw5-Yike, so main..HEAD included #20's commits, the comparison     │
+     │ used a stale local main,                                                │
+     │ and step 9 forced --base main. v2 adds an optional base argument,       │
+     │ always fetches and compares                                             │
+     │ against origin/<base>, and stops when foreign-issue commits show the    │
+     │ default base is wrong.                                                  │
+     │                                                                         │
+     │ Only file changed: .claude/skills/open-pr/SKILL.md. No commit, no other │
+     │ files.                                                                  │
+     │                                                                         │
+     │ Doc confirmation (claude-code-docs MCP)                                 │
+     │                                                                         │
+     │ Source: https://code.claude.com/docs/en/skills                          │
+     │ - Frontmatter reference (#frontmatter-reference): argument-hint = "Hint │
+     │   shown during                                                          │
+     │   autocomplete to indicate expected arguments. Example:                 │
+     │   [issue-number]"; arguments = "Named                                   │
+     │   positional arguments for $name substitution … Names map to argument   │
+     │   positions in order."                                                  │
+     │ - Available string substitutions (#available-string-substitutions):     │
+     │   $name expands to the                                                  │
+     │   argument declared in arguments; $0 / $ARGUMENTS[0] index form also    │
+     │   exists.                                                               │
+     │ - Pass arguments to skills (#pass-arguments-to-skills): "A named        │
+     │   placeholder from the                                                  │
+     │   arguments frontmatter with no matching argument expands to an empty   │
+     │   string" (an indexed one like                                          │
+     │   $0 stays literal). → Use the named form so "no base given" reads as   │
+     │   empty, not $0.                                                        │
+     │                                                                         │
+     │ Edits to SKILL.md                                                       │
+     │                                                                         │
+     │ 1. Frontmatter: add                                                     │
+     │ argument-hint: '[base]'                                                 │
+     │ arguments: [base]                                                       │
+     │    Description: replace nothing except mention "against an optional     │
+     │    base branch (default main)".                                         │
+     │ 2. Intro: "against main" → "against a base branch ($base if given,      │
+     │    otherwise main)". Add a                                              │
+     │    line: Base argument (empty if none was given): "$base".              │
+     │ 3. New step 4 "Base" (inserted after Issue; later steps renumbered      │
+     │    5–10):                                                               │
+     │    - Run git fetch origin. Always compare against origin/<base>, never  │
+     │      a local branch.                                                    │
+     │    - If $base was given: use it; stop if git rev-parse --verify         │
+     │      origin/<base> fails.                                               │
+     │    - If not: base = main. Run git log --oneline --no-merges             │
+     │      origin/main..HEAD. If any commit                                   │
+     │      subject does not end in (#N), stop: list those commits, run        │
+     │      git branch -r --contains <newest such commit> and suggest the      │
+     │      listed remote branches (minus                                      │
+     │      origin/HEAD and this branch's own remote) as the base, then ask    │
+     │      the user to choose and wait.                                       │
+     │ 4. Commits step: main..HEAD → origin/<base>..HEAD, main...HEAD →        │
+     │    origin/<base>...HEAD.                                                │
+     │ 5. Show and stop: print Base: <base> as the first line of the draft,    │
+     │    above the title.                                                     │
+     │ 6. Create step: --base main → --base <base>.                            │
+     │ 7. Rules: unchanged (fetch is read-only for the working tree; git fetch │
+     │    only updates                                                         │
+     │    remote-tracking refs, which is consistent with "never … create or    │
+     │    edit files").                                                        │
+     │                                                                         │
+     │ Everything else in v1 stays verbatim.                                   │
+     │                                                                         │
+     │ Open questions                                                          │
+     │                                                                         │
+     │ 1. Foreign-commit test: I treat a commit as "issue ≠ N" when its        │
+     │    subject does not end in                                              │
+     │    (#N) (the commit format in workflow.md). Commits with no issue       │
+     │    number at all (e.g. a stray                                          │
+     │    fixup) also trigger the stop. OK, or only flag subjects with a       │
+     │    different (#M)?                                                      │
+     │ 2. Explicit base: when the user passes a base, I skip the               │
+     │    foreign-commit check (as the task                                    │
+     │    specifies only for the default case). Should the check run for       │
+     │    explicit bases too?                                                  │
+     │ 3. Workflow doc: docs/dev/workflow.md may say PRs always target main.   │
+     │    Out of scope per the                                                 │
+     │    "edit only SKILL.md" constraint; flag for a separate change if it    │
+     │    does.                                                                │
+     │                                                                         │
+     │ Verification                                                            │
+     │                                                                         │
+     │ - Read the final SKILL.md diff (git diff) and confirm only that file    │
+     │   changed; pnpm format:check                                            │
+     │   (Prettier covers .claude/, so keep single-quoted YAML / wrapped lines │
+     │   at 100).                                                              │
+     │ - Dry-run on this branch: /open-pr with no argument → expects fetch,    │
+     │   origin/main..HEAD, and                                                │
+     │   either a clean proceed or a stop listing foreign commits; /open-pr    │
+     │   hw5-Yike → Base: hw5-Yike                                             │
+     │   at the top of the draft. Stop at the draft; do not create a PR.       │
+     ╰─────────────────────────────────────────────────────────────────────────╯
+
+❯ Answers:                                                                      
+  1. Keep your rule: flag any commit whose subject does not end in (#N),        
+  including commits                                                             
+     with no issue number.                                                      
+  2. Run the foreign-commit check for an explicit base too.                     
+  3. Do not edit docs/dev/workflow.md (my partner's file); it is out of scope.  
+  4. Skip the dry-run: this branch already has PR #24, so the skill would stop  
+  at the                                                                        
+     existing-PR step. I will test v2 on a different branch.                    
+     Proceed with the edits to SKILL.md only, run pnpm format:check, and do not 
+  commit.                                                                       
+
+⏺ Update(.claude/skills/open-pr/SKILL.md)
+  ⎿  Added 8 lines, removed 4 lines
+       1  ---
+       2  name: open-pr
+       3 -description: Draft a pull request for the current branch follow
+         -ing docs/dev/workflow.md (title, body sections, AI Disclosure, 
+         -Closes/Part of), show it, and run gh pr create only after the u
+         -ser approves.                                                  
+       3 +description: Draft a pull request for the current branch agains
+         +t an optional base branch (default main) following docs/dev/wor
+         +kflow.md (title, body sections, AI Disclosure, Closes/Part of),
+         + show it, and run gh pr create only after the user approves.   
+       4 +argument-hint: '[base]'                                        
+       5 +arguments: [base]                                              
+       6  disable-model-invocation: true
+       7  ---
+       8 
+       9  # Open a pull request
+      10 
+       9 -Turn the current branch into a pull request against `main` that
+         - follows `docs/dev/workflow.md`.                               
+      10 -Stay read-only until the user approves the draft; the only comm
+         -and that changes anything is the                               
+      11 -final `gh pr create`.                                          
+      11 +Turn the current branch into a pull request against a base bran
+         +ch (`$base` if given, otherwise                                
+      12 +`main`) that follows `docs/dev/workflow.md`. Stay read-only unt
+         +il the user approves the draft; the                            
+      13 +only command that changes anything is the final `gh pr create`.
+      14 
+      15 +Base argument (empty if none was given): "$base"               
+      16 +                                                               
+      17  ## Steps
+      18 
+      19  1. **Branch.** Run `git branch --show-current`. Stop if the bra
+          nch is `main` or the name does not
+
+⏺ Update(.claude/skills/open-pr/SKILL.md)
+  ⎿  Added 10 lines, removed 2 lines
+      22  2. **Existing PR.** Run `gh pr view`. If it shows a PR for this
+           branch, report its URL and stop.
+      23     A non-zero exit ("no pull requests found") is the normal cas
+          e: continue.
+      24  3. **Issue.** Run `gh issue view N`. Note the issue title and i
+          ts acceptance criteria.
+      25 -4. **Commits.** Run `git log --oneline main..HEAD` and `git dif
+         -f --stat main...HEAD`. Stop if                                 
+      26 -   there are no commits. Run `git status -sb`: if the branch ha
+         -s no upstream or is ahead of it,                               
+      25 +4. **Base.** Run `git fetch origin`. Always compare against `or
+         +igin/<base>`, never a local branch.                            
+      26 +   - `<base>` is the base argument if given, otherwise `main`. 
+         +Stop if                                                        
+      27 +     `git rev-parse --verify origin/<base>` fails.             
+      28 +   - Run `git log --oneline --no-merges origin/<base>..HEAD`. I
+         +f any commit subject does not end                              
+      29 +     in `(#N)` (including commits with no issue number), stop: 
+         +list those commits, run                                        
+      30 +     `git branch -r --contains <newest such commit>`, suggest t
+         +he listed remote branches (except                              
+      31 +     `origin/HEAD` and this branch's own remote) as the base, a
+         +sk the user to choose, and wait.                               
+      32 +     Repeat this step with the chosen base.                    
+      33 +5. **Commits.** Run `git log --oneline origin/<base>..HEAD` and
+      34 +   `git diff --stat origin/<base>...HEAD`. Stop if there are no
+         + commits. Run `git status -sb`: if the branch has no upstream o
+         +r is ahead of it,                                              
+      35     stop and ask the user to push the branch, then wait.
+      36  5. **Checks.** Run each of these and record whether it passed (
+          and the coverage numbers from
+      37     `pnpm test:unit`):
+
+⏺ Update(.claude/skills/open-pr/SKILL.md)
+  ⎿  Added 1 line, removed 1 line
+      33  5. **Commits.** Run `git log --oneline origin/<base>..HEAD` and
+      34     `git diff --stat origin/<base>...HEAD`. Stop if there are no
+           commits. Run `git status -sb`: if the branch has no upstream o
+          r is ahead of it,
+      35     stop and ask the user to push the branch, then wait.
+      36 -5. **Checks.** Run each of these and record whether it passed (
+         -and the coverage numbers from                                  
+      36 +6. **Checks.** Run each of these and record whether it passed (
+         +and the coverage numbers from                                  
+      37     `pnpm test:unit`):
+      38     - `pnpm format:check`
+      39     - `pnpm lint`
+
+⏺ Now renumber the remaining steps and update references, the draft header and
+  --base.
+
+⏺ Bash(cd /Users/lyk/skill-scope/.claude/skills/open-pr && sed -i '' \
+       -e 's/^6\. \*\*Title\.\*\*/7. **Title.**/' \…)
+  ⎿  19:1. **Branch.** Run `git branch --show-current`. Stop if the branch
+     is `main` or the name does not
+     22:2. **Existing PR.** Run `gh pr view`. If it shows a PR for this bra
+     … +14 lines (ctrl+o to expand)
+  ⎿  Updated .claude/skills/open-pr/SKILL.md +7 -7
+      43 
+      44     Report real results only; if one fails, say so in the draft
+          and point it out to the user.
+      45 
+      46 -6. **Title.** Format `type(scope): summary (#N)`:              
+      46 +7. **Title.** Format `type(scope): summary (#N)`:              
+      47     - `type` from the branch: one of `feat`, `fix`, `docs`, `tes
+          t`, `refactor`, `chore`, `ci`.
+      48     - `scope` from the commits, e.g. `repo`, `claude`, `core`, `
+          session-reader`, `grader`.
+      49     - Exactly one issue number. At most 72 characters: count the
+          m and shorten the summary if
+      50       needed.
+      51 -7. **Body.** Read the PR template in `docs/dev/workflow.md` (se
+         -ction "Pull requests") and use its                             
+      51 +8. **Body.** Read the PR template in `docs/dev/workflow.md` (se
+         +ction "Pull requests") and use its                             
+      52     sections in order:
+      53     - **Summary**: what changed and why, tied to the issue.
+      54 -   - **Commits**: one line per commit from step 4.             
+      55 -   - **Checks**: the results from step 5, plus whether the secu
+         -rity checklist in                                              
+      54 +   - **Commits**: one line per commit from step 5.             
+      55 +   - **Checks**: the results from step 6, plus whether the secu
+         +rity checklist in                                              
+      56       `docs/dev/security.md` was reviewed (ask the user if unkno
+          wn; leave `TODO`).
+      57     - **Out of scope**: what the branch deliberately does not do
+          , including any acceptance
+      58       criteria it leaves unchecked.
+     ...
+      60       `Human review: TODO`. The user fills in the TODOs.
+      61     - Last line: `Closes #N` if the commits meet every acceptanc
+          e criterion, otherwise
+      62       `Part of #N`. Say which you chose and why.
+      63 -8. **Show and stop.** Print the full title and body. Ask the us
+         -er to approve or edit, and to fill                             
+      63 +9. **Show and stop.** Print the full title and body. Ask the us
+         +er to approve or edit, and to fill                             
+      64     in every `TODO`. Do nothing else until the user explicitly a
+          pproves. After any edit, show the
+      65     full draft again.
+      66 -9. **Create.** Only after approval, and only if the body contai
+         -ns no `TODO`, run:                                             
+      66 +10. **Create.** Only after approval, and only if the body conta
+         +ins no `TODO`, run:                                            
+      67 
+      68     ```sh
+      69 -   gh pr create --base main --title "<title>" --body "$(cat <<'
+         -EOF'                                                           
+      69 +   gh pr create --base <base> --title "<title>" --body "$(cat <
+         +<'EOF'                                                         
+      70     <body>
+      71     EOF
+      72     )"
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(.claude/skills/open-pr/SKILL.md)
+  ⎿  Added 1 line, removed 1 line
+      60       `Human review: TODO`. The user fills in the TODOs.
+      61     - Last line: `Closes #N` if the commits meet every acceptanc
+          e criterion, otherwise
+      62       `Part of #N`. Say which you chose and why.
+      63 -9. **Show and stop.** Print the full title and body. Ask the us
+         -er to approve or edit, and to fill                             
+      63 +9. **Show and stop.** Print `Base: <base>` as the first line, t
+         +hen the full title and body. Ask the user to approve or edit, a
+         +nd to fill                                                     
+      64     in every `TODO`. Do nothing else until the user explicitly a
+          pproves. After any edit, show the
+      65     full draft again.
+      66  10. **Create.** Only after approval, and only if the body conta
+          ins no `TODO`, run:
+
+⏺ Bash(cd /Users/lyk/skill-scope && pnpm format:check 2>&1 | tail -5)
+  ⎿  Checking formatting...
+     [warn] .claude/skills/open-pr/SKILL.md
+     [warn] Code style issues found in the above file. Run Prettier with --
+     … +2 lines (ctrl+o to expand)
+
+⏺ Bash(pnpm exec prettier --write .claude/skills/open-pr/SKILL.md && pnpm
+      format:check 2>&1 | tail -2 && git status -s && git diff)
+  ⎿  .claude/skills/open-pr/SKILL.md 185ms
+     Checking formatting...
+     All matched files use Prettier code style!
+     … +99 lines (ctrl+o to expand)
+  ⎿  Updated .claude/skills/open-pr/SKILL.md +7 -7
+      65     full draft again.
+      66  10. **Create.** Only after approval, and only if the body conta
+          ins no `TODO`, run:
+      67 
+      68 -   ```sh                                                       
+      69 -   gh pr create --base <base> --title "<title>" --body "$(cat <
+         -<'EOF'                                                         
+      70 -   <body>                                                      
+      71 -   EOF                                                         
+      72 -   )"                                                          
+      73 -   ```                                                         
+      68 +```sh                                                          
+      69 +gh pr create --base <base> --title "<title>" --body "$(cat <<'E
+         +OF'                                                            
+      70 +<body>                                                         
+      71 +EOF                                                            
+      72 +)"                                                             
+      73 +```                                                            
+      74 
+      75 -   Report the PR URL.                                          
+      75 +Report the PR URL.                                             
+      76 
+      77  ## Rules
+      78 
+
+⏺ Prettier pulled step 10's code block out of the list, because a 10. item needs
+  4-space indentation. I'll fix that and rewrap the two long lines.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(.claude/skills/open-pr/SKILL.md)
+  ⎿  Added 3 lines, removed 2 lines
+      31       `origin/HEAD` and this branch's own remote) as the base, a
+          sk the user to choose, and wait.
+      32       Repeat this step with the chosen base.
+      33  5. **Commits.** Run `git log --oneline origin/<base>..HEAD` and
+      34 -   `git diff --stat origin/<base>...HEAD`. Stop if there are no
+         - commits. Run `git status -sb`: if the branch has no upstream o
+         -r is ahead of it,                                              
+      35 -   stop and ask the user to push the branch, then wait.        
+      34 +   `git diff --stat origin/<base>...HEAD`. Stop if there are no
+         + commits. Run `git status -sb`:                                
+      35 +   if the branch has no upstream or is ahead of it, stop and as
+         +k the user to push the branch,                                 
+      36 +   then wait.                                                  
+      37  6. **Checks.** Run each of these and record whether it passed (
+          and the coverage numbers from
+      38     `pnpm test:unit`):
+      39     - `pnpm format:check`
+
+⏺ Update(.claude/skills/open-pr/SKILL.md)
+  ⎿  Added 10 lines, removed 10 lines
+      61       `Human review: TODO`. The user fills in the TODOs.
+      62     - Last line: `Closes #N` if the commits meet every acceptanc
+          e criterion, otherwise
+      63       `Part of #N`. Say which you chose and why.
+      64 -9. **Show and stop.** Print `Base: <base>` as the first line, t
+         -hen the full title and body. Ask the user to approve or edit, a
+         -nd to fill                                                     
+      65 -   in every `TODO`. Do nothing else until the user explicitly a
+         -pproves. After any edit, show the                              
+      66 -   full draft again.                                           
+      64 +9. **Show and stop.** Print `Base: <base>` as the first line, t
+         +hen the full title and body. Ask                               
+      65 +   the user to approve or edit, and to fill in every `TODO`. Do
+         + nothing else until the user                                   
+      66 +   explicitly approves. After any edit, show the full draft aga
+         +in.                                                            
+      67  10. **Create.** Only after approval, and only if the body conta
+          ins no `TODO`, run:
+      68 
+      69 -```sh                                                          
+      70 -gh pr create --base <base> --title "<title>" --body "$(cat <<'E
+         -OF'                                                            
+      71 -<body>                                                         
+      72 -EOF                                                            
+      73 -)"                                                             
+      74 -```                                                            
+      69 +    ```sh                                                      
+      70 +    gh pr create --base <base> --title "<title>" --body "$(cat 
+         +<<'EOF'                                                        
+      71 +    <body>                                                     
+      72 +    EOF                                                        
+      73 +    )"                                                         
+      74 +    ```                                                        
+      75 
+      76 -Report the PR URL.                                             
+      76 +    Report the PR URL.                                         
+      77 
+      78  ## Rules
+      79 
+
+⏺ Bash(pnpm format:check 2>&1 | tail -2 && git status -s && awk 'length > 100 &&
+      NR>5 {print NR": "length}' .claude/skills/open-pr/SKILL.md)
+  ⎿  Checking formatting...
+     All matched files use Prettier code style!
+      M .claude/skills/open-pr/SKILL.md
+
+⏺ I've made the v2 edits to .claude/skills/open-pr/SKILL.md. It's the only file
+  changed, nothing is committed, and pnpm format:check passes. I didn't dry-run
+  it, as you said; it gets its first real test on your other branch.
+
+  What changed
+  - Argument: the frontmatter now has argument-hint: '[base]' and arguments: 
+    [base]. The intro shows the argument as "$base", which is empty when no base
+    is given. The description now says "optional base branch (default main)".
+  - New step 4, Base:
+    - It runs git fetch origin first and compares only against origin/<base>,
+      never a local branch.
+    - <base> is the argument if you give one, otherwise main. The skill stops if
+      origin/<base> doesn't exist.
+    - It lists the branch's commits, skipping merge commits. This check runs
+      whether or not you passed a base.
+    - If any commit subject doesn't end in (#N), including commits with no issue
+      number, it stops and lists them. It then suggests the remote branches
+      that contain the newest of those commits as the base, asks you to choose,
+      and repeats the check with your choice.
+  - Commits step: now compares against origin/<base> instead of main.
+  - Show and stop: the draft now starts with Base: <base>.
+  - Create: gh pr create --base <base> replaces --base main.
+  - The old steps 4–9 are now 5–10, and the "from step N" cross-references are
+    updated. Everything else from v1 is unchanged.
+
+  Doc source (claude-code-docs MCP, https://code.claude.com/docs/en/skills):
+  - "Frontmatter reference" defines argument-hint (an autocomplete hint, e.g.
+    [issue-number]) and arguments (named arguments for $name substitution).
+  - "Available string substitutions" confirms that $name maps to the arguments
+    in order.
+  - "Pass arguments to skills" says a named placeholder with no matching
+    argument becomes an empty string, while an indexed one like $0 stays as
+    literal text. That's why I used the named form: with no base given, the
+    skill reads an empty value rather than a stray $0.
+
+  Formatting: running prettier --write pulled step 10's code block out of the
+  list, because a two-digit list item needs a 4-space indent. I re-indented step
+  10 by hand and rewrapped two lines that were over 100 characters.
+
+✻ Churned for 1m 2s · done 2:56 PM
