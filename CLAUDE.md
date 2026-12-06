@@ -7,8 +7,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - @docs/prd.md: product requirements, user stories, scope and what is out of scope.
 - @GLOSSARY.md: the project's terms. Use them, and avoid the alternatives it lists ("Session" not
   "transcript", "Grader" not "judge", "Evaluation Result" not "score", "Rule Item" not "rule").
-- @docs/dev/workflow.md: feature workflow, branch names, commit format, staging, PR template,
-  merging.
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
 Skill Scope evaluates how **Skills**, **Subagents** and individual **Rule Items** perform in
@@ -114,7 +112,7 @@ There is no build step: packages export their TypeScript source directly
 
 ## Feature workflow
 
-Follow the subagent-driven Feature workflow in `docs/dev/workflow.md`.
+Load the `feature` skill (`.claude/skills/feature/SKILL.md`) before building a feature, fixing a bug, creating a branch, committing, opening a PR or merging. It is the only source for the workflow, branch names, commit format, staging, PR body and merging. Users start it with `/feature <issue#>`.
 
 ## Do's and don'ts
 
@@ -154,4 +152,3 @@ Don't:
   `visual_preset: "editorial"`, run `default-light.py` after every finalize; `index.*.json`
   receipts are git-ignored).
 - `docs/tech/`: one design doc per module, written from `docs/tech/TEMPLATE.md`.
-- Git workflow (branches, commits, PRs): see `docs/dev/workflow.md`.
