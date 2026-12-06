@@ -90,7 +90,7 @@ As a developer, I want to choose the model used for grading and cap the spending
 
 ## 6. Scope
 
-**What gets evaluated**: skills, subagents and rule files (down to each Rule Item). Hooks are out of scope; whether other plugin components are included will be decided later.
+**What gets evaluated**: skills, subagents and rule files (down to each instruction in a rule file). Hooks are out of scope; whether other plugin components are included will be decided later.
 
 **Not doing**:
 - Rule syncing and distribution: existing tools such as ruler, rulesync and agentsync already do this.

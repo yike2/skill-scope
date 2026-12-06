@@ -44,6 +44,12 @@ importers:
 
   packages/core: {}
 
+  packages/grader:
+    dependencies:
+      '@skill-scope/session-reader':
+        specifier: workspace:*
+        version: link:../session-reader
+
   packages/session-reader: {}
 
 packages:
