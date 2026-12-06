@@ -13,8 +13,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
 them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
-those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core` and
-`packages/session-reader` exist.
+those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`,
+`packages/session-reader` and `packages/grader` exist.
 
 ## Core principles: KISS and YAGNI
 
@@ -59,7 +59,7 @@ Current:
 
 Planned (not created yet; don't scaffold unless the task asks):
 
-- Packages: grader, cli, daemon
+- Packages: cli, daemon
 - Local store: SQLite
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous

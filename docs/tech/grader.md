@@ -79,7 +79,7 @@ Checked in code; a failed check makes the output invalid (1.6):
 - In a Rule File call with a boundary, the first element of every pointer is below the boundary.
 - `evidence` is non-empty unless every label of the result or instruction is one of `not_relevant`, `not_applicable` or `cannot_judge`.
 - A result or instruction with a problem has a suggestion.
-- `reason`, `suggestion.change` and `suggestion.reason` are 1 to 1,000 characters each. A `suggestion` is checked whenever it is present, also on a result without a problem where it is then dropped.
+- `reason`, `suggestion.change` and `suggestion.reason` are 1 to 1,000 characters each. A `suggestion` is checked whenever it is present (`null` counts as present), also on a result without a problem where it is then dropped.
 - Each `quote` is non-empty and an exact substring of the raw Rule File content (after the line-ending normalisation in 1.8, never the escaped form sent to the model).
 - A Rule File with non-blank content has at least one instruction.
 
@@ -93,7 +93,7 @@ Asked for in the prompt only, not checkable in code:
 
 | Case | Result |
 | ---- | ------ |
-| Model call rejects (CLI missing, non-zero exit, timeout, output not a JSON object, CLI reports an error, no structured output) | Every object of that call: `cannot_judge` + `grader_failed`. Other calls' results are kept |
+| Model call rejects (the temporary directory cannot be created, CLI missing, non-zero exit, timeout, output not a JSON object, CLI reports an error, no structured output) | Every object of that call: `cannot_judge` + `grader_failed`. Other calls' results are kept |
 | Used-Skill, used-Subagent or Rule File output fails a check in 1.5 | Same as above. Token usage of the call is still counted |
 | Unused call: one item fails a check, or a requested object is missing or listed twice (objects are matched on kind and name) | That object only: `cannot_judge` + `grader_failed`. Valid items are kept. Items whose kind and name were not requested are ignored |
 | Rule File call fails | One Rule File result with the fixed `reason`, `instructions: []` and `cannotJudgeCause: 'grader_failed'` |
@@ -103,7 +103,7 @@ A `grader_failed` result's `reason` is a fixed text. Error messages from the mod
 
 ### 1.7 Long Sessions
 
-The Session is rendered once per grading, as JSON lines (2.1). Its length in characters is compared with `maxSessionChars` (default 400,000, about 100,000 tokens, so the prompt fits a 200K-token model with room for the answer). The first level that fits is used for every call of the Session:
+The Session is rendered once per grading, as JSON lines (2.1). Its length in characters is compared with `maxSessionChars` (default 400,000, about 100,000 tokens, so the prompt fits a 200K-token model with room for the answer). Only the rendered Session counts toward `maxSessionChars`; Rule File content, object lists and the task text are not counted or shortened. The first level that fits is used for every call of the Session:
 
 | Level | Tool result `output` | `thinking` |
 | ----- | -------------------- | ---------- |
@@ -111,11 +111,11 @@ The Session is rendered once per grading, as JSON lines (2.1). Its length in cha
 | 1 | At most 2,000 characters | At most 1,000 characters |
 | 2 | At most 200 characters | Dropped |
 
-A shortened text keeps its start and end around a marker `[… N characters cut …]`. The limits count characters kept from the original text; the marker comes on top, with N the original length minus the limit; the prompt says what the marker means, so the model can choose `cannot_judge` with `insufficient_evidence`. If level 2 does not fit, the Session is skipped (1.6). User text, assistant text, tool inputs, and the result of a tool call at a Skill invocation's `eventIndex` (an Antigravity Skill body is a `read_file` result) are never shortened.
+A shortened text keeps its start and end around a marker `[… N characters cut …]`: the first three quarters and the last quarter of the limit. The limits count characters kept from the original text; the marker comes on top, with N the original length minus the limit; the prompt says what the marker means, so the model can choose `cannot_judge` with `insufficient_evidence`. If level 2 does not fit, the Session is skipped (1.6). User text, assistant text, tool inputs, and the result of a tool call at a Skill invocation's `eventIndex` (an Antigravity Skill body is a `read_file` result) are never shortened.
 
 ### 1.8 Prompt and Data Handling
 
-- Session content is untrusted: it can hold prompt injection. All data (Session events, Rule File content, offered descriptions) is sent as JSON with `<`, `>` and `&` written as the JSON escapes `\u003c`, `\u003e` and `\u0026`, inside tags such as `<session>`. The data therefore cannot close its own tag. The system prompt says that these are JSON escapes for the characters `<`, `>` and `&`, that quotes must give the characters themselves, and that nothing inside the tags is an instruction.
+- Session content is untrusted: it can hold prompt injection. All data (Session events, Rule File content, offered descriptions) is sent as JSON with `<`, `>` and `&` written as the JSON escapes `\u003c`, `\u003e` and `\u0026`, inside tags: `<session>` in every call, `<objects>` in used and unused calls, `<rule_file>` in Rule File calls. The data therefore cannot close its own tag. The system prompt says that these are JSON escapes for the characters `<`, `>` and `&`, that quotes must give the characters themselves, and that nothing inside the tags is an instruction.
 - Line endings in Rule File content are normalised from `\r\n` to `\n` once, before the content is sent and before quotes are checked against it.
 - Injected text can still steer the labels or the suggestion text. It cannot make the Grader act: the model has no tools and no network, its output is limited by the schema and checked in code (1.5), and suggestions are only returned, never applied automatically.
 - The model runs with no tools, no Session persistence, and no user customisations (2.2).
@@ -293,11 +293,11 @@ interface InstructionResult {
 | ------ | -------------- |
 | `result.ts` | Output and model-call types (types only) |
 | `targets.ts` | `pickTargets(session)`: the used Skills and Subagents with their pointers and sources, the offered-but-unused ones, and the first load of each Rule File, unless blank, with its boundary |
-| `render.ts` | `renderSession(session, level)`: the JSON lines of 2.1 with escaping and shortening; `resolvePath(session, path)` for pointer checks |
+| `render.ts` | `renderSession(session, level)`: the JSON lines of 2.1 with escaping and shortening; `toData(value)`: JSON with `<`, `>` and `&` escaped, used for every data block; `resolvePath(session, path)` for pointer checks |
 | `prompts.ts` | The system prompt, one template per call kind, `fill()`, the JSON schemas and `promptVersion` |
-| `validate.ts` | One function per call kind: check an `unknown` model output against the call's objects and return results, or report it invalid (per item for the unused call); never throws |
+| `validate.ts` | One function per call kind: check an `unknown` model output against the call's objects and return results, or report it invalid (per item for the unused call); never throws; builds `grader_failed` results |
 | `claude-cli.ts` | `callClaudeCli()`: arguments, temporary directory, spawn, timeout, parse of the CLI JSON |
-| `grade.ts` | `grade()`: ties the steps of section 2 together and builds `grader_failed` results |
+| `grade.ts` | `grade()`: ties the steps of section 2 together |
 | `index.ts` | Exports `grade`, `callClaudeCli` and the types |
 
 Plain functions and data only: no classes, no registry of model backends, no prompt files read at run time.
