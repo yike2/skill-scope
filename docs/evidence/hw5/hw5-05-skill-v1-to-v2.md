@@ -50,12 +50,12 @@ Claude itself reported finding 1 as "a finding for v2" (`hw5-02-c-v1-finding.png
 Planned in plan mode, again with the `claude-code-docs` MCP server (log
 `hw5-03-open-pr-v2.txt`, plan `hw5-03-skill-v2-plan.md`).
 
-| v1 problem | v2 change |
-| --- | --- |
-| Base hard-coded to `main` | Optional argument `/open-pr [base]` via `argument-hint: '[base]'` and `arguments: [base]` |
-| Wrong base not detected | New step 4: list `origin/<base>..HEAD` without merges; if any commit subject does not end in `(#N)`, stop, list those commits, suggest the remote branches that contain them, and ask. Runs for an explicit base too. |
-| Stale local branch | Always `git fetch origin` and compare against `origin/<base>` |
-| `--base main` in `gh pr create` | Uses the chosen base and prints `Base: <base>` at the top of the draft |
+| v1 problem                      | v2 change                                                                                                                                                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Base hard-coded to `main`       | Optional argument `/open-pr [base]` via `argument-hint: '[base]'` and `arguments: [base]`                                                                                                                             |
+| Wrong base not detected         | New step 4: list `origin/<base>..HEAD` without merges; if any commit subject does not end in `(#N)`, stop, list those commits, suggest the remote branches that contain them, and ask. Runs for an explicit base too. |
+| Stale local branch              | Always `git fetch origin` and compare against `origin/<base>`                                                                                                                                                         |
+| `--base main` in `gh pr create` | Uses the chosen base and prints `Base: <base>` at the top of the draft                                                                                                                                                |
 
 A detail found through MCP: a named placeholder (`$base`) with no argument expands to an empty
 string, while an indexed one (`$0`) stays literal. v2 therefore uses the named form and prints
@@ -67,5 +67,15 @@ The v2 changes are explained in a comment on PR #24, pushed to the same PR befor
 
 On `docs/22-hw5-evidence`, cut from `hw5-Yike` (log `hw5-04-open-pr-v2-task2.txt`).
 
-[Fill in after the run: did v2 detect the #20/#21 commits and suggest `hw5-Yike`? Anything left
-to improve?]
+v2 worked as designed. After `git fetch origin` it compared against `origin/main`, found three
+commits whose subjects do not end in `(#22)` (`f8e4530` from #20, `1661993` and `8e4a9cc` from
+#21), ran `git branch -r --contains`, and stopped to ask, recommending `hw5-Yike`. Unlike v1,
+nothing was improvised: every step came from the skill.
+
+Two things to improve next (v3):
+
+- The suggested bases included `feat/21-open-pr-skill`, a remote branch that was already merged
+  but not deleted. The skill could skip merged branches, or we delete branches after merging.
+- The draft ended with Claude Code's default "Generated with Claude Code" line. The v1 plan had
+  dropped it, but the skill never said so, so the default came back. A rule in the skill would
+  keep it out.
