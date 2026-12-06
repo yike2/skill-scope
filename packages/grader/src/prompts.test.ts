@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  RULE_FILE_SCHEMA,
+  UNUSED_SCHEMA,
+  USED_SKILL_SCHEMA,
+  USED_SUBAGENT_SCHEMA,
+  fill,
+  promptVersion,
+} from './prompts.js';
+
+/** Reads a nested key path of a JSON Schema, or undefined. */
+function get(value: unknown, ...keys: string[]): unknown {
+  let current = value;
+  for (const key of keys) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+/** The property names of a schema object, in declaration order. */
+function propertyOrder(schema: unknown): string[] {
+  const properties = get(schema, 'properties');
+  return typeof properties === 'object' && properties !== null ? Object.keys(properties) : [];
+}
+
+/** Every object key anywhere in a value. */
+function allKeys(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(allKeys);
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([key, child]) => [key, ...allKeys(child)]);
+}
+
+function expectBefore(order: string[], first: string, second: string): void {
+  expect(order).toContain(first);
+  expect(order).toContain(second);
+  expect(order.indexOf(first)).toBeLessThan(order.indexOf(second));
+}
+
+describe('promptVersion', () => {
+  it('T3.1 is 12 lowercase hex characters and stable', async () => {
+    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
+    vi.resetModules();
+    const again = await import('./prompts.js');
+    expect(again.promptVersion).toBe(promptVersion);
+  });
+});
+
+describe('schemas', () => {
+  it('T3.2 put reason before every label it supports and never name a field reasoning', () => {
+    for (const schema of [USED_SKILL_SCHEMA, USED_SUBAGENT_SCHEMA]) {
+      const order = propertyOrder(schema);
+      expectBefore(order, 'reason', 'invocation');
+      expectBefore(order, 'reason', 'execution');
+    }
+
+    const item = get(UNUSED_SCHEMA, 'properties', 'items', 'items');
+    expectBefore(propertyOrder(item), 'reason', 'invocation');
+
+    expectBefore(propertyOrder(RULE_FILE_SCHEMA), 'reason', 'instructions');
+    const instruction = get(RULE_FILE_SCHEMA, 'properties', 'instructions', 'items');
+    expectBefore(propertyOrder(instruction), 'reason', 'adherence');
+
+    for (const schema of [
+      USED_SKILL_SCHEMA,
+      USED_SUBAGENT_SCHEMA,
+      UNUSED_SCHEMA,
+      RULE_FILE_SCHEMA,
+    ]) {
+      expect(allKeys(schema)).not.toContain('reasoning');
+    }
+  });
+});
+
+describe('fill', () => {
+  it('T3.3 inserts values as is, in one pass', () => {
+    const value = 'Session text with {{session}} and {{unknown}} in it.';
+
+    expect(fill('Before {{session}} after.', { session: value })).toBe(
+      'Before Session text with {{session}} and {{unknown}} in it. after.',
+    );
+    expect(fill('{{a}} then {{b}}', { a: '{{b}}', b: 'B' })).toBe('{{b}} then B');
+  });
+
+  it('T3.4 throws on a placeholder that has no value', () => {
+    expect(fill('Hello {{name}}.', { name: 'world' })).toBe('Hello world.'); // control
+    expect(() => fill('Hello {{name}} and {{missing}}.', { name: 'world' })).toThrow();
+  });
+});
