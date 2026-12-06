@@ -6,14 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - @docs/prd.md: product requirements, user stories, scope and what is out of scope.
 - @GLOSSARY.md: the project's terms. Use them, and avoid the alternatives it lists ("Session" not
-  "transcript", "Grader" not "judge", "Evaluation Result" not "score", "Rule Item" not "rule").
+  "transcript", "Grader" not "judge", "Evaluation Result" not "score").
 - @docs/dev/workflow.md: feature workflow, branch names, commit format, staging, PR template,
   merging.
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
-Skill Scope evaluates how **Skills**, **Subagents** and individual **Rule Items** perform in
-_real_ coding-agent Sessions, and compares Evaluation Results across versions of those files.
-The repo is at an early stage: the tooling skeleton, a placeholder `packages/core` and
+Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
+them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
+those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core` and
 `packages/session-reader` exist.
 
 ## Core principles: KISS and YAGNI
@@ -109,8 +109,8 @@ There is no build step: packages export their TypeScript source directly
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
   commit with the reason in the message.
 - Test data must include items that should be filtered out, not only the happy path: e.g.
-  Sessions from before installation, Skills that were never relevant, Rule Items that don't
-  apply, malformed log lines, excerpts the user did not approve.
+  Sessions from before installation, Skills that were never relevant, instructions in a Rule File
+  that don't apply, malformed log lines, excerpts the user did not approve.
 
 ## Feature workflow
 

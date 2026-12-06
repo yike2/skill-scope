@@ -9,8 +9,8 @@ A Session Reader turns one agent's Session log into one agent-independent `Sessi
 | Does | Does not |
 | ---- | -------- |
 | Read one Session whose path the caller gives | Find Sessions or skip Sessions from before installation (CLI / daemon) |
-| Convert the agent's records into the common `Session` shape | Decide which part of a Session concerns which Skill, Subagent or Rule Item (Grader) |
-| Nest each Subagent's Session under the tool call that spawned it | Split a Rule File into Rule Items |
+| Convert the agent's records into the common `Session` shape | Decide which part of a Session concerns which Skill, Subagent or Rule File (Grader) |
+| Nest each Subagent's Session under the tool call that spawned it | Pick out the individual instructions in a Rule File (Grader) |
 | Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Record versions of Skills, Subagents or Rule Files (the Session start hook) |
 | Skip bad lines and unknown records, and report them as warnings | Read files outside the agent's own Session log (no `SKILL.md`, no Claude Code `tool-results/`) |
 

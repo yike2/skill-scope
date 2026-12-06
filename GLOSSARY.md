@@ -14,12 +14,8 @@ _Avoid_: tool, prompt
 A named agent definition that the main agent can delegate a task to.
 
 **Rule File**:
-An instruction file loaded in every session, such as `CLAUDE.md` or `AGENTS.md`.
+An instruction file loaded in every session, such as `CLAUDE.md` or `AGENTS.md`. Evaluation goes down to the individual instructions inside it rather than the file as a whole.
 _Avoid_: memory file, config
-
-**Rule Item**:
-A single instruction inside a **Rule File**. Evaluation goes down to individual items rather than the file as a whole.
-_Avoid_: rule, point, line
 
 ### Observation and evaluation
 
@@ -28,7 +24,7 @@ One complete record of a user working with a coding agent, from the first input 
 _Avoid_: conversation, trace, transcript, run
 
 **Evaluation Result**:
-Skill Scope's evaluation of how a **Skill**, **Subagent** or **Rule Item** performed in real use; the core output of the system.
+Skill Scope's evaluation of how a **Skill**, **Subagent** or **Rule File** performed in real use; the core output of the system.
 _Avoid_: score, report, verdict
 
 **Grader**:
@@ -45,6 +41,5 @@ The CLI connects to the team server; after each session a background process gra
 
 ## Relationships
 
-- A **Rule File** contains many **Rule Items**
 - A **Session** records the versions of the skills, subagents and rule files in effect when it started
-- The **Grader** produces **Evaluation Results** for **Skills**, **Subagents** and **Rule Items** from **Sessions**
+- The **Grader** produces **Evaluation Results** for **Skills**, **Subagents** and **Rule Files** from **Sessions**
