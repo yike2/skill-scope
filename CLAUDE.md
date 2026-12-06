@@ -7,32 +7,47 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - @docs/prd.md: product requirements, user stories, scope and what is out of scope.
 - @GLOSSARY.md: the project's terms. Use them, and avoid the alternatives it lists ("Session" not
   "transcript", "Grader" not "judge", "Evaluation Result" not "score", "Rule Item" not "rule").
-- @docs/dev/workflow.md: branch names, commit format, staging, PR template, merging, evidence.
+- @docs/dev/workflow.md: feature workflow, branch names, commit format, staging, PR template,
+  merging.
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
 Skill Scope evaluates how **Skills**, **Subagents** and individual **Rule Items** perform in
 _real_ coding-agent Sessions, and compares Evaluation Results across versions of those files.
-The repo is at an early stage: only the tooling skeleton and a placeholder `packages/core` exist.
+The repo is at an early stage: the tooling skeleton, a placeholder `packages/core` and
+`packages/session-reader` exist.
+
+## Core principles: KISS and YAGNI
+
+These come first. When another rule or a skill pulls toward more, they win.
+
+- **KISS**: choose the simplest design that meets the current task. Plain functions and data over
+  classes, layers and patterns; one obvious way over a configurable one.
+- **YAGNI**: build only what the current task and its tests require. Add options, extension
+  points, abstractions and generalisations (other agents, the daemon, the server) only when a task
+  asks for them.
+- In review, code the task does not need is a finding, and removing it is the fix.
 
 ## Architecture decisions
 
 - **Two run modes.**
-  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the Adapter
-    and the Grader directly; results stay in the local store; no background process.
+  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the Session
+    Reader and the Grader directly; results stay in the local store; no background process.
   - **Runtime connected mode**: Local mode plus a background Runtime daemon. The CLI logs in
     through the browser to get a token; the daemon registers with the team server, queues each
-    finished Session, runs Adapter → Grader, enforces the spending cap and uploads results read
-    from the local store.
+    finished Session, runs Session Reader → Grader, enforces the spending cap and uploads results
+    read from the local store.
 - **Grading is local.** The Grader runs on the user's machine with the user's own model key.
 - **Raw Sessions never leave the machine.** The server receives only Evaluation Results and
   excerpts the user explicitly approved. Never design a code path that uploads raw Session
   content, code or model keys.
 - **Versions are recorded at Session start** by a hook (Skill, Subagent and Rule File versions).
   Sessions from before installation are not processed.
-- **Agents:** Claude Code only for now; the PRD lists the longer-term batch. Other agents plug in
-  later through the same adapter interface, so keep agent-specific parsing inside the adapter.
+- **Agents:** Claude Code and Antigravity for now; the PRD lists the longer-term batch. Other
+  agents plug in later as another plain Session Reader function returning the same `Session`
+  shape (`docs/tech/session-reader.md`), so keep agent-specific parsing inside that agent's
+  Session Reader.
 - Agent log formats and hook mechanisms are not stable public interfaces; treat parsing as
-  fallible and test adapters against real logs.
+  fallible and test Session Readers against real logs.
 
 ## Tech stack
 
@@ -44,7 +59,7 @@ Current:
 
 Planned (not created yet; don't scaffold unless the task asks):
 
-- Packages: adapter, grader, cli, daemon
+- Packages: grader, cli, daemon
 - Local store: SQLite
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
@@ -97,6 +112,10 @@ There is no build step: packages export their TypeScript source directly
   Sessions from before installation, Skills that were never relevant, Rule Items that don't
   apply, malformed log lines, excerpts the user did not approve.
 
+## Feature workflow
+
+Follow the subagent-driven Feature workflow in `docs/dev/workflow.md`.
+
 ## Do's and don'ts
 
 Do:
@@ -111,7 +130,7 @@ Don't:
 - Read or print `.env` files, tokens, model keys or other secrets.
 - Work around the permission rules in `.claude/settings.json` (shared; personal overrides go in
   the git-ignored `.claude/settings.local.json`).
-- Commit, push or merge without explicit approval.
+- Commit, push or merge without explicit approval (except the Feature workflow commits).
 - Edit `docs/` or `GLOSSARY.md` unless the task is about them. `docs/`, `GLOSSARY.md` and
   `pnpm-lock.yaml` are excluded from Prettier and ESLint on purpose: never reformat them.
 - Scaffold planned packages or pick a deployment target unprompted.
@@ -134,5 +153,5 @@ Don't:
   diagram, edit `candidate.json` and re-finalize in place, `meta.locale: "en"`,
   `visual_preset: "editorial"`, run `default-light.py` after every finalize; `index.*.json`
   receipts are git-ignored).
-- `docs/evidence/`: session logs and screenshots per assignment.
+- `docs/tech/`: one design doc per module, written from `docs/tech/TEMPLATE.md`.
 - Git workflow (branches, commits, PRs): see `docs/dev/workflow.md`.
