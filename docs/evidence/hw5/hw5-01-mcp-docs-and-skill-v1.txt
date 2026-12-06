@@ -1,0 +1,311 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ Task: issue #21 — create a Claude Code skill /open-pr in                      
+  .claude/skills/open-pr/SKILL.md.                                              
+                                                                                
+  Step 1 — research with MCP (required):                                        
+  Use the claude-code-docs MCP server (project scope, from .mcp.json) to look   
+  up the current                                                                
+  skill format: file location, required and optional frontmatter fields (name,  
+  description, and                                                              
+  any fields that control invocation or allowed tools), and how arguments are   
+  passed. Do NOT use                                                            
+  the "claude.ai Claude Docs" connector; that is a different tool. Quote the    
+  doc pages you used                                                            
+  in the plan.                                                                  
+                                                                                
+  Step 2 — read project rules:                                                  
+  Read CLAUDE.md and docs/dev/workflow.md (branches, commits, PR template, AI   
+  Disclosure).                                                                  
+                                                                                
+  Step 3 — the skill must:                                                      
+  - Detect the current branch and the issue number from the branch name         
+  (<type>/<issue#>-<slug>).                                                     
+  - Read the issue with gh issue view to understand its acceptance criteria.    
+  - List the commits on this branch that are not on the base branch.            
+  - Draft the PR title (type(scope): summary (#issue), max 72 chars) and the    
+  body with the                                                                 
+    sections from docs/dev/workflow.md, ending with Closes #N or Part of #N.    
+  - Show the full draft and STOP until the user approves; only then run gh pr   
+  create.                                                                       
+  - Never commit, merge, force-push, or edit files; never include secrets in    
+  the PR body.                                                                  
+  - Write everything in English.                                                
+                                                                                
+  Constraints:                                                                  
+  - This is a Claude Code configuration file, not product code: do not run the  
+  subagent                                                                      
+    Feature workflow from docs/dev/workflow.md. Keep it simple (KISS/YAGNI).    
+  - You may create only .claude/skills/open-pr/SKILL.md. Do not modify any      
+  other file.                                                                   
+  - Do not commit.                                                              
+  - List anything unclear as open questions instead of guessing.                
+                                                                                
+  Show the plan, then stop and wait for my approval.                            
+
+  Read 1 file, called claude-code-docs (ctrl+o to expand)
+
+⏺ Bash(ls -la .claude .claude/skills 2>/dev/null; cat .claude/settings.json; gh
+      issue view 21)
+  ⎿  .claude:
+     total 16
+     drwxr-xr-x   4 lyk  staff   128 Dec  6 14:18 .
+     … +92 lines (ctrl+o to expand)
+
+  Called claude-code-docs 4 times (ctrl+o to expand)
+
+⏺ Docs research and workflow reading are done; writing the plan now.
+
+⏺ Updated plan
+  ⎿  /plan to preview
+  ⎿  Rejected Claude's plan:
+     ╭─────────────────────────────────────────────────────────────────────────╮
+     │ Plan: /open-pr skill (issue #21)                                        │
+     │                                                                         │
+     │ Context                                                                 │
+     │                                                                         │
+     │ Issue #21 asks for a project skill that turns the current branch into a │
+     │ PR following                                                            │
+     │ docs/dev/workflow.md, so the PR instructions stop being retyped in      │
+     │ every prompt. Acceptance                                                │
+     │ criteria (from gh issue view 21): skill at                              │
+     │ .claude/skills/open-pr/SKILL.md with name +                             │
+     │ description; title type(scope): summary (#issue) ≤ 72 chars; body with  │
+     │ Summary / Commits /                                                     │
+     │ Checks / Out of scope / AI Disclosure ending in Closes #N / Part of #N; │
+     │ draft shown and                                                         │
+     │ approved before gh pr create. (The "used on 2 real tasks" and "v2"      │
+     │ criteria are later work,                                                │
+     │ not this change.)                                                       │
+     │                                                                         │
+     │ Docs used (claude-code-docs MCP server)                                 │
+     │                                                                         │
+     │ - /en/skills → Frontmatter reference: all fields optional, description  │
+     │   recommended;                                                          │
+     │   name defaults to the directory name; disable-model-invocation: true = │
+     │   "Claude can't invoke                                                  │
+     │   the skill on its own. Use this for workflows with side effects … like │
+     │   /commit, /deploy";                                                    │
+     │   allowed-tools pre-approves tools only for the invoking turn;          │
+     │   argument-hint, arguments.                                             │
+     │ - /en/skills → Pass arguments to skills / Available string              │
+     │   substitutions: $ARGUMENTS,                                            │
+     │   $0/$ARGUMENTS[N], named $name; if no placeholder, args are appended   │
+     │   as ARGUMENTS: ….                                                      │
+     │ - /en/skills → Inject dynamic context: !`cmd` runs before the prompt is │
+     │   sent.                                                                 │
+     │ - /en/glossary#skill and /en/large-codebases: project skills live at    │
+     │   .claude/skills/<name>/SKILL.md and are invoked as /<name>.            │
+     │ - /en/claude-directory#frontmatter-fields-by-file: field list for       │
+     │   skills/<name>/SKILL.md.                                               │
+     │                                                                         │
+     │ File to create (only this one)                                          │
+     │                                                                         │
+     │ .claude/skills/open-pr/SKILL.md                                         │
+     │                                                                         │
+     │ Frontmatter                                                             │
+     │                                                                         │
+     │ ---                                                                     │
+     │ name: open-pr                                                           │
+     │ description: Draft a pull request for the current branch following      │
+     │ docs/dev/workflow.md (title, body sections, AI Disclosure, Closes/Part  │
+     │ of), show it, and run gh pr create only after the user approves.        │
+     │ disable-model-invocation: true                                          │
+     │ ---                                                                     │
+     │ - disable-model-invocation: true: creating a PR is an outward-facing    │
+     │   side effect; only the                                                 │
+     │   user starts it with /open-pr.                                         │
+     │ - No allowed-tools: the read-only commands it needs (git branch         │
+     │   --show-current, git log *,                                            │
+     │   git diff *, gh issue view *, gh pr view *) are already allowed in     │
+     │   .claude/settings.json, and gh pr create * stays in ask, giving a      │
+     │   second approval gate.                                                 │
+     │ - No arguments (YAGNI); base branch is always main per workflow.md.     │
+     │                                                                         │
+     │ Body (English, plain numbered steps)                                    │
+     │                                                                         │
+     │ 1. Branch: git branch --show-current. Stop if on main or the name       │
+     │    doesn't match                                                        │
+     │    <type>/<issue#>-<slug>; extract type and issue number N.             │
+     │ 2. Existing PR: gh pr view — if a PR already exists for the branch,     │
+     │    report its URL and stop.                                             │
+     │ 3. Issue: gh issue view N; note title and acceptance criteria.          │
+     │ 4. Commits: git log --oneline main..HEAD (and git diff --stat           │
+     │    main...HEAD for the                                                  │
+     │    summary). Stop if there are none. Check the branch is pushed and up  │
+     │    to date with its                                                     │
+     │    upstream (git status -sb); if not, stop and ask the user to push     │
+     │    (see Q1).                                                            │
+     │ 5. Title: type(scope): summary (#N); type from the branch (one of feat, │
+     │    fix, docs, test,                                                     │
+     │    refactor, chore, ci), scope from the commits (e.g. claude, core),    │
+     │    exactly one issue                                                    │
+     │    number, ≤ 72 chars (count it; shorten the summary if needed).        │
+     │ 6. Body: the exact template from docs/dev/workflow.md (read it at run   │
+     │    time rather than                                                     │
+     │    copying it, so the skill follows the doc if it changes):             │
+     │    - Summary: what changed and why, tied to the issue.                  │
+     │    - Commits: one line per commit from step 4.                          │
+     │    - Checks: per Q2.                                                    │
+     │    - Out of scope: what the branch deliberately doesn't do, incl.       │
+     │      unchecked acceptance criteria.                                     │
+     │    - AI Disclosure: Tool = Claude Code + current model; % and Human     │
+     │      review per Q3.                                                     │
+     │    - Last line Closes #N if the commits meet all acceptance criteria,   │
+     │      else Part of #N; say                                               │
+     │      which and why.                                                     │
+     │    - Append the PR attribution line from the system reminder.           │
+     │ 7. Show and stop: print the full title and body; ask for approval or    │
+     │    edits; do nothing else                                               │
+     │    until the user explicitly approves. Re-show after edits.             │
+     │ 8. Create: only after approval, gh pr create --base main --title "…"    │
+     │    --body "$(cat <<'EOF' … EOF)"                                        │
+     │    (heredoc, no temp file). Report the PR URL.                          │
+     │                                                                         │
+     │ Rules section                                                           │
+     │                                                                         │
+     │ - Never commit, merge, push with --force, rebase, or edit/create files. │
+     │ - Never put secrets, tokens, model keys, .env content, raw Session      │
+     │   content or full diffs in                                              │
+     │   the PR body; summarise instead.                                       │
+     │ - Write everything in English; use GLOSSARY.md terms.                   │
+     │                                                                         │
+     │ Open questions                                                          │
+     │                                                                         │
+     │ 1. Unpushed branch: should the skill stop and ask the user to push      │
+     │    (recommended; keeps it                                               │
+     │    read-only until gh pr create), or run a plain git push -u origin     │
+     │    <branch> after approval?                                             │
+     │ 2. Checks section: should the skill run pnpm format:check / lint /      │
+     │    typecheck / test:unit / audit and report real results (recommended:  │
+     │    the body must be truthful; all are allowed in                        │
+     │    settings), or leave the list for the user to fill?                   │
+     │ 3. AI Disclosure % and Human review: leave as TODO placeholders the     │
+     │    user fills in at                                                     │
+     │    the approval step (recommended), or have Claude estimate?            │
+     │ 4. Is the PR attribution line wanted in addition to the AI Disclosure   │
+     │    section?                                                             │
+     │                                                                         │
+     │ Verification                                                            │
+     │                                                                         │
+     │ - Read the file back; confirm frontmatter starts on line 1 and parses   │
+     │   (only name,                                                           │
+     │   description, disable-model-invocation).                               │
+     │ - pnpm format:check (Prettier also covers .claude/) — fix formatting if │
+     │   it fails.                                                             │
+     │ - git status shows only the new file; nothing committed.                │
+     │ - Manual dry run (by the user): type /open-pr on this branch, check it  │
+     │   stops at the draft.                                                   │
+     ╰─────────────────────────────────────────────────────────────────────────╯
+
+❯ Answers and changes:                                                          
+  1. Unpushed branch: stop and ask the user to push. The skill stays read-only  
+  until gh pr create.                                                           
+  2. Checks: run pnpm format:check, pnpm lint, pnpm typecheck, pnpm test:unit   
+  and                                                                           
+     pnpm audit --audit-level high, and report the real results in the Checks   
+  section.                                                                      
+  3. AI Disclosure % and Human review: leave TODO placeholders for the user to  
+  fill in at the                                                                
+     approval step. Never run gh pr create while the body still contains TODO.  
+  4. Do not append the attribution line; the AI Disclosure section covers it.   
+  Remove that bullet.                                                           
+  5. Step 2: if gh pr view finds no PR for the branch (non-zero exit), that is  
+  the normal case;                                                              
+     continue instead of stopping.                                              
+     Keep everything else, including base = main. Create only                   
+  .claude/skills/open-pr/SKILL.md,                                              
+     run the verification steps, and do not commit.                             
+
+⏺ Write(.claude/skills/open-pr/SKILL.md)
+  ⎿  Wrote 70 lines to .claude/skills/open-pr/SKILL.md
+       1 ---
+       2 name: open-pr
+       3 description: Draft a pull request for the current branch followi
+         ng docs/dev/workflow.md (title, body sections, AI Disclosure, Cl
+         oses/Part of), show it, and run gh pr create only after the user
+          approves.
+       4 disable-model-invocation: true
+       5 ---
+       6 
+       7 # Open a pull request
+     … +63 lines (ctrl+o to expand)
+
+⏺ Bash(head -1 .claude/skills/open-pr/SKILL.md && pnpm exec prettier --check
+      .claude/skills/open-pr/SKILL.md; pnpm format:check 2>&1 | tail -3; git
+      status --short)
+  ⎿  ---
+     Checking formatting...
+     [warn] .claude/skills/open-pr/SKILL.md
+     … +7 lines (ctrl+o to expand)
+
+⏺ Bash(cp .claude/skills/open-pr/SKILL.md
+      /private/tmp/claude-501/s/673207337573/scratchpad/before.md && pnpm exec
+      prettier --write .claude/skills/open-pr/SKILL.md &&…)
+  ⎿  .claude/skills/open-pr/SKILL.md 157ms
+     32a33
+     >
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated .claude/skills/open-pr/SKILL.md +1
+      30     - `pnpm audit --audit-level high`
+      31 
+      32     Report real results only; if one fails, say so in the draft
+          and point it out to the user.
+      33 +                                                               
+      34  6. **Title.** Format `type(scope): summary (#N)`:
+      35     - `type` from the branch: one of `feat`, `fix`, `docs`, `tes
+          t`, `refactor`, `chore`, `ci`.
+      36     - `scope` from the commits, e.g. `repo`, `claude`, `core`, `
+          session-reader`, `grader`.
+
+⏺ I've created .claude/skills/open-pr/SKILL.md, with your five answers applied.
+  It's the only file I added or changed, and nothing is committed. I haven't run
+  /open-pr itself yet, so the next step is for you to try it on this branch.
+
+  Header settings (taken from /en/skills in the claude-code-docs server):
+  - name: open-pr and description set as planned.
+  - disable-model-invocation: true, because creating a PR has side effects. Only
+    you can start it, by typing /open-pr.
+  - No allowed-tools. The read-only git and gh commands it uses are already
+    allowed in .claude/settings.json. gh pr create stays on the "ask" list
+    there, so you also get a permission prompt before the PR is created.
+  - No arguments. The base branch is always main.
+
+  What the skill does, in order:
+  1. Reads the branch name, which must look like <type>/<issue#>-<slug>.
+  2. Runs gh pr view. If a PR already exists, it reports the link and stops; a
+     non-zero exit (no PR yet) is the normal case and it continues.
+  3. Reads the issue with gh issue view N.
+  4. Lists the branch's commits with git log main..HEAD. If the branch isn't
+     pushed or is ahead of the remote, it stops and asks you to push.
+  5. Runs the five checks (pnpm format:check, lint, typecheck, test:unit, audit 
+     --audit-level high) and puts the real results in the Checks section.
+  6. Drafts the title (at most 72 characters).
+  7. Drafts the body using the sections it reads from docs/dev/workflow.md at
+     run time:
+     - AI Disclosure % and Human review are left as TODO for you to fill in.
+     - The last line is Closes #N or Part of #N, with the reason it chose that
+       one.
+     - There is no attribution line.
+  8. Shows the full draft and stops until you approve.
+  9. Runs gh pr create --base main only after you approve, and never while the
+     body still contains TODO.
+
+  Rules in the skill: it never commits, merges, rebases, force-pushes or edits
+  files, and never puts secrets, raw Session content or full diffs in the PR
+  body.
+
+  One addition you didn't ask for: the Checks section also says whether the
+  docs/dev/security.md checklist was reviewed, because the template asks for it.
+  If the skill doesn't know, it leaves a TODO for you to fill in.
+
+  Verification:
+  - The header starts on line 1.
+  - pnpm format:check failed the first time over one missing blank line. I fixed
+    it with Prettier and it now passes.
+  - git status shows only the new .claude/skills/ folder.
+
+✻ Sautéed for 37s · done 2:34 PM
