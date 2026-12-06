@@ -6,6 +6,9 @@
 // read. The ANTHROPIC_API_KEY value is echoed to stderr in every mode, inside the stdout text in
 // 'not-json' and 'exit1', and as an extra top-level field of the success JSON. A key without the
 // test prefix (for example a real one) makes it exit 2 before it saves or echoes anything.
+// 'grandchild' starts a detached process that inherits stdout and records its pid as
+// grandchildPid, then hangs, so stdout stays open after the fake itself is killed.
+import { spawn } from 'node:child_process';
 import { statSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { setInterval } from 'node:timers';
@@ -87,6 +90,16 @@ switch (mode) {
   case 'hang':
     setInterval(() => {}, 1000);
     break;
+  case 'grandchild': {
+    // The grandchild ends by itself after 30 s, in case a test fails to kill it.
+    const grandchild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+      detached: true,
+      stdio: ['ignore', 'inherit', 'ignore'],
+    });
+    save({ stdin, grandchildPid: grandchild.pid });
+    setInterval(() => {}, 1000);
+    break;
+  }
   case 'sigterm':
     process.kill(process.pid, 'SIGTERM');
     break;

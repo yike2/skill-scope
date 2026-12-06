@@ -33,6 +33,7 @@ interface FakeRecord {
   cwdMode: number;
   apiKey: string;
   stdin?: string;
+  grandchildPid?: number;
 }
 
 let work: string;
@@ -46,6 +47,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Kill a grandchild left by the 'grandchild' mode (T5.20).
+  if (existsSync(recordPath)) {
+    const { grandchildPid } = JSON.parse(readFileSync(recordPath, 'utf8')) as FakeRecord;
+    if (grandchildPid !== undefined) {
+      try {
+        process.kill(grandchildPid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    }
+  }
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   rmSync(work, { recursive: true, force: true });
@@ -202,6 +214,40 @@ describe('failures', () => {
     expect(code).toBe('ESRCH');
     expect(existsSync(record.cwd)).toBe(false);
   }, 10_000);
+
+  it('T5.20 rejects on timeout in bounded time when a grandchild keeps stdout open', async () => {
+    const timeoutMs = 500;
+    const started = Date.now();
+    const notSettled = new Promise<Error>((resolve) =>
+      setTimeout(() => resolve(new Error('did not settle')), timeoutMs + 2000),
+    );
+
+    const error = await Promise.race([
+      rejection(run('grandchild', REQUEST, timeoutMs)),
+      notSettled,
+    ]);
+
+    expect(error.message).toBe('claude timed out');
+    expect(Date.now() - started).toBeLessThan(timeoutMs + 2000);
+    expect(readRecord().grandchildPid).toBeTypeOf('number');
+  }, 10_000);
+
+  it('T5.21 rejects with a fixed message when the temporary directory cannot be created', async () => {
+    const marker = 'MISSING-TMPDIR-MARKER-7a2b';
+    const missing = join(work, marker, 'deeper');
+    vi.stubEnv('TMPDIR', missing);
+
+    const error = await rejection(run('success'));
+
+    expectFixed(error.message);
+    const everything = inspect(error, { showHidden: true, depth: null });
+    expect(everything).not.toContain(marker);
+    expect(everything).not.toContain(work);
+    for (const name of Object.getOwnPropertyNames(error)) {
+      const value: unknown = (error as unknown as Record<string, unknown>)[name];
+      expect(inspect(value, { showHidden: true, depth: null })).not.toContain(marker);
+    }
+  });
 
   it('T5.8 rejects when the CLI is killed by a signal, naming it', async () => {
     expectFixed((await rejection(run('sigterm'))).message, / SIGTERM$/);
