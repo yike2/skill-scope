@@ -22,7 +22,7 @@ The JSON is the shape the CLI and benchmark reuse; the Markdown is built from it
 - Results without a problem (`used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge`) are only counted.
 - Every result is counted, problems included: per Skill and Subagent, the `invocation` and `execution` labels; per Rule File, the `adherence` of every instruction of every result. Only labels with a count above 0 are listed, in the label order of `docs/tech/grader.md` 1.4.
 - `graderFailed` counts results with `cannotJudgeCause: 'grader_failed'`. A failed Rule File result has no instructions, so it shows only in `sessions` and `graderFailed`.
-- A Skill's or Subagent's `quote` comes from its quotable text (`docs/tech/grader.md` 1.4): its description, and for a used Skill also the result of the call at a use and the meta user event right after it. Both of these sources apply to every agent.
+- A Skill's or Subagent's `quote` comes from its quotable text (`docs/tech/grader.md` 1.4): its description, and for a used Skill also the result of the call at a use and the first user event after the use when that event is meta. Both of these sources apply to every agent.
 - The full content of the evaluated files is not recorded. A quote that is no longer in the current file shows that the result came from an older version.
 
 ### 1.3 Merging
@@ -89,7 +89,7 @@ Use when the user wants to stress-test a plan
 
 What the agent did:
 
-- Session `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00` at [3], [4] (missed): The user asked at [3] to poke holes in the plan; the agent answered at [4] without loading the Skill.
+- Session `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00` at [3], [4] (missed): The user asked at \[3\] to poke holes in the plan; the agent answered at \[4\] without loading the Skill.
 
 Likely cause:
 
@@ -97,7 +97,7 @@ Likely cause:
 
 Suggested change:
 
-- Session `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00`: Add "poke holes in" to the description. Why: the user's wording at [3] did not match it.
+- Session `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00`: Add "poke holes in" to the description. Why: the user's wording at \[3\] did not match it.
 
 ### Without problems
 
@@ -117,10 +117,11 @@ Suggested change:
 ````
 
 - Sections always come in the order Conditions, Skills, Subagents, Rule Files. A kind with no objects shows "None graded." (an Antigravity Session has no Rule Files; this does not claim that none exist).
-- The Skipped Sessions line shows "none" when there are none.
-- An object with a problem gets a heading, a counts line and its problems. An object without a problem is one line under "Without problems".
-- Counts line: the number of Sessions, then per label field the labels and counts, then "Grader failed: N." when above 0.
-- A problem without a quote shows "Quote: none." An occurrence without a `cause` or `suggestion` (Grader output from before they existed) is left out of that part.
+- Conditions: "Grader model" and "Prompt version" become "Grader models" and "Prompt versions" when there is more than one value. Several values, Session IDs or skipped entries are joined with ", ". With no value the line shows "none": "- Grader model: none", "- Graded Sessions (0): none", "- Skipped Sessions (0): none".
+- An object with a problem gets a heading, a counts line and its problems, numbered "Problem 1", "Problem 2", … within that object. An object without a problem is one line under "Without problems"; that heading is left out when a kind has no such object.
+- Counts line: "1 Session." or "N Sessions.", then per label field the labels and counts, then "Grader failed: N." when above 0.
+- An occurrence's labels are written in parentheses joined with ", ", for example "(unwarranted, not_followed)".
+- A problem without a quote shows "Quote: none." An occurrence without a `cause` or `suggestion` (Grader output from before they existed) is left out of that part, and "Likely cause:" or "Suggested change:" is left out when no occurrence of the problem has one.
 - Event positions are written `[12]`, `[14, 3]` and joined with ", ". Labels are written as their raw values. Numbers are plain digits with no locale formatting.
 - The text ends with one newline.
 

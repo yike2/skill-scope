@@ -92,7 +92,7 @@ Checked in code; a failed check makes the output invalid (1.6):
 - A result or instruction with a problem has a `cause` and a `suggestion`, and a Skill or Subagent with quotable text (1.4) has a `quote`.
 - `reason`, `cause`, `suggestion.change` and `suggestion.reason` are 1 to 1,000 characters each. A `cause` and a `suggestion` are checked whenever present (`null` counts as present), also on a result without a problem where they are then dropped.
 - Each instruction `quote` is non-empty and an exact substring of the raw Rule File content (after the line-ending normalisation in 1.8, never the escaped form sent to the model).
-- A Skill or Subagent `quote` is checked whenever present: it is 1 to 1,000 characters and an exact substring of one of the object's quotable texts (1.4), compared with the raw text, never the escaped form. A `quote` on an object with no quotable text is invalid. The quotable text is worked out in `validate.ts` from the object and the Session.
+- A Skill or Subagent `quote` is checked whenever present (`null` counts as present and is invalid): it is 1 to 1,000 characters and an exact substring of one of the object's quotable texts (1.4), compared with the raw text, never the escaped form. A `quote` on an object with no quotable text is invalid. The quotable text is worked out in `validate.ts` from the object and the Session.
 - A Rule File with non-blank content has at least one instruction.
 
 Asked for in the prompt only, not checkable in code:
