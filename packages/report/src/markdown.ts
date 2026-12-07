@@ -53,18 +53,24 @@ function conditions(report: Report): string {
   ].join('\n');
 }
 
-/** "2 Sessions. invocation: missed 1, not_relevant 1. Grader failed: 1." */
+/**
+ * "2 Sessions. invocation: missed 1, not_relevant 1." Only with dev: cannot_judge and
+ * "Grader failed: N." (docs/tech/report.md 1.6).
+ */
 function countsLine(
   sessions: number,
   fields: [string, Partial<Record<string, number>>][],
   graderFailed: number,
+  dev: boolean,
 ): string {
   const parts = [`${sessions} ${sessions === 1 ? 'Session' : 'Sessions'}.`];
   for (const [field, counts] of fields) {
-    const entries = Object.entries(counts).map(([label, n]) => `${label} ${n ?? 0}`);
+    const entries = Object.entries(counts)
+      .filter(([label]) => dev || label !== 'cannot_judge')
+      .map(([label, n]) => `${label} ${n ?? 0}`);
     if (entries.length > 0) parts.push(`${field}: ${entries.join(', ')}.`);
   }
-  if (graderFailed > 0) parts.push(`Grader failed: ${graderFailed}.`);
+  if (dev && graderFailed > 0) parts.push(`Grader failed: ${graderFailed}.`);
   return parts.join(' ');
 }
 
@@ -120,8 +126,7 @@ function kindBlocks(title: string, entries: Entry[]): string[] {
 }
 
 /** The Report as Markdown, ending with one newline. */
-export function renderMarkdown(report: Report, options?: MarkdownOptions): string;
-export function renderMarkdown(report: Report): string {
+export function renderMarkdown(report: Report, { dev = false }: MarkdownOptions = {}): string {
   const objects = (list: Report['skills']): Entry[] =>
     list.map((o) => ({
       name: o.name,
@@ -132,12 +137,13 @@ export function renderMarkdown(report: Report): string {
           ['execution', o.execution],
         ],
         o.graderFailed,
+        dev,
       ),
       problems: o.problems,
     }));
   const ruleFiles: Entry[] = report.ruleFiles.map((r) => ({
     name: r.path,
-    counts: countsLine(r.sessions, [['adherence', r.adherence]], r.graderFailed),
+    counts: countsLine(r.sessions, [['adherence', r.adherence]], r.graderFailed, dev),
     problems: r.problems,
   }));
   const blocks = [
@@ -148,5 +154,18 @@ export function renderMarkdown(report: Report): string {
     ...kindBlocks('Subagents', objects(report.subagents)),
     ...kindBlocks('Rule Files', ruleFiles),
   ];
+  if (dev) {
+    // Skills, then Subagents, then Rule Files, in object order (1.6).
+    const failures = [
+      ...report.skills.map((o) => ['Skill', o.name, o.failures] as const),
+      ...report.subagents.map((o) => ['Subagent', o.name, o.failures] as const),
+      ...report.ruleFiles.map((r) => ['Rule File', r.path, r.failures] as const),
+    ].flatMap(([kind, name, list]) =>
+      (list ?? []).map(
+        (f) => `- ${kind} ${code(name)} in Session ${code(f.sessionId)}: ${code(f.failure)}`,
+      ),
+    );
+    blocks.push('## Grader Failures', failures.length === 0 ? 'None.' : failures.join('\n'));
+  }
   return `${blocks.join('\n\n')}\n`;
 }

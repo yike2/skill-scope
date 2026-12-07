@@ -205,6 +205,9 @@ export function buildReport(outputs: GradeOutput[]): Report {
         ruleFiles.set(path, summary);
         summary.sessions += 1;
         summary.graderFailed += failed;
+        if (failed && result.failure !== undefined) {
+          (summary.failures ??= []).push({ sessionId, failure: result.failure });
+        }
         for (const instruction of result.instructions) {
           add(summary.adherence, instruction.adherence);
           addProblem(summary.problems, sessionId, [instruction.adherence], instruction);
@@ -224,6 +227,9 @@ export function buildReport(outputs: GradeOutput[]): Report {
       map.set(name, summary);
       summary.sessions += 1;
       summary.graderFailed += failed;
+      if (failed && result.failure !== undefined) {
+        (summary.failures ??= []).push({ sessionId, failure: result.failure });
+      }
       add(summary.invocation, result.invocation);
       const labels: Occurrence['labels'] = [result.invocation];
       if (result.execution !== undefined) {
