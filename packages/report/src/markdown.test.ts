@@ -217,7 +217,7 @@ const EXAMPLE_TEXT = [
   '',
   '### Without problems',
   '',
-  '- `/home/user/example/CLAUDE.md`: 2 Sessions. adherence: followed 14, not_applicable 9, cannot_judge 1.',
+  '- `/home/user/example/CLAUDE.md`: 2 Sessions. adherence: followed 14, not_applicable 9.',
 ].join('\n');
 
 describe('layout', () => {
@@ -338,7 +338,7 @@ describe('layout', () => {
         '### Without problems',
         '',
         '- `alpha`: 2 Sessions. invocation: not_relevant 2.',
-        '- `beta`: 2 Sessions. invocation: used_as_needed 1, cannot_judge 1. execution: followed 1, cannot_judge 1. Grader failed: 1.',
+        '- `beta`: 2 Sessions. invocation: used_as_needed 1. execution: followed 1.',
       ].join('\n'),
     );
     expect(section(text, 'Subagents')).toContain(
@@ -349,14 +349,13 @@ describe('layout', () => {
       ].join('\n'),
     );
     expect(section(text, 'Rule Files')).toContain(
-      [
-        '### Without problems',
-        '',
-        '- `/repo/CLAUDE.md`: 2 Sessions. adherence: followed 3. Grader failed: 1.',
-      ].join('\n'),
+      ['### Without problems', '', '- `/repo/CLAUDE.md`: 2 Sessions. adherence: followed 3.'].join(
+        '\n',
+      ),
     );
     expect(text).not.toContain('#### Problem');
-    expect(text).not.toContain('Grader failed: 0');
+    expect(text).not.toContain('Grader failed');
+    expect(text).not.toContain('cannot_judge');
   });
 
   it('T8.8 writes "1 Session." for one Session', () => {
@@ -745,6 +744,144 @@ describe('untrusted text', () => {
   it('T8.24 escapes $ in prose', () => {
     expect(occurrenceLine('Ran echo $HOME/$PATH')).toBe(
       '- Session `s-1` at [1] (used_as_needed, not_followed): Ran echo \\$HOME/\\$PATH',
+    );
+  });
+});
+
+describe('cannot_judge and the dev option', () => {
+  /** Objects with cannot_judge counts, Grader failures and failure details. */
+  function judged(): Report {
+    return report({
+      skills: [
+        object('alpha', {
+          sessions: 2,
+          invocation: { cannot_judge: 2 },
+          execution: { cannot_judge: 2 },
+          graderFailed: 2,
+          failures: [
+            { sessionId: 's-1', failure: 'model call failed' },
+            { sessionId: 's-2', failure: 'evidence[0]: not a pointer to an event' },
+          ],
+        }),
+        object('beta', {
+          sessions: 2,
+          invocation: { used_as_needed: 1, cannot_judge: 1 },
+          execution: { followed: 1, cannot_judge: 1 },
+          graderFailed: 1,
+        }),
+        {
+          ...withProblem('gamma'),
+          sessions: 2,
+          invocation: { used_as_needed: 1, cannot_judge: 1 },
+          execution: { not_followed: 1, cannot_judge: 1 },
+        },
+      ],
+      subagents: [
+        object('helper', {
+          invocation: { cannot_judge: 1 },
+          graderFailed: 1,
+          failures: [{ sessionId: 's-1', failure: 'items: no item for this object' }],
+        }),
+      ],
+      ruleFiles: [
+        ruleFile('/repo/CLAUDE.md', {
+          sessions: 2,
+          adherence: { followed: 3, cannot_judge: 1 },
+          graderFailed: 1,
+          failures: [{ sessionId: 's-2', failure: 'instructions[0].quote: whitespace only' }],
+        }),
+      ],
+    });
+  }
+
+  it('T8.25 hides cannot_judge, Grader failed and failure details by default', () => {
+    const text = renderMarkdown(judged());
+
+    expect(section(text, 'Skills')).toContain(
+      '### `gamma`\n\n2 Sessions. invocation: used_as_needed 1. execution: not_followed 1.\n',
+    );
+    expect(section(text, 'Skills')).toContain(
+      [
+        '- `alpha`: 2 Sessions.',
+        '- `beta`: 2 Sessions. invocation: used_as_needed 1. execution: followed 1.',
+      ].join('\n'),
+    );
+    expect(lines(text)).toContain('- `helper`: 1 Session.');
+    expect(lines(text)).toContain('- `/repo/CLAUDE.md`: 2 Sessions. adherence: followed 3.');
+    for (const hidden of [
+      'cannot_judge',
+      'Grader failed',
+      'Grader Failures',
+      'model call failed',
+      'not a pointer',
+    ]) {
+      expect(text, hidden).not.toContain(hidden);
+    }
+    expect(renderMarkdown(judged(), {})).toBe(text);
+    expect(renderMarkdown(judged(), { dev: false })).toBe(text);
+  });
+
+  it('T8.26 shows cannot_judge counts and Grader failed with the dev option', () => {
+    const text = renderMarkdown(judged(), { dev: true });
+
+    expect(section(text, 'Skills')).toContain(
+      '### `gamma`\n\n2 Sessions. invocation: used_as_needed 1, cannot_judge 1. execution: not_followed 1, cannot_judge 1.\n',
+    );
+    expect(section(text, 'Skills')).toContain(
+      [
+        '- `alpha`: 2 Sessions. invocation: cannot_judge 2. execution: cannot_judge 2. Grader failed: 2.',
+        '- `beta`: 2 Sessions. invocation: used_as_needed 1, cannot_judge 1. execution: followed 1, cannot_judge 1. Grader failed: 1.',
+      ].join('\n'),
+    );
+    expect(lines(text)).toContain(
+      '- `helper`: 1 Session. invocation: cannot_judge 1. Grader failed: 1.',
+    );
+    expect(lines(text)).toContain(
+      '- `/repo/CLAUDE.md`: 2 Sessions. adherence: followed 3, cannot_judge 1. Grader failed: 1.',
+    );
+    expect(text).not.toContain('Grader failed: 0');
+  });
+
+  it('T8.27 lists every failure detail last with the dev option, in kind and object order', () => {
+    const text = renderMarkdown(judged(), { dev: true });
+
+    expect(section(text, 'Grader Failures')).toBe(
+      [
+        '## Grader Failures',
+        '',
+        '- Skill `alpha` in Session `s-1`: `model call failed`',
+        '- Skill `alpha` in Session `s-2`: `evidence[0]: not a pointer to an event`',
+        '- Subagent `helper` in Session `s-1`: `items: no item for this object`',
+        '- Rule File `/repo/CLAUDE.md` in Session `s-2`: `instructions[0].quote: whitespace only`',
+        '',
+      ].join('\n'),
+    );
+    const titles = lines(text).filter((l) => l.startsWith('## '));
+    expect(titles).toEqual([
+      '## Conditions',
+      '## Skills',
+      '## Subagents',
+      '## Rule Files',
+      '## Grader Failures',
+    ]);
+    expect(text.endsWith('`instructions[0].quote: whitespace only`\n')).toBe(true);
+  });
+
+  it('T8.28 shows "None." for no failure details, and a failure holding a backtick as a code span', () => {
+    expect(section(renderMarkdown(report(), { dev: true }), 'Grader Failures')).toBe(
+      '## Grader Failures\n\nNone.\n',
+    );
+    const odd = report({
+      skills: [
+        object('alpha', {
+          invocation: { cannot_judge: 1 },
+          graderFailed: 1,
+          failures: [{ sessionId: 's-1', failure: 'a `b` c' }],
+        }),
+      ],
+    });
+    expect(lines(renderMarkdown(odd, { dev: true }))).toContain(
+      '- Skill `alpha` in Session `s-1`: ``a `b` c``',
     );
   });
 });

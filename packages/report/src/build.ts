@@ -42,6 +42,8 @@ export interface ObjectSummary {
   execution: Partial<Record<Execution, number>>;
   /** Results with cannotJudgeCause 'grader_failed'. */
   graderFailed: number;
+  /** The failure of each grader_failed result that has one; left out when empty. */
+  failures?: GraderFailure[];
   problems: Problem[];
 }
 
@@ -53,7 +55,14 @@ export interface RuleFileSummary {
   adherence: Partial<Record<Adherence, number>>;
   /** Rule File results with cannotJudgeCause 'grader_failed' (no instructions). */
   graderFailed: number;
+  failures?: GraderFailure[];
   problems: Problem[];
+}
+
+export interface GraderFailure {
+  sessionId: string;
+  /** The result's failure (docs/tech/grader.md 1.6). */
+  failure: string;
 }
 
 export interface Problem {

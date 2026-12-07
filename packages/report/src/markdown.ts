@@ -1,5 +1,10 @@
 import type { Occurrence, Problem, Report } from './build.js';
 
+export interface MarkdownOptions {
+  /** Show cannot_judge counts, Grader failed and failure details (docs/tech/report.md 1.6). */
+  dev?: boolean;
+}
+
 // Markdown text of a Report (docs/tech/report.md 1.6, 1.7). Every value goes through code(),
 // block() or prose(), so model output renders as text.
 
@@ -115,6 +120,7 @@ function kindBlocks(title: string, entries: Entry[]): string[] {
 }
 
 /** The Report as Markdown, ending with one newline. */
+export function renderMarkdown(report: Report, options?: MarkdownOptions): string;
 export function renderMarkdown(report: Report): string {
   const objects = (list: Report['skills']): Entry[] =>
     list.map((o) => ({
