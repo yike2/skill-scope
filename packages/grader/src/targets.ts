@@ -32,8 +32,6 @@ export interface RuleFileTarget {
   content: string;
   /** SHA-256 hex of content. */
   contentHash: string;
-  /** eventIndex of the first later load whose content differs. */
-  boundary?: number;
 }
 
 export interface Targets {
@@ -106,23 +104,17 @@ export function pickTargets(session: Session): Targets {
   };
 }
 
-/** The first load of each Rule File path, unless blank, with its boundary (1.2, 1.8). */
+/** The first load of each Rule File path, unless blank (1.2, 1.8). */
 function pickRuleFiles(session: Session): RuleFileTarget[] {
-  const byPath = new Map<string, { content: string; boundary?: number }>();
+  const byPath = new Map<string, string>();
   for (const load of session.ruleFiles ?? []) {
-    const content = load.content.replaceAll('\r\n', '\n');
-    const first = byPath.get(load.path);
-    if (first === undefined) byPath.set(load.path, { content });
-    else if (first.boundary === undefined && content !== first.content) {
-      first.boundary = load.eventIndex;
-    }
+    if (!byPath.has(load.path)) byPath.set(load.path, load.content.replaceAll('\r\n', '\n'));
   }
   return [...byPath]
-    .filter(([, { content }]) => content.trim() !== '')
-    .map(([path, { content, boundary }]) => ({
+    .filter(([, content]) => content.trim() !== '')
+    .map(([path, content]) => ({
       path,
       content,
       contentHash: createHash('sha256').update(content).digest('hex'),
-      ...(boundary === undefined ? {} : { boundary }),
     }));
 }

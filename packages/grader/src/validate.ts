@@ -10,13 +10,18 @@ import type {
   SubagentResult,
   Suggestion,
 } from './result.js';
-import type { RuleFileTarget, UnusedTarget, Use, UsedTarget } from './targets.js';
+import type { RuleFileTarget, UnusedTarget, UsedTarget } from './targets.js';
 
 // Checks of every model output in code (docs/tech/grader.md 1.5, 1.6). Every function takes an
 // `unknown` output, never throws on it, and copies only the fields of section 3 into results.
+// Invalid output becomes a grader_failed result whose failure names the field of the first check
+// that failed and a fixed phrase, never text of the output.
 
 /** The fixed reason of a grader_failed result. */
 export const GRADER_FAILED_REASON = 'The Grader could not produce a valid result for this object.';
+
+/** The failure of every object of a model call that rejected. */
+export const CALL_FAILED = 'model call failed';
 
 type Kind = UsedTarget['kind'];
 type Obj = Record<string, unknown>;
@@ -29,32 +34,53 @@ const ADHERENCE = ['followed', 'violated', 'not_applicable', 'cannot_judge'] as 
 const PROBLEMS = ['missed', 'unwarranted', 'not_followed', 'done_poorly', 'violated'];
 const NO_EVIDENCE_NEEDED = ['not_relevant', 'not_applicable', 'cannot_judge'];
 
+/** A failed check; its message is the failure detail `<field>: <phrase>` (1.6). */
+class CheckFailed extends Error {}
+
+function fail(field: string, phrase: string): never {
+  throw new CheckFailed(`${field}: ${phrase}`);
+}
+
+/** The failure of a check, or rethrows anything else. */
+function failureOf(error: unknown): string {
+  if (error instanceof CheckFailed) return error.message;
+  throw error;
+}
+
 function isObj(value: unknown): value is Obj {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.length >= 1 && value.length <= 1000;
+function obj(value: unknown, field: string): Obj {
+  return isObj(value) ? value : fail(field, 'not an object');
 }
 
-function label<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
-  return allowed.find((l) => l === value);
+function text(value: unknown, field: string): string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 1000
+    ? value
+    : fail(field, 'not 1 to 1,000 characters');
 }
 
-/** Pointers that resolve to events, all below the boundary when there is one. */
-function evidenceOf(value: unknown, session: Session, boundary?: number): EventPath[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const paths: EventPath[] = [];
-  for (const path of value) {
-    if (!Array.isArray(path) || !path.every((n): n is number => Number.isInteger(n))) {
-      return undefined;
-    }
-    const [first] = path;
-    if (first === undefined || resolvePath(session, path) === undefined) return undefined;
-    if (boundary !== undefined && first >= boundary) return undefined;
-    paths.push([...path]);
-  }
-  return paths;
+/** A quote is stored as given; only its shape is checked (1.5). */
+function quoteOf(value: unknown, field: string): string {
+  const quote = text(value, field);
+  return quote.trim() === '' ? fail(field, 'whitespace only') : quote;
+}
+
+function label<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
+  return allowed.find((l) => l === value) ?? fail(field, 'not an allowed label');
+}
+
+function evidenceOf(value: unknown, session: Session, field: string): EventPath[] {
+  if (!Array.isArray(value)) fail(field, 'not an array');
+  return value.map((path: unknown, i) =>
+    Array.isArray(path) &&
+    path.length > 0 &&
+    path.every((n) => Number.isInteger(n)) &&
+    resolvePath(session, path as EventPath) !== undefined
+      ? [...(path as EventPath)]
+      : fail(`${field}[${i}]`, 'not a pointer to an event'),
+  );
 }
 
 interface Checked {
@@ -70,32 +96,31 @@ interface Checked {
   suggestion?: Suggestion;
 }
 
-/** The checks shared by a result and an instruction, given its labels already checked. */
-function check(
-  item: Obj,
-  labels: string[],
-  session: Session,
-  boundary?: number,
-): Checked | undefined {
-  if (!isText(item.reason)) return undefined;
-  const evidence = evidenceOf(item.evidence, session, boundary);
-  if (evidence === undefined) return undefined;
+/**
+ * The checks shared by a result and an instruction, given its labels already checked. `at` is the
+ * field path of the item, such as '' or 'items[0].'.
+ */
+function check(item: Obj, labels: string[], session: Session, at: string): Checked {
+  const reason = text(item.reason, `${at}reason`);
+  const evidence = evidenceOf(item.evidence, session, `${at}evidence`);
   if (evidence.length === 0 && !labels.every((l) => NO_EVIDENCE_NEEDED.includes(l))) {
-    return undefined;
+    fail(`${at}evidence`, 'empty');
   }
   // A cause and a suggestion are checked whenever present, and kept only on a problem.
-  if (item.cause !== undefined && !isText(item.cause)) return undefined;
-  const cause = isText(item.cause) ? item.cause : undefined;
+  const cause = item.cause === undefined ? undefined : text(item.cause, `${at}cause`);
   let suggestion: Suggestion | undefined;
-  const value = item.suggestion;
-  if (value !== undefined) {
-    if (!isObj(value) || !isText(value.change) || !isText(value.reason)) return undefined;
-    suggestion = { change: value.change, reason: value.reason };
+  if (item.suggestion !== undefined) {
+    const value = obj(item.suggestion, `${at}suggestion`);
+    suggestion = {
+      change: text(value.change, `${at}suggestion.change`),
+      reason: text(value.reason, `${at}suggestion.reason`),
+    };
   }
   const problem = labels.some((l) => PROBLEMS.includes(l));
-  if (problem && (cause === undefined || suggestion === undefined)) return undefined;
+  if (problem && cause === undefined) fail(`${at}cause`, 'missing on a problem');
+  if (problem && suggestion === undefined) fail(`${at}suggestion`, 'missing on a problem');
   return {
-    reason: item.reason,
+    reason,
     evidence,
     cannotJudge: labels.includes('cannot_judge'),
     problem,
@@ -103,61 +128,12 @@ function check(
   };
 }
 
-/** The Session that holds the event at `path`: the top-level one or a Subagent Session. */
-function holderOf(session: Session, path: EventPath): Session | undefined {
-  if (path.length <= 1) return session;
-  const event = resolvePath(session, path.slice(0, -1));
-  return event?.type === 'tool_call' ? event.subagent?.session : undefined;
-}
-
-/**
- * The quotable text of a Skill or Subagent (docs/tech/grader.md 1.4): its description, and for a
- * used Skill at each use: at a tool call, its output and every meta user event after the use in
- * the same Session that is linked to that call; at a typed command, the next user event if meta.
- */
-function quotable(
-  target: { kind: Kind; description?: string; uses?: readonly Use[] },
-  session: Session,
-): string[] {
-  const texts = target.description === undefined ? [] : [target.description];
-  if (target.kind === 'skill') {
-    for (const { at } of target.uses ?? []) {
-      const holder = holderOf(session, at);
-      const index = at.at(-1);
-      if (holder === undefined || index === undefined) continue;
-      const event = holder.events[index];
-      const after = holder.events.slice(index + 1);
-      if (event?.type === 'tool_call') {
-        if (event.result !== undefined) texts.push(event.result.output);
-        for (const e of after) {
-          if (e.type === 'user' && e.meta && e.toolCallId === event.id) texts.push(e.text);
-        }
-      } else {
-        const next = after.find((e) => e.type === 'user');
-        if (next?.type === 'user' && next.meta) texts.push(next.text);
-      }
-    }
-  }
-  return texts.filter((text) => text !== '');
-}
-
-/** check() plus the quote of a Skill or Subagent, checked against its quotable text. */
-function checkObject(
-  item: Obj,
-  labels: string[],
-  session: Session,
-  texts: string[],
-): Checked | undefined {
-  const checked = check(item, labels, session);
-  if (checked === undefined) return undefined;
-  // A quote is checked whenever present, required on a problem when there is quotable text, and
-  // kept only on a problem.
-  const { quote } = item;
-  if (quote !== undefined && !(isText(quote) && texts.some((text) => text.includes(quote)))) {
-    return undefined;
-  }
-  if (checked.problem && quote === undefined && texts.length > 0) return undefined;
-  return checked.problem && isText(quote) ? { ...checked, quote } : checked;
+/** check() plus the optional quote of a Skill or Subagent, kept only on a problem. */
+function checkObject(item: Obj, labels: string[], session: Session, at: string): Checked {
+  const checked = check(item, labels, session, at);
+  if (item.quote === undefined) return checked;
+  const quote = quoteOf(item.quote, `${at}quote`);
+  return checked.problem ? { ...checked, quote } : checked;
 }
 
 /** The fields of a Skill or Subagent result other than target and a kind's own execution. */
@@ -185,106 +161,94 @@ function withTarget(
     : { target: { kind: 'subagent' as const, name }, ...fields };
 }
 
-/** A used Skill or Subagent call's output as a result, or undefined when it is invalid. */
+/** A used Skill or Subagent call's output as a result, grader_failed when it is invalid. */
 export function validateUsed(
   output: unknown,
-  target: Pick<UsedTarget, 'kind' | 'name' | 'description' | 'uses'>,
+  target: Pick<UsedTarget, 'kind' | 'name'>,
   session: Session,
-): SkillResult | SubagentResult | undefined {
-  if (!isObj(output)) return undefined;
-  const invocation = label(output.invocation, USED);
-  if (invocation === undefined) return undefined;
-  const { name } = target;
-  const texts = quotable(target, session);
-  if (target.kind === 'skill') {
-    const execution = label(output.execution, SKILL_EXECUTION);
-    const checked = execution && checkObject(output, [invocation, execution], session, texts);
-    return checked && { target: { kind: 'skill', name }, ...body(invocation, checked), execution };
+): SkillResult | SubagentResult {
+  try {
+    const item = obj(output, 'output');
+    const invocation = label(item.invocation, USED, 'invocation');
+    const { name } = target;
+    if (target.kind === 'skill') {
+      const execution = label(item.execution, SKILL_EXECUTION, 'execution');
+      const checked = checkObject(item, [invocation, execution], session, '');
+      return { target: { kind: 'skill', name }, ...body(invocation, checked), execution };
+    }
+    const execution = label(item.execution, SUBAGENT_EXECUTION, 'execution');
+    const checked = checkObject(item, [invocation, execution], session, '');
+    return { target: { kind: 'subagent', name }, ...body(invocation, checked), execution };
+  } catch (error) {
+    return failedObject(target, true, failureOf(error));
   }
-  const execution = label(output.execution, SUBAGENT_EXECUTION);
-  const checked = execution && checkObject(output, [invocation, execution], session, texts);
-  return checked && { target: { kind: 'subagent', name }, ...body(invocation, checked), execution };
 }
 
 /** One result per requested object, in requested order; grader_failed for each invalid one. */
 export function validateUnused(
   output: unknown,
-  targets: readonly Pick<UnusedTarget, 'kind' | 'name' | 'description'>[],
+  targets: readonly Pick<UnusedTarget, 'kind' | 'name'>[],
   session: Session,
 ): (SkillResult | SubagentResult)[] {
-  const items = isObj(output) && Array.isArray(output.items) ? output.items : [];
+  let items: unknown[];
+  try {
+    const value = obj(output, 'output').items;
+    items = Array.isArray(value) ? value : fail('items', 'not an array');
+  } catch (error) {
+    const failure = failureOf(error);
+    return targets.map((target) => failedObject(target, false, failure));
+  }
   return targets.map((target) => {
-    const matches = items.filter(
-      (item): item is Obj => isObj(item) && item.kind === target.kind && item.name === target.name,
-    );
-    return (
-      (matches.length === 1 && unusedResult(matches[0], target, session)) ||
-      failedObject(target, false)
-    );
+    try {
+      // Items whose kind and name were not requested are ignored.
+      const indices = items.flatMap((item, i) =>
+        isObj(item) && item.kind === target.kind && item.name === target.name ? [i] : [],
+      );
+      const [index] = indices;
+      if (index === undefined) fail('items', 'no item for this object');
+      if (indices.length > 1) fail('items', 'listed more than once');
+      const item = items[index] as Obj;
+      const at = `items[${index}].`;
+      const invocation = label(item.invocation, UNUSED, `${at}invocation`);
+      return withTarget(target, body(invocation, checkObject(item, [invocation], session, at)));
+    } catch (error) {
+      return failedObject(target, false, failureOf(error));
+    }
   });
 }
 
-function unusedResult(
-  item: Obj | undefined,
-  target: Pick<UnusedTarget, 'kind' | 'name' | 'description'>,
-  session: Session,
-): SkillResult | SubagentResult | undefined {
-  const invocation = label(item?.invocation, UNUSED);
-  if (item === undefined || invocation === undefined) return undefined;
-  const checked = checkObject(item, [invocation], session, quotable(target, session));
-  return checked && withTarget(target, body(invocation, checked));
-}
-
-/** Whitespace for quote matching: never a non-breaking space or a byte order mark (1.5). */
-const WHITESPACE = /[ \t\n\r\f\v]+/;
-
-/**
- * The content's own text for an instruction quote (1.5): the quote itself when it is a substring,
- * else, for a quote of at most 1,000 characters, the first match of the trimmed quote with each
- * whitespace run in it matching any whitespace run.
- */
-function findQuote(quote: unknown, content: string): string | undefined {
-  if (typeof quote !== 'string' || quote.trim() === '') return undefined;
-  if (content.includes(quote)) return quote;
-  if (quote.length > 1000) return undefined;
-  // Empty parts come from leading and trailing whitespace, which is not matched.
-  const pattern = quote
-    .split(WHITESPACE)
-    .filter((part) => part !== '')
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join(WHITESPACE.source);
-  return new RegExp(pattern).exec(content)?.[0];
-}
-
-/** A Rule File call's output as a result, or undefined when it is invalid. */
+/** A Rule File call's output as a result, grader_failed when it is invalid. */
 export function validateRuleFile(
   output: unknown,
   target: RuleFileTarget,
   session: Session,
-): RuleFileResult | undefined {
-  if (!isObj(output) || !isText(output.reason)) return undefined;
-  const { instructions } = output;
-  if (!Array.isArray(instructions) || instructions.length === 0) return undefined;
-  const results: InstructionResult[] = [];
-  for (const item of instructions) {
-    if (!isObj(item)) return undefined;
-    const quote = findQuote(item.quote, target.content);
-    if (quote === undefined) return undefined;
-    const adherence = label(item.adherence, ADHERENCE);
-    if (adherence === undefined) return undefined;
-    const checked = check(item, [adherence], session, target.boundary);
-    if (checked === undefined) return undefined;
-    results.push({
-      quote,
-      reason: checked.reason,
-      adherence,
-      evidence: checked.evidence,
-      ...(checked.cannotJudge ? { cannotJudgeCause: 'insufficient_evidence' as const } : {}),
-      ...(checked.cause === undefined ? {} : { cause: checked.cause }),
-      ...(checked.suggestion === undefined ? {} : { suggestion: checked.suggestion }),
+): RuleFileResult {
+  try {
+    const item = obj(output, 'output');
+    const reason = text(item.reason, 'reason');
+    const { instructions } = item;
+    if (!Array.isArray(instructions)) fail('instructions', 'not an array');
+    if (instructions.length === 0) fail('instructions', 'empty');
+    const results = instructions.map((value: unknown, i): InstructionResult => {
+      const instruction = obj(value, `instructions[${i}]`);
+      const at = `instructions[${i}].`;
+      const quote = quoteOf(instruction.quote, `${at}quote`);
+      const adherence = label(instruction.adherence, ADHERENCE, `${at}adherence`);
+      const checked = check(instruction, [adherence], session, at);
+      return {
+        quote,
+        reason: checked.reason,
+        adherence,
+        evidence: checked.evidence,
+        ...(checked.cannotJudge ? { cannotJudgeCause: 'insufficient_evidence' as const } : {}),
+        ...(checked.cause === undefined ? {} : { cause: checked.cause }),
+        ...(checked.suggestion === undefined ? {} : { suggestion: checked.suggestion }),
+      };
     });
+    return { target: ruleFileTarget(target), reason, instructions: results };
+  } catch (error) {
+    return failedRuleFile(target, failureOf(error));
   }
-  return { target: ruleFileTarget(target), reason: output.reason, instructions: results };
 }
 
 function ruleFileTarget(target: RuleFileTarget): RuleFileResult['target'] {
@@ -295,6 +259,7 @@ function ruleFileTarget(target: RuleFileTarget): RuleFileResult['target'] {
 export function failedObject(
   target: { kind: Kind; name: string },
   used: boolean,
+  failure: string,
 ): SkillResult | SubagentResult {
   return withTarget(target, {
     reason: GRADER_FAILED_REASON,
@@ -302,15 +267,17 @@ export function failedObject(
     ...(used ? { execution: 'cannot_judge' as const } : {}),
     evidence: [],
     cannotJudgeCause: 'grader_failed',
+    failure,
   });
 }
 
 /** The grader_failed result of a Rule File. */
-export function failedRuleFile(target: RuleFileTarget): RuleFileResult {
+export function failedRuleFile(target: RuleFileTarget, failure: string): RuleFileResult {
   return {
     target: ruleFileTarget(target),
     reason: GRADER_FAILED_REASON,
     instructions: [],
     cannotJudgeCause: 'grader_failed',
+    failure,
   };
 }

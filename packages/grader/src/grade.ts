@@ -15,9 +15,16 @@ import {
   promptVersion,
 } from './prompts.js';
 import { renderSession, toData, type Level } from './render.js';
-import type { EvaluationResult, GradeOptions, GradeOutput, ModelUsage } from './result.js';
+import type {
+  EvaluationResult,
+  GradeOptions,
+  GradeOutput,
+  ModelResponse,
+  ModelUsage,
+} from './result.js';
 import { pickTargets } from './targets.js';
 import {
+  CALL_FAILED,
   failedObject,
   failedRuleFile,
   validateRuleFile,
@@ -33,8 +40,7 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
 
   // The first shortening level that fits is used for every call (1.7).
   let rendered = '';
-  let level: Level = 0;
-  for (level of LEVELS) {
+  for (const level of LEVELS) {
     rendered = renderSession(session, level);
     if (rendered.length <= maxSessionChars) break;
   }
@@ -50,18 +56,20 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
 
   const usage = new Map<string, ModelUsage>();
 
-  /** One model call; a rejected call or invalid output gives the fallback results (1.6). */
+  // One model call (1.6): a rejected call gives the fallback results; validate turns invalid
+  // output into grader_failed results itself.
   async function ask<R>(
     template: string,
     data: Record<string, string>,
     schema: object,
-    validate: (output: unknown) => R | undefined,
-    fallback: () => R,
+    validate: (output: unknown) => R,
+    fallback: (failure: string) => R,
   ): Promise<R> {
     // Outside the try: a template bug throws instead of becoming grader_failed.
     const prompt = fill(template, { session: rendered, ...data });
+    let response: ModelResponse;
     try {
-      const response = await callModel({ model, system: SYSTEM_PROMPT, prompt, schema });
+      response = await callModel({ model, system: SYSTEM_PROMPT, prompt, schema });
       for (const u of response.usage) {
         const sum = usage.get(u.model) ?? {
           model: u.model,
@@ -76,11 +84,11 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
         sum.cacheWrite += u.cacheWrite;
         usage.set(u.model, sum);
       }
-      return validate(response.output) ?? fallback();
     } catch {
       // The error is dropped: its message may hold Session content or CLI output.
-      return fallback();
+      return fallback(CALL_FAILED);
     }
+    return validate(response.output);
   }
 
   // Calls run one after another, in the result order of 1.2.
@@ -95,7 +103,7 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
         { objects: toData({ kind, name, description, uses }) },
         skill ? USED_SKILL_SCHEMA : USED_SUBAGENT_SCHEMA,
         (output) => validateUsed(output, target, session),
-        () => failedObject(target, true),
+        (failure) => failedObject(target, true, failure),
       ),
     );
   }
@@ -106,27 +114,19 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
         { objects: toData(targets.unused) },
         UNUSED_SCHEMA,
         (output) => validateUnused(output, targets.unused, session),
-        () => targets.unused.map((target) => failedObject(target, false)),
+        (failure) => targets.unused.map((target) => failedObject(target, false, failure)),
       )),
     );
   }
   for (const target of targets.ruleFiles) {
-    const { path, content, boundary } = target;
-    // A Rule File with a boundary sees only the events before it, at the same level (1.7).
-    const cut =
-      boundary === undefined
-        ? rendered
-        : renderSession({ ...session, events: session.events.slice(0, boundary) }, level);
+    const { path, content } = target;
     results.push(
       await ask(
         RULE_FILE_TEMPLATE,
-        {
-          session: cut,
-          rule_file: toData({ path, content, boundary }),
-        },
+        { rule_file: toData({ path, content }) },
         RULE_FILE_SCHEMA,
         (output) => validateRuleFile(output, target, session),
-        () => failedRuleFile(target),
+        (failure) => failedRuleFile(target, failure),
       ),
     );
   }

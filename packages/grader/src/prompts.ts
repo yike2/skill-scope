@@ -64,7 +64,7 @@ export const UNUSED_TEMPLATE = `<session>
 
 Each Skill and Subagent in the objects block was offered to the agent but not used. For each one, decide whether the task called for it. Judge each object from its name and "description".
 - invocation: missed or not_relevant. If the Session shows the object was used after all, for example a Subagent call whose Subagent log is missing, answer cannot_judge.
-- If the user asked for an object by its name or a close variant of it, and the agent did not use it, answer missed, even when the agent did the work without it or used a similar object at another point.
+- If the user asked for an object by its name or a close variant of it, and for that request the agent used neither it nor a similar object and did the work itself, answer missed. If the agent used a similar object for that request, this object was not missed.
 - For a problem, give the "quote" from the object's description, if it has one, the "cause" and the "suggestion".
 - Return one item per object, with its "kind" and "name" exactly as given.`;
 
@@ -77,11 +77,10 @@ export const RULE_FILE_TEMPLATE = `<session>
 </rule_file>
 
 Grade the Rule File in the rule_file block: its "path" and the "content" the agent loaded.
-- List every instruction in the file, not only those that came into play. Give each one as a "quote" copied exactly from the content, with adherence not_applicable when it never applied.
+- List every instruction in the file, not only those that came into play. Give each one as a "quote" copied exactly from the content, at most 1,000 characters, with adherence not_applicable when it never applied.
 - adherence: followed, violated, not_applicable or cannot_judge.
 - For a violated instruction, give the "cause" and the "suggestion".
-- Give one overall "reason" for the file first.
-- If "boundary" is set, the file changed at the event of the Session with that index: judge only the events before it, and cite no pointer whose first number is the boundary or higher.`;
+- Give one overall "reason" for the file first.`;
 
 const SUGGESTION = {
   type: 'object',

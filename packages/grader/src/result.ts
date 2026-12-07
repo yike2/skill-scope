@@ -85,8 +85,8 @@ export interface SkillResult {
   /** Only with grader_failed: what went wrong (docs/tech/grader.md 1.6). */
   failure?: string;
   /**
-   * Only when a problem is found and the Skill has quotable text: exact substring of its body or
-   * description. At most 1,000 characters.
+   * Only when a problem is found: the model's copy of the part of its body or description the
+   * problem concerns, not checked against it. At most 1,000 characters.
    */
   quote?: string;
   /** Only when a problem is found: the likely reason. At most 1,000 characters. */
@@ -105,7 +105,10 @@ export interface SubagentResult {
   cannotJudgeCause?: CannotJudgeCause;
   /** Only with grader_failed. */
   failure?: string;
-  /** Only when a problem is found and the Subagent has a description: exact substring of it. */
+  /**
+   * Only when a problem is found: the model's copy of the part of its description the problem
+   * concerns, not checked against it. At most 1,000 characters.
+   */
   quote?: string;
   cause?: string;
   suggestion?: Suggestion;
@@ -124,7 +127,10 @@ export interface RuleFileResult {
 }
 
 export interface InstructionResult {
-  /** Exact substring of the Rule File content. */
+  /**
+   * The model's copy of the instruction's wording in the Rule File content, not checked against
+   * it. At most 1,000 characters.
+   */
   quote: string;
   reason: string;
   adherence: 'followed' | 'violated' | 'not_applicable' | 'cannot_judge';
