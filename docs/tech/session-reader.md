@@ -8,7 +8,7 @@ A Session Reader turns one agent's Session log into one agent-independent `Sessi
 
 | Does | Does not |
 | ---- | -------- |
-| Read one Session whose path the caller gives | Find local Sessions or choose which to grade (the user picks them through the CLI) |
+| Read one Session whose path the caller gives | Find local Sessions or select which to grade (Session selection in `packages/core`) |
 | Convert the agent's records into the common `Session` shape | Decide which part of a Session concerns which Skill, Subagent or Rule File (Grader) |
 | Nest each Subagent's Session under the tool call that spawned it | Pick out the individual instructions in a Rule File (Grader) |
 | Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Track versions separately: the content the log shows is what the agent saw |

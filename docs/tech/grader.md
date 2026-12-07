@@ -8,7 +8,7 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 
 | Does | Does not |
 | ---- | -------- |
-| Pick the Skills, Subagents and Rule Files to grade from one `Session` | Find or read Session logs (Session Reader), or choose which Sessions to grade (the user picks them through the CLI) |
+| Pick the Skills, Subagents and Rule Files to grade from one `Session` | Find or read Session logs (Session Reader), or select which Sessions to grade (Session selection in `packages/core`) |
 | Render the Session as data for the model, shortening it when it is too long | Store results, or merge them across Sessions (`docs/tech/report.md`) |
 | Make one model call per graded object, plus one combined call for offered-but-unused Skills and Subagents | Enforce a spending cap, retry, vote or run calls in parallel |
 | Check every model output in code (labels, pointers, quotes, lengths) and turn failures into `cannot_judge` | Split a Rule File into instructions itself (the model reads the file whole) |
