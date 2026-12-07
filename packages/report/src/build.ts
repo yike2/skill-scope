@@ -192,7 +192,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
     conditions.gradedSessionIds.push(sessionId);
 
     for (const result of output.results) {
-      const failed = result.cannotJudgeCause === 'grader_failed' ? 1 : 0;
+      const failed = result.cannotJudgeCause === 'grader_failed';
       if ('instructions' in result) {
         const { path } = result.target;
         const summary = ruleFiles.get(path) ?? {
@@ -204,7 +204,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
         };
         ruleFiles.set(path, summary);
         summary.sessions += 1;
-        summary.graderFailed += failed;
+        summary.graderFailed += failed ? 1 : 0;
         if (failed && result.failure !== undefined) {
           (summary.failures ??= []).push({ sessionId, failure: result.failure });
         }
@@ -226,7 +226,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
       };
       map.set(name, summary);
       summary.sessions += 1;
-      summary.graderFailed += failed;
+      summary.graderFailed += failed ? 1 : 0;
       if (failed && result.failure !== undefined) {
         (summary.failures ??= []).push({ sessionId, failure: result.failure });
       }
