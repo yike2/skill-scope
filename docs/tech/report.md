@@ -133,7 +133,7 @@ Quotes, `reason`, `cause` and `suggestion` are model output: they can hold Sessi
 | ------ | -------- | ---- |
 | `code(text)` | Names, paths, Session IDs, model, prompt version | An inline code span whose backtick run is longer than any run inside the text; line breaks become spaces; one space of padding on each side when the text starts or ends with a backtick |
 | `block(text)` | Quotes | A fenced code block (`text`) whose fence is longer than any backtick run inside, and at least 3 |
-| `prose(text)` | `reason`, `cause`, `suggestion.change`, `suggestion.reason` | Line breaks become spaces; a backslash goes before each backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `~` and `\|`, so these render as themselves. Prose never starts a line, so `#`, `-` and digits need no escape |
+| `prose(text)` | `reason`, `cause`, `suggestion.change`, `suggestion.reason` | Line breaks become spaces; a backslash goes before each backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `~`, `$` and `\|`, so these render as themselves (`$` so GitHub does not render text such as `$HOME` as math). Prose never starts a line, so `#`, `-` and digits need no escape |
 
 HTML, links, images, emphasis and fences in model output therefore render as text. A bare `https://…` URL may still be turned into a link by GitHub-flavoured Markdown; that is accepted, since the link text is the URL itself.
 
