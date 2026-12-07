@@ -112,7 +112,8 @@ function holderOf(session: Session, path: EventPath): Session | undefined {
 
 /**
  * The quotable text of a Skill or Subagent (docs/tech/grader.md 1.4): its description, and for a
- * used Skill at each use the output of the tool call there and the next user event if it is meta.
+ * used Skill at each use: at a tool call, its output and every meta user event after the use in
+ * the same Session that is linked to that call; at a typed command, the next user event if meta.
  */
 function quotable(
   target: { kind: Kind; description?: string; uses?: readonly Use[] },
@@ -125,11 +126,16 @@ function quotable(
       const index = at.at(-1);
       if (holder === undefined || index === undefined) continue;
       const event = holder.events[index];
-      if (event?.type === 'tool_call' && event.result !== undefined) {
-        texts.push(event.result.output);
+      const after = holder.events.slice(index + 1);
+      if (event?.type === 'tool_call') {
+        if (event.result !== undefined) texts.push(event.result.output);
+        for (const e of after) {
+          if (e.type === 'user' && e.meta && e.toolCallId === event.id) texts.push(e.text);
+        }
+      } else {
+        const next = after.find((e) => e.type === 'user');
+        if (next?.type === 'user' && next.meta) texts.push(next.text);
       }
-      const next = holder.events.slice(index + 1).find((e) => e.type === 'user');
-      if (next?.type === 'user' && next.meta) texts.push(next.text);
     }
   }
   return texts.filter((text) => text !== '');
