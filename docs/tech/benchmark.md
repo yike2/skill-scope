@@ -90,8 +90,9 @@ The unit is one label: a Skill or Subagent gives an `invocation` label, and an `
 
 ### 1.7 When to Run
 
-- Run it once before opening a PR whose change can alter Evaluation Results: the Session Reader, the Grader code, the Grader prompts or schemas, or the Grader model. Skip it for every other change.
-- Put the summary in the PR's Checks section and compare its per-label table with the last PR summary that has one.
+- It runs only when the user starts it. Neither CI nor an agent runs it on its own, because every run calls the model.
+- A change that can alter Evaluation Results (the Session Reader, the Grader code, the Grader prompts or schemas, or the Grader model) is the reason to suggest a run; the user decides.
+- After a run, put the summary in the PR's Checks section and compare its per-label table with the last PR summary that has one.
 - The model's output varies between calls, so a gap of a few labels between two runs is noise. Runs are not repeated to average it out; a gap in the rare labels or a jump in `cannot_judge` or `missing` is what to look at.
 
 ## 2. Internal Flow

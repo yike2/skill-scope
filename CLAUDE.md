@@ -75,7 +75,7 @@ pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
-pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, not in CI
+pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
 
 pnpm exec vitest run packages/core/src/index.test.ts   # single file
 pnpm exec vitest run -t "greets by name"               # single test by name
@@ -143,7 +143,7 @@ Don't:
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change
-- [ ] `pnpm benchmark` has run if the change can alter Evaluation Results (`docs/dev/workflow.md`)
+- [ ] If the change can alter Evaluation Results, the user was told so and decided whether to run `pnpm benchmark` (`docs/dev/workflow.md`)
 - [ ] Related docs are updated (this file, `docs/dev/`, PRD or glossary if the task covers them)
 - [ ] CI is green (`.github/workflows/ci.yml`)
 
