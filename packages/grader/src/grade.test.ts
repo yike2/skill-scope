@@ -127,7 +127,7 @@ const MEMORY_MD = '/home/u/MEMORY.md';
 /**
  * Claude Code-style, 25 events: Skills alpha (used by the model at [2] and [6]) and beta (asked for
  * by the user at [4]), Subagent explorer ([3]), unused Skill gamma and Subagent reviewer,
- * CLAUDE.md (reloaded with new content at 23, so boundary 23) and MEMORY.md.
+ * CLAUDE.md (reloaded with new content at BOUNDARY, 23) and MEMORY.md.
  */
 function ccSession(): Session {
   const child = session([user('Explore the repo.', true), assistant('Found three files.')]);
@@ -162,14 +162,14 @@ function ccSession(): Session {
 interface Known {
   skills: string[];
   subagents: string[];
-  ruleFiles: { path: string; quote: string; boundary?: number }[];
+  ruleFiles: { path: string; quote: string }[];
 }
 
 const CC_KNOWN: Known = {
   skills: [ALPHA.name, BETA.name, GAMMA.name],
   subagents: [AGENT_X.name, AGENT_Y.name],
   ruleFiles: [
-    { path: CLAUDE_MD, quote: 'Always run the linter.', boundary: BOUNDARY },
+    { path: CLAUDE_MD, quote: 'Always run the linter.' },
     { path: MEMORY_MD, quote: 'Prefer small commits.' },
   ],
 };
@@ -270,7 +270,6 @@ function validOutput(request: ModelRequest, known: Known): unknown {
     case 'rule_file': {
       const rule = known.ruleFiles.find((r) => task.includes(r.path));
       if (rule === undefined) throw new Error('request for an unknown Rule File');
-      const { boundary } = rule;
       return {
         reason: 'The file was kept.',
         instructions: [
@@ -278,7 +277,7 @@ function validOutput(request: ModelRequest, known: Known): unknown {
             quote: rule.quote,
             reason: 'Kept throughout.',
             adherence: 'followed',
-            evidence: paths.filter((p) => boundary === undefined || (p[0] ?? 0) < boundary),
+            evidence: paths,
           },
         ],
       };
@@ -1148,7 +1147,7 @@ describe('integration with the Session Readers', () => {
       ],
       subagents: (s.subagentsOffered ?? []).map((o) => o.name),
       ruleFiles: [
-        { path: claudeMd, quote: '# Placeholder project rules v1', boundary: 39 },
+        { path: claudeMd, quote: '# Placeholder project rules v1' },
         { path: memoryMd, quote: 'Placeholder memory entry.' },
       ],
     });
@@ -1243,11 +1242,7 @@ describe('integration with the Session Readers', () => {
       ],
       subagents: (s.subagentsOffered ?? []).map((o) => o.name),
       ruleFiles: [
-        {
-          path: '/home/user/example/CLAUDE.md',
-          quote: '# Placeholder project rules v1',
-          boundary: 39,
-        },
+        { path: '/home/user/example/CLAUDE.md', quote: '# Placeholder project rules v1' },
         {
           path: '/home/user/.claude/projects/-home-user-example/memory/MEMORY.md',
           quote: 'Placeholder memory entry.',

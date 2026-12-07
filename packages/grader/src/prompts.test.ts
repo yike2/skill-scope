@@ -165,11 +165,6 @@ describe('quotes and reloaded Rule Files', () => {
     expect(RULE_FILE_TEMPLATE).not.toContain('boundary');
     expect(RULE_FILE_TEMPLATE).not.toContain('judge only the events before');
   });
-
-  it('T3.13 changes promptVersion from the version before these prompt changes', () => {
-    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
-    expect(promptVersion).not.toBe('23932f9a2ab2');
-  });
 });
 
 describe('fill', () => {
