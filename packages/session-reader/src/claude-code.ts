@@ -1,4 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { readJsonl } from './jsonl.js';
@@ -418,4 +419,13 @@ export async function readClaudeCodeSession(path: string): Promise<Session> {
   const session = parse(entries, sessionId);
   await readSubagents(session, join(dirname(path), sessionId, 'subagents'));
   return session;
+}
+
+// Paths of every main Session log, <projectsDir>/<slug>/<uuid>.jsonl, sorted. Rejects only when the
+// projects folder exists but cannot be read; an unreadable <slug>/ folder becomes a warning.
+export function listClaudeCodeSessions(
+  projectsDir: string = join(homedir(), '.claude', 'projects'),
+): Promise<{ paths: string[]; warnings: Warning[] }> {
+  void projectsDir;
+  return Promise.reject(new Error('not implemented'));
 }
