@@ -1,6 +1,9 @@
+import { grade } from '@skill-scope/grader';
 import type { GradeOptions, GradeOutput } from '@skill-scope/grader';
+import { listClaudeCodeSessions, readClaudeCodeSession } from '@skill-scope/session-reader';
 import type { Session, Warning } from '@skill-scope/session-reader';
 
+import { selectSessions } from './select-sessions.js';
 import type { SelectOptions, SelectionWarning } from './select-sessions.js';
 import type { StorageAdapter } from './storage.js';
 
@@ -43,7 +46,62 @@ export interface GradingRun {
  * Lists the Claude Code Session logs, selects the Sessions to grade, then reads, grades and
  * saves each one through the storage adapter.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export async function runGrading(options: RunGradingOptions): Promise<GradingRun> {
-  throw new Error('not implemented');
+  const {
+    model,
+    storage,
+    listSessions = () => listClaudeCodeSessions(),
+    readSession = readClaudeCodeSession,
+    gradeSession = grade,
+  } = options;
+  const listing = await listSessions();
+  const selection = await selectSessions(listing.paths, {
+    isGraded: (sessionId) => storage.isGraded(sessionId),
+    now: options.now,
+    days: options.days,
+    skipChangedWithinMinutes: options.skipChangedWithinMinutes,
+    limit: options.limit,
+  });
+
+  const saved: SavedSession[] = [];
+  const failed: FailedSession[] = [];
+  const seen = new Set<string>();
+  for (const { sessionId, path } of selection.sessions) {
+    if (seen.has(sessionId)) continue;
+    seen.add(sessionId);
+
+    let session: Session;
+    try {
+      session = await readSession(path);
+    } catch {
+      failed.push({ sessionId, path, reason: 'read_failed' });
+      continue;
+    }
+
+    let output: GradeOutput;
+    try {
+      output = await gradeSession(session, { model });
+    } catch {
+      failed.push({ sessionId, path, reason: 'grade_failed' });
+      continue;
+    }
+    if (allGraderFailed(output)) {
+      failed.push({ sessionId, path, reason: 'grade_failed' });
+      continue;
+    }
+
+    await storage.save(output);
+    saved.push({ sessionId, path, status: output.status });
+  }
+
+  return { saved, failed, warnings: [...listing.warnings, ...selection.warnings] };
+}
+
+/** No model call gave a usable answer: every result, and at least one, is `grader_failed`. */
+function allGraderFailed(output: GradeOutput): boolean {
+  return (
+    output.status === 'graded' &&
+    output.results.length > 0 &&
+    output.results.every((result) => result.cannotJudgeCause === 'grader_failed')
+  );
 }

@@ -15,5 +15,13 @@ export interface MemoryStorage extends StorageAdapter {
 }
 
 export function createMemoryStorage(): MemoryStorage {
-  throw new Error('not implemented');
+  const outputs = new Map<string, GradeOutput>();
+  return {
+    outputs,
+    isGraded: (sessionId) => Promise.resolve(outputs.has(sessionId)),
+    save: (output) => {
+      outputs.set(output.sessionId, output);
+      return Promise.resolve();
+    },
+  };
 }
