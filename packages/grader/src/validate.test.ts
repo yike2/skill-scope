@@ -1072,6 +1072,31 @@ describe('problem without a quote', () => {
       expect(result && 'quote' in result).toBe(false);
     }
   });
+
+  it('T4.68 does not count an empty Subagent description as quotable text', () => {
+    const blank: UsedTarget = {
+      kind: 'subagent',
+      name: 'blank',
+      description: '',
+      uses: [{ at: [10] }],
+    };
+
+    const result = validateUsed(usedProblem(blank, 'done_poorly'), blank, Q);
+
+    expect(result).toEqual(usedProblemResult(blank, 'done_poorly'));
+    expect(result && 'quote' in result).toBe(false);
+  });
+
+  it('T4.69 does not count an empty call result at the use as quotable text', () => {
+    // [1] is a Skill call whose result is empty; no meta user event follows it.
+    const s = session([user('Go.'), tool('Skill', ''), user('Thanks.')]);
+    const empty = usedSkill('empty', [[1]]);
+
+    const result = validateUsed(usedProblem(empty, 'not_followed'), empty, s);
+
+    expect(result).toEqual(usedProblemResult(empty, 'not_followed'));
+    expect(result && 'quote' in result).toBe(false);
+  });
 });
 
 describe('cause', () => {
