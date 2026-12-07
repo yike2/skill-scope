@@ -683,10 +683,16 @@ describe('against the Sessions', () => {
             problems.push(`${id}: import-only ${path} listed`);
           }
         }
-        const listed = Object.keys(expectedFor(id).ruleFiles ?? {}).length;
-        const files = output.results.filter((r) => r.target.kind === 'rule_file').length;
-        if (compareSession(expectedFor(id), output).unlabelled < files - listed) {
-          problems.push(`${id}: an unlisted Rule File is not counted unlabelled`);
+        // With the always-rejecting model, a real case has no other unlabelled item: its used
+        // objects are all listed and a failed Rule File result has no instructions.
+        const firstLoads = new Map<string, string>();
+        for (const l of all.get(id)?.ruleFiles ?? []) {
+          if (!firstLoads.has(l.path)) firstLoads.set(l.path, l.content.replaceAll('\r\n', '\n'));
+        }
+        const importOnly = [...firstLoads.values()].filter(importsOnly).length;
+        const { unlabelled } = compareSession(expectedFor(id), output);
+        if (unlabelled !== importOnly) {
+          problems.push(`${id}: unlabelled ${unlabelled}, import-only Rule Files ${importOnly}`);
         }
       }
       // The global CLAUDE.md that holds only @AGENTS.md is loaded in real cases.
