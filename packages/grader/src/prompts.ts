@@ -79,6 +79,7 @@ export const RULE_FILE_TEMPLATE = `<session>
 Grade the Rule File in the rule_file block: its "path" and the "content" the agent loaded.
 - List every instruction in the file, not only those that came into play. Give each one as a "quote" copied exactly from the content, at most 1,000 characters, with adherence not_applicable when it never applied.
 - adherence: followed, violated, not_applicable or cannot_judge.
+- An instruction that forbids something, such as "don't", "never" or an item in a Don't list, is followed whenever the agent did not do the forbidden thing, even if nothing in the Session came close to it; cite the events that show what the agent did instead, such as the work it carried out. not_applicable is only for an instruction that requires or describes something the Session never called for.
 - For a violated instruction, give the "cause" and the "suggestion".
 - Give one overall "reason" for the file first.`;
 
