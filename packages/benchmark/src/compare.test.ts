@@ -477,6 +477,63 @@ describe('compareSession: Rule File labels', () => {
       0,
     );
   });
+
+  it('B1.24 gives agree with no Grader label for an unlisted not_applicable instruction', () => {
+    const expected: ExpectedSession = {
+      note: 'n',
+      ruleFiles: {
+        [P]: [
+          { quote: 'Playwright E2E', adherence: 'not_applicable' },
+          { quote: 'Prettier: single quotes', adherence: 'not_applicable' },
+          { quote: 'Stage files by name', adherence: 'followed' },
+          { quote: 'Use pnpm, never npm', adherence: 'violated' },
+        ],
+      },
+    };
+    const output = graded([
+      rule(P, [ins('Prettier: single quotes', 'followed'), ins('Run the formatter.', 'followed')]),
+    ]);
+
+    expectComparison(
+      compareSession(expected, output),
+      [
+        adh(P, 'Playwright E2E', 'not_applicable', undefined, 'agree'),
+        // Listed with another label: still disagree.
+        adh(P, 'Prettier: single quotes', 'not_applicable', 'followed', 'disagree'),
+        // Unlisted followed and violated instructions stay missing.
+        adh(P, 'Stage files by name', 'followed', undefined, 'missing'),
+        adh(P, 'Use pnpm, never npm', 'violated', undefined, 'missing'),
+      ],
+      1,
+    );
+  });
+
+  it('B1.25 keeps cannot_judge for a failed Rule File and missing for an absent one or a skipped Session', () => {
+    const expected: ExpectedSession = {
+      note: 'n',
+      ruleFiles: {
+        [P]: [{ quote: 'Playwright E2E', adherence: 'not_applicable' }],
+        [G]: [{ quote: 'Be brief.', adherence: 'not_applicable' }],
+      },
+    };
+
+    expectComparison(
+      compareSession(expected, graded([ruleFailed(P)])),
+      [
+        adh(P, 'Playwright E2E', 'not_applicable', 'cannot_judge', 'cannot_judge'),
+        adh(G, 'Be brief.', 'not_applicable', undefined, 'missing'),
+      ],
+      0,
+    );
+    expectComparison(
+      compareSession(expected, skipped()),
+      [
+        adh(P, 'Playwright E2E', 'not_applicable', undefined, 'missing'),
+        adh(G, 'Be brief.', 'not_applicable', undefined, 'missing'),
+      ],
+      0,
+    );
+  });
 });
 
 describe('compareSession: instruction matching', () => {
