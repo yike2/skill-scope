@@ -27,11 +27,13 @@ So whether a change helped is currently a matter of gut feeling. For details on 
 
 ### Must
 
-**US1 · Install once, grade the sessions I pick**
-As a developer who codes with Claude Code or Codex every day, I want to install and log in once and then grade the sessions I choose, so that I keep working as usual and the team can still see how our skills and rules perform.
+**US1 · Install once, grade when I choose**
+As a developer who codes with Claude Code or Codex every day, I want to install and log in once and then start grading whenever I choose, so that I keep working as usual and the team can still see how our skills and rules perform.
 - [ ] One command installs, logs in and joins the team.
-- [ ] It finds the agents installed on my machine and lists their sessions without manual configuration.
-- [ ] I pick the sessions to grade and start grading by hand; only the sessions I pick are graded, each one once.
+- [ ] It finds the agents installed on my machine and their session logs without manual configuration.
+- [ ] One command grades my recent sessions, newest first: by default those from the last 7 days, at most 20 per run; I can change both limits.
+- [ ] A session whose log changed in the last 30 minutes is skipped in that run, because it may still be in use; I can change this time.
+- [ ] No session is graded twice.
 - [ ] Skill Scope adds nothing to the agent, so the agent is no slower after installation.
 - [ ] After grading, results appear on the team web page without further action from me.
 
@@ -78,10 +80,11 @@ As a developer, I want to choose the model used for grading and cap the spending
 - Architecture diagram (shared by both run modes; modules and data flow): [archify/skill-scope-architecture](archify/skill-scope-architecture/index.html)
 - Runtime connected mode data-flow sequence diagram (connecting to the server, then collecting data, grading and uploading): [archify/skill-scope-runtime-sequence](archify/skill-scope-runtime-sequence/index.html)
 - Two run modes:
-  - **Local mode**: the user picks the sessions to grade and starts grading manually through the CLI; the CLI calls the Session Reader and Grader directly, enforces the spending cap, results stay local, and no background process is needed.
-  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The connection follows multica: the CLI logs in through the browser to obtain a token, and the daemon registers with the server, stays connected, and uploads results read from the local store. Grading is started by hand as in local mode.
+  - **Local mode**: the user starts grading manually through the CLI; the CLI calls Skill Scope's grading pipeline (session selection, Session Reader, Grader, storage), enforces the spending cap, results stay local, and no background process is needed.
+  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The connection follows multica: the CLI logs in through the browser to obtain a token, and the daemon registers with the server, stays connected, and uploads results read from the local store. Grading is started by hand as in local mode; the daemon never starts grading itself.
 - Grading runs on the user's machine and raw sessions never leave it; the server receives only evaluation results and excerpts the user approved.
-- Grading is manual: the user picks the sessions to grade, and each selected session is graded once, as a whole. Picking a session is the user's consent to grade it.
+- Grading is started by hand in both run modes, and starting it is the user's consent to grade the selected sessions. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
+- Each graded session's id is recorded so that it is never graded twice. That record and the evaluation results are kept through a storage interface (has this session been graded; save its evaluation results, which marks it graded).
 - Everything comes from the agent's session log; Skill Scope installs no hook into the agent. Versions are not recorded separately: the log already holds what the agent saw, namely the full content of each rule file when it loads, the offered skills and subagents with their descriptions, and the body of each skill used.
 - The tech stack is TypeScript throughout.
 - Multiple agents: the Session Reader interface is open. The first batch supports Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy; other agents plug in later through the same interface.
