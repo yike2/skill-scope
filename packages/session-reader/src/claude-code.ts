@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -423,9 +424,33 @@ export async function readClaudeCodeSession(path: string): Promise<Session> {
 
 // Paths of every main Session log, <projectsDir>/<slug>/<uuid>.jsonl, sorted. Rejects only when the
 // projects folder exists but cannot be read; an unreadable <slug>/ folder becomes a warning.
-export function listClaudeCodeSessions(
+export async function listClaudeCodeSessions(
   projectsDir: string = join(homedir(), '.claude', 'projects'),
 ): Promise<{ paths: string[]; warnings: Warning[] }> {
-  void projectsDir;
-  return Promise.reject(new Error('not implemented'));
+  const paths: string[] = [];
+  const warnings: Warning[] = [];
+  let projects: Dirent[];
+  try {
+    projects = await readdir(projectsDir, { withFileTypes: true });
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return { paths, warnings };
+    throw new Error(`cannot read projects folder ${projectsDir}: ${errorCode(error)}`, {
+      cause: error,
+    });
+  }
+  for (const project of projects) {
+    if (!project.isDirectory()) continue;
+    const dir = join(projectsDir, project.name);
+    let entries: Dirent[];
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      warnings.push({ reason: `cannot read project folder ${dir}: ${errorCode(error)}` });
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith('.jsonl')) paths.push(join(dir, entry.name));
+    }
+  }
+  return { paths: paths.sort(), warnings };
 }
