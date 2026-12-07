@@ -204,7 +204,7 @@ describe('selectSessions', () => {
   });
 
   describe('unreadable logs', () => {
-    it('SEL-14 skips a missing log with a warning that holds no Session content and still selects the others', async () => {
+    it('SEL-14 skips a missing log with a warning and still selects the others', async () => {
       const root = await tempRoot();
       const a = await log(root, 'a', HOUR);
       const missing = join(root, 'project-a', 'missing.jsonl');
@@ -215,7 +215,6 @@ describe('selectSessions', () => {
         sessions: selected(['a', a]),
         warnings: [{ path: missing, reason: 'cannot read last-modified time (ENOENT)' }],
       });
-      expect(JSON.stringify(result.warnings)).not.toContain(MARKER);
     });
 
     it('SEL-16 never puts log content in the result', async () => {
@@ -239,17 +238,17 @@ describe('selectSessions', () => {
     it('SEL-17 keeps logs from the last 7 days and skips logs changed in the last 30 minutes, measured from the current time', async () => {
       const root = await tempRoot();
       const now = new Date();
-      const inUse = await log(root, 'in-use', 10 * MINUTE, { now });
-      const finished = await log(root, 'finished', 2 * HOUR, { now });
-      const sixDays = await log(root, 'six-days', 6 * DAY, { now });
-      const eightDays = await log(root, 'eight-days', 8 * DAY, { now });
+      const inUse = await log(root, 'in-use', 29 * MINUTE, { now });
+      const finished = await log(root, 'finished', 31 * MINUTE, { now });
+      const inWindow = await log(root, 'in-window', 6 * DAY + 23 * HOUR, { now });
+      const tooOld = await log(root, 'too-old', 7 * DAY + HOUR, { now });
 
-      const result = await selectSessions([inUse, finished, sixDays, eightDays], {
+      const result = await selectSessions([inUse, finished, inWindow, tooOld], {
         isGraded: notGraded,
       });
 
       expect(result).toEqual({
-        sessions: selected(['finished', finished], ['six-days', sixDays]),
+        sessions: selected(['finished', finished], ['in-window', inWindow]),
         warnings: [],
       });
     });
