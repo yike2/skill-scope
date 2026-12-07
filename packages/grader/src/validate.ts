@@ -235,6 +235,20 @@ function unusedResult(
   return checked && withTarget(target, body(invocation, checked));
 }
 
+/**
+ * The content's own text for an instruction quote (1.5): the quote itself when it is a substring,
+ * else the first match with each whitespace run in the quote matching any whitespace run.
+ */
+function findQuote(quote: unknown, content: string): string | undefined {
+  if (typeof quote !== 'string' || quote.trim() === '') return undefined;
+  if (content.includes(quote)) return quote;
+  const pattern = quote
+    .split(/\s+/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+');
+  return new RegExp(pattern).exec(content)?.[0];
+}
+
 /** A Rule File call's output as a result, or undefined when it is invalid. */
 export function validateRuleFile(
   output: unknown,
@@ -247,10 +261,8 @@ export function validateRuleFile(
   const results: InstructionResult[] = [];
   for (const item of instructions) {
     if (!isObj(item)) return undefined;
-    const { quote } = item;
-    if (typeof quote !== 'string' || quote === '' || !target.content.includes(quote)) {
-      return undefined;
-    }
+    const quote = findQuote(item.quote, target.content);
+    if (quote === undefined) return undefined;
     const adherence = label(item.adherence, ADHERENCE);
     if (adherence === undefined) return undefined;
     const checked = check(item, [adherence], session, target.boundary);

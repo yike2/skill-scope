@@ -64,6 +64,7 @@ export const UNUSED_TEMPLATE = `<session>
 
 Each Skill and Subagent in the objects block was offered to the agent but not used. For each one, decide whether the task called for it. Judge each object from its name and "description".
 - invocation: missed or not_relevant. If the Session shows the object was used after all, for example a Subagent call whose Subagent log is missing, answer cannot_judge.
+- If the user asked for an object by its name or a close variant of it, and the agent did not use it, answer missed, even when the agent did the work without it or used a similar object at another point.
 - For a problem, give the "quote" from the object's description, if it has one, the "cause" and the "suggestion".
 - Return one item per object, with its "kind" and "name" exactly as given.`;
 

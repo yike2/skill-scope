@@ -33,7 +33,8 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
 
   // The first shortening level that fits is used for every call (1.7).
   let rendered = '';
-  for (const level of LEVELS) {
+  let level: Level = 0;
+  for (level of LEVELS) {
     rendered = renderSession(session, level);
     if (rendered.length <= maxSessionChars) break;
   }
@@ -111,10 +112,15 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
   }
   for (const target of targets.ruleFiles) {
     const { path, content, boundary } = target;
+    // A Rule File with a boundary sees only the events before it, at the same level (1.7).
+    const events = session.events.slice(0, boundary);
     results.push(
       await ask(
         RULE_FILE_TEMPLATE,
-        { rule_file: toData({ path, content, boundary }) },
+        {
+          session: boundary === undefined ? rendered : renderSession({ ...session, events }, level),
+          rule_file: toData({ path, content, boundary }),
+        },
         RULE_FILE_SCHEMA,
         (output) => validateRuleFile(output, target, session),
         () => failedRuleFile(target),
