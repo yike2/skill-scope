@@ -52,7 +52,7 @@ Format: `type(scope): summary (#issue)`
 
 - Run `pnpm benchmark` once before opening the PR when the change can alter Evaluation Results: the Session Reader, the Grader code, the Grader prompts or schemas, or the Grader model. Skip it for every other change.
 - Put its summary in the PR's Checks section and compare its per-label table with the last PR summary that has one. A gap of a few labels is noise; do not repeat runs to average it out.
-- CI never runs it: it calls the model, and a full run costs about 30% of a 5-hour limit.
+- CI never runs it: it calls the model, and a full run costs about 13% of a 5-hour limit.
 - Never change a label in `packages/benchmark/set/expected.json` to match a run. A wrong label is fixed in its own `test(benchmark)` commit that gives the reason.
 - Details: `docs/tech/benchmark.md`.
 

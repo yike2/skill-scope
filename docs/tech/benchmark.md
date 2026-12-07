@@ -18,7 +18,7 @@ The benchmark measures how accurate, how fast and how costly the Grader is. It r
 
 - Node 22.18 or later: the script runs TypeScript through Node's type stripping and a small resolve hook (`ts-resolve.mjs`) that maps the `.js` import specifiers of the source to `.ts` files. On an older Node the hook stops the script with a clear message and exit code 1.
 - The `claude` CLI, logged in, as for any Grader call (`docs/tech/grader.md` 2.2).
-- A Session costs about 2% of a 5-hour limit and about 100 seconds (6 `sonnet` calls for a Session of about 930 KB). A full run of the 16 Sessions costs about 30% of a 5-hour limit and about 30 minutes.
+- A Session costs about 2% of a 5-hour limit and about 100 seconds (6 `sonnet` calls for a Session of about 930 KB). A full run of the 16 Sessions, which are smaller, measured about 13% of a 5-hour limit and about 20 minutes (73 seconds per Session on average).
 
 ### 1.3 The Set
 
