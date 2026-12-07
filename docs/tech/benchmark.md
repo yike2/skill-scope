@@ -67,12 +67,13 @@ The unit is one label: a Skill or Subagent gives an `invocation` label, and an `
 
 | Outcome | When |
 | ------- | ---- |
-| `agree` | The Grader's label equals the expected label |
+| `agree` | The Grader's label equals the expected label; or an expected `not_applicable` instruction matches no Grader instruction in a Rule File result that did not fail, and then there is no Grader label |
 | `disagree` | The Grader gave another label that is not `cannot_judge` |
 | `cannot_judge` | The Grader's label is `cannot_judge` (either cause), or the Rule File result failed (`grader_failed`, no instructions) |
-| `missing` | The Session was skipped as too long; no result has that kind and name or path; `execution` is expected but the result has none; or no Grader instruction matches the expected `quote` |
+| `missing` | The Session was skipped as too long; no result has that kind and name or path; `execution` is expected but the result has none; or no Grader instruction matches the expected `quote` of a `followed` or `violated` instruction |
 
-- Instruction matching, inside the Rule File result with the same path, by exact string comparison: among the Grader instructions whose `quote` contains the expected snippet, the shortest wins. Only when none contains it, among the Grader quotes of at least 20 characters that the snippet contains, the longest wins. Ties go to the first in Grader order. Otherwise the outcome is `missing`.
+- Instruction matching, inside the Rule File result with the same path, by exact string comparison: among the Grader instructions whose `quote` contains the expected snippet, the shortest wins. Only when none contains it, among the Grader quotes of at least 20 characters that the snippet contains, the longest wins. Ties go to the first in Grader order. Otherwise nothing matches.
+- An expected `not_applicable` instruction that the Grader did not list agrees: the Grader lists only some of the instructions of a long Rule File (`docs/tech/grader.md` 1.5), and leaving one out is consistent with it never applying. The label has no `got`, which tells it apart in the results file from a listed `not_applicable`. Listing it as `followed` or `violated` still disagrees. An expected `followed` or `violated` instruction that the Grader did not list stays `missing`.
 - Agreement is `agree` divided by all expected labels, planted labels included. `cannot_judge` and `missing` count against it and are also reported as their own counts, so a failed run is not mistaken for a wrong Grader.
 - Planted labels are also reported as their own figure, `planted labels: x/8`.
 - An offered Skill or Subagent that was not used and is not listed is compared with an implicit `not_relevant`. These labels (about a thousand per run) are reported as their own figure, outside agreement, so they do not hide the rare labels.
@@ -147,7 +148,7 @@ interface LabelOutcome {
   instruction?: string; // the expected quote
   field: 'invocation' | 'execution' | 'adherence';
   expected: string;
-  got?: string; // absent when missing
+  got?: string; // absent when missing, and for an expected not_applicable instruction the Grader did not list
   outcome: Outcome;
   implicit: boolean; // true for the implicit not_relevant
   planted: boolean;
@@ -205,7 +206,7 @@ packages/benchmark/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Compare: each outcome for Skill `invocation` and `execution`, Subagent `execution` and instruction `adherence`; `cannot_judge` with each cause; a failed Rule File gives `cannot_judge` per expected instruction; a skipped Session, an absent object and an absent `execution` give `missing`; no expected `execution` compares only `invocation`; a Skill and a Subagent of the same name stay apart; instruction matching: containing quote, shortest wins, fallback to a contained quote of at least 20 characters with the longest winning, no fallback when a containing quote exists, a shorter contained quote ignored, no match gives `missing`; planted labels counted in agreement and in their own figure, and only the problem label of an object planted; unlisted unused objects compared with an implicit `not_relevant` outside agreement; unlisted used objects, unlisted Rule Files and unmatched Grader instructions only counted as `unlabelled`; `summarize` totals, percent, planted figure, per-label table and empty input | `packages/benchmark/src/compare.test.ts` |
+| Unit | Compare: each outcome for Skill `invocation` and `execution`, Subagent `execution` and instruction `adherence`; `cannot_judge` with each cause; a failed Rule File gives `cannot_judge` per expected instruction; a skipped Session, an absent object and an absent `execution` give `missing`; no expected `execution` compares only `invocation`; a Skill and a Subagent of the same name stay apart; instruction matching: containing quote, shortest wins, fallback to a contained quote of at least 20 characters with the longest winning, no fallback when a containing quote exists, a shorter contained quote ignored, no match gives `missing`; an unlisted expected `not_applicable` instruction in a Rule File result that did not fail gives `agree` with no Grader label, while one listed as `followed` disagrees, unlisted `followed` and `violated` instructions stay `missing`, and in a failed Rule File, an absent one or a skipped Session it stays `cannot_judge` or `missing`; planted labels counted in agreement and in their own figure, and only the problem label of an object planted; unlisted unused objects compared with an implicit `not_relevant` outside agreement; unlisted used objects, unlisted Rule Files and unmatched Grader instructions only counted as `unlabelled`; `summarize` totals, percent, planted figure, per-label table and empty input | `packages/benchmark/src/compare.test.ts` |
 | Integration | The committed set, with no model: every file passes the scan for home, project and temporary paths other than the placeholders, e-mail addresses other than `@example.com` and `noreply@anthropic.com`, and key-like strings, and a sample of each pattern (built by concatenation) is caught; every case has a log and every log a case; label values valid and consistent with their kind; one planted label per bad case, none in real cases, 8 in all; every case read with no warnings and no unlinked Subagents; every `Skill` call has a linked meta user event; graded with a `callModel` that always rejects, no case is skipped and no label is `missing`; an expected used label exactly when the result has `execution`; real cases list every used Skill and Subagent and every Rule File result; every instruction snippet occurs exactly once in its Rule File | `packages/benchmark/src/set.test.ts` |
 
 No test calls the `claude` CLI or a model; only `pnpm benchmark` does.
