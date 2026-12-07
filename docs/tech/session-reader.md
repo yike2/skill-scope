@@ -168,6 +168,9 @@ function readClaudeCodeSession(path: string): Promise<Session>;
 // dir = ~/.gemini/antigravity/brain/<uuid>
 function readAntigravitySession(dir: string): Promise<Session>;
 
+// Summed over the Session and all its Subagent Sessions
+function sessionTokenUsage(session: Session): TokenUsage;
+
 interface Session {
   agent: 'claude-code' | 'antigravity';
   sessionId: string; // Claude Code: file stem (`<uuid>`, `agent-<id>` for a Subagent). Antigravity: brain dir name
@@ -284,9 +287,17 @@ interface Warning {
 }
 ```
 
-- Both functions reject only when the main log cannot be read (1.7). Every other problem is a warning.
+- Both reader functions reject only when the main log cannot be read (1.7). Every other problem is a warning.
 - Token counts are copied as the agent records them. Whether Antigravity's `input_tokens` includes cached tokens is not documented.
-- `index.ts` exports the two functions and the types. `readJsonl` is internal.
+- `index.ts` exports the two reader functions, `sessionTokenUsage` and the types. `readJsonl` is internal.
+
+### 3.1 Token Usage
+
+`sessionTokenUsage(session)` returns the summed `TokenUsage` of every `AssistantEvent` in the Session and in all its Subagent Sessions, both those nested under a tool call and those in `unlinkedSubagents`, at any depth. Each Subagent Session sits in exactly one of those places, so each is counted once.
+
+- Responses without `usage` are skipped. With no usage at all the result is `{ input: 0, output: 0 }`.
+- `cacheRead` and `cacheWrite` are each present when at least one response recorded that field, summed over those responses, and absent otherwise.
+- It reads only the `Session` shape, so it works the same for every agent. It does not compute cost or split usage by model.
 
 ## 4. Class Architecture
 
@@ -298,7 +309,8 @@ interface Warning {
 | `jsonl.ts` | `readJsonl(path)`: splits lines, parses JSON, returns `{ line, record }` items and warnings for bad lines; rejects when the file cannot be read. Shared by both readers. Internal |
 | `claude-code.ts` | `readClaudeCodeSession()` |
 | `antigravity.ts` | `readAntigravitySession()` |
-| `index.ts` | Exports both functions and the types |
+| `usage.ts` | `sessionTokenUsage()`: summed token usage of a Session and its Subagents |
+| `index.ts` | Exports both reader functions, `sessionTokenUsage()` and the types |
 
 The two readers share nothing except `readJsonl`: no base class, no registry, no common reader interface. Another agent's Session Reader is another plain function next to these.
 
@@ -316,6 +328,8 @@ packages/session-reader/
 │   ├── claude-code.test.ts
 │   ├── antigravity.ts
 │   ├── antigravity.test.ts
+│   ├── usage.ts
+│   ├── usage.test.ts
 │   └── index.ts
 └── fixtures/
     ├── claude-code/projects/-home-user-example/
@@ -340,6 +354,7 @@ packages/session-reader/
 | Unit | `readJsonl`: 1-based line numbers with blank lines counted, CRLF, trailing newline, whitespace-only lines skipped silently, invalid JSON and non-object lines become warnings, missing file rejects | `packages/session-reader/src/jsonl.test.ts` |
 | Unit | Claude Code: required fields and event order; one `AssistantEvent` and usage taken once per `message.id`, also when tool results sit between its records; tool results and denials matched by id; interrupts; compaction with summary; Rule File loads incl. a changed Rule File reloaded mid-Session; offered Skills and Subagents incl. removals; every Skill invocation source and every non-invocation in 1.4; Subagent linking and the unlinked cases; every record in 2.3 skipped without a warning; optional fields are empty arrays, not absent, in a minimal Session; each malformed case gives one warning with the right line and the rest still parses | `packages/session-reader/src/claude-code.test.ts` |
 | Unit | Antigravity: `transcript_full.jsonl` is read, not `transcript.jsonl`; `USER_REQUEST` extraction; tool call ids unique when `step_index` repeats; positional results incl. `ERROR` and `RUNNING`; `CHECKPOINT` compaction; Skill reads by `read_file`, `cat` and `Get-Content`, slash command as `user`, and the non-invocations (`references/` files, `ls`, `grep`, `/<name>` with no read); Subagent linked only through `invoke_subagent`; missing child; optional fields other than `skillInvocations` and `compactions` absent | `packages/session-reader/src/antigravity.test.ts` |
+| Unit | `sessionTokenUsage`: Session with no responses; responses without usage skipped; user and tool call events add nothing; responses with input and output only summed; cache fields absent when never recorded, present as 0 when recorded as 0, summed over only the responses that have them; linked and unlinked Subagents each counted once; a Subagent without usage next to one with usage; nested Subagents, incl. a cache field recorded only at the deepest level | `packages/session-reader/src/usage.test.ts` |
 | Unit | Privacy, both readers: warnings and rejection messages hold no Session text; decoy markers never appear in the output; `session_context` is not copied | both reader test files |
 
 Fixtures are trimmed excerpts of real local Sessions. Before they are committed, free text is replaced with neutral placeholders and paths, user names, emails, branch names and ids with fake values; a grep for real paths, email addresses and token prefixes must come back empty. Records with no real sample (Antigravity shell reads and slash commands, some edge cases) are hand-made, and their fixture folder says so in a one-line `README`.
