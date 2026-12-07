@@ -435,8 +435,10 @@ describe('calls and results', () => {
       'rule_file',
       'rule_file',
     ]);
-    for (const request of model.requests) {
-      expect(sessionBlock(request.prompt)).toBe(renderSession(s, 0));
+    // The CLAUDE.md call (index 4) has a boundary, so it gets only the events before it (T6.28).
+    const cut = { ...s, events: s.events.slice(0, BOUNDARY) };
+    for (const [index, request] of model.requests.entries()) {
+      expect(sessionBlock(request.prompt)).toBe(renderSession(index === 4 ? cut : s, 0));
       expect(count(request.prompt, '</session>')).toBe(1);
     }
     const [alphaCall, , explorerCall] = model.requests;
