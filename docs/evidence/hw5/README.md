@@ -12,3 +12,4 @@
   - Setup, vetting and reproduction: [`mcp/README.md`](mcp/README.md)
   - Demo: [prompt](mcp/demo-prompt.md), [session log](mcp/demo-session.jsonl), [result](mcp/demo-result.md)
 - **Session logs:** [`logs/`](logs/README.md): the fresh Sessions of runs 1 and 2 with every subagent's Session, the MCP demo Session, and the skill-loading Sessions
+- **Retrospective:** [`retrospective.md`](retrospective.md)
