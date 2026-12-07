@@ -34,10 +34,10 @@ _Avoid_: judge, evaluator
 ### Run modes
 
 **Local mode**:
-The user picks the Sessions to grade and starts grading manually through the CLI; results stay on the machine and no background process is needed.
+The user starts grading manually through the CLI; results stay on the machine and no background process is needed.
 
 **Runtime connected mode**:
-The CLI connects to the team server; a background process uploads the results of the Sessions the user graded.
+The CLI connects to the team server; the user still starts grading by hand, and a background process uploads the results.
 
 ## Relationships
 
