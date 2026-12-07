@@ -27,6 +27,8 @@ Every subagent brief contains:
 - `CLAUDE.md`, `GLOSSARY.md`, this file, and the module's doc in `docs/tech/` when one exists
 - the step it runs, what to produce and where to write it
 
+Step outputs go in `.feature/<issue#>/` (git-ignored): `scope.md`, `plan.md`, `test-cases.md`.
+
 ## Steps
 
 ```mermaid
@@ -39,8 +41,7 @@ flowchart TD
   u1 --> s4[4 Test case list]
   s4 --> s5{5 Test case list review}
   s5 -- findings --> s4
-  s5 -- clean --> u2{{User approves test case list}}
-  u2 --> s6[6 Test files, red]
+  s5 -- clean --> s6[6 Test files and stub, red]
   s6 --> s7{7 Test review}
   s7 -- findings --> s6
   s7 -- clean --> c1[commit test]
@@ -53,13 +54,13 @@ flowchart TD
 
 Diamonds are reviews by a new subagent that did not write the work, and hexagons wait for the user.
 
-1. **Explore**: run the `grilling` or `brainstorming` skill with the user until the scope is settled and open questions are listed.
-2. **Plan**: a new subagent writes the plan.
+1. **Explore**: run the `grilling` or `brainstorming` skill with the user until no open question is left. Write the decisions and what is out of scope to `scope.md`.
+2. **Plan**: a new subagent writes `plan.md`, including every doc that must change, section by section.
 3. **Plan review**: a new subagent reviews the plan; the planner applies the fixes; the user reviews and approves.
-4. **Test case list**: a new subagent writes one description per test case, including items that should be filtered out (see Testing strategy in `CLAUDE.md`).
-5. **Test case list review**: a new subagent reviews the list; its author applies the fixes; the user reviews and approves.
-6. **Test files**: a new subagent writes the test files from the approved list. They fail (red).
-7. **Test review**: a new subagent reviews the test files; the test author applies the fixes; commit `test(...)`.
+4. **Test case list**: a new subagent writes `test-cases.md`, one description per test case, including items that should be filtered out (see Testing strategy in `CLAUDE.md`).
+5. **Test case list review**: a new subagent reviews the list; its author applies the fixes until the review is clean.
+6. **Test files**: a new subagent writes the test files from the list, plus a stub with the planned signature that throws `not implemented`, so `pnpm typecheck` passes. Red means every new test fails and none fails for another reason (import, syntax, helper).
+7. **Test review**: a new subagent reviews the test files; the test author applies the fixes; commit `test(...)` with the tests and the stub.
 8. **Implement**: a new subagent implements; a new subagent reviews the code; the implementer applies the fixes until the review is clean and all Definition of Done checks in `CLAUDE.md` are green.
 9. **Commit**: `feat(...)`, then `refactor(...)` if the review led to one.
 
