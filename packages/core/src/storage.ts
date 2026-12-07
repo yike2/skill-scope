@@ -6,6 +6,8 @@ export interface StorageAdapter {
   isGraded(sessionId: string): Promise<boolean>;
   /** Stores the output as it is and marks `output.sessionId` graded. */
   save(output: GradeOutput): Promise<void>;
+  /** Every saved output, one per Session id, for a report. No order is promised. */
+  list(): Promise<GradeOutput[]>;
 }
 
 /** The in-memory storage adapter, for tests. */
@@ -23,5 +25,6 @@ export function createMemoryStorage(): MemoryStorage {
       outputs.set(output.sessionId, output);
       return Promise.resolve();
     },
+    list: () => Promise.reject(new Error('not implemented')),
   };
 }

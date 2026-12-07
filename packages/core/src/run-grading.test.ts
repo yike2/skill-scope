@@ -333,6 +333,7 @@ describe('runGrading', () => {
       const storage: StorageAdapter = {
         isGraded: () => Promise.resolve(false),
         save: () => Promise.reject(saveError),
+        list: () => Promise.resolve([]),
       };
 
       await expect(runGrading({ model: MODEL, storage, now: NOW, ...fake.steps })).rejects.toBe(
@@ -349,6 +350,7 @@ describe('runGrading', () => {
       const storage: StorageAdapter = {
         isGraded: () => Promise.reject(isGradedError),
         save: () => Promise.resolve(),
+        list: () => Promise.resolve([]),
       };
 
       await expect(runGrading({ model: MODEL, storage, now: NOW, ...fake.steps })).rejects.toBe(

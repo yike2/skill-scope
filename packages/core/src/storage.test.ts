@@ -56,4 +56,36 @@ describe('createMemoryStorage', () => {
     expect(await second.isGraded('session-a')).toBe(false);
     expect(second.outputs.size).toBe(0);
   });
+
+  it('STORE-04 lists nothing when nothing was saved', async () => {
+    expect(await createMemoryStorage().list()).toEqual([]);
+  });
+
+  it('STORE-05 lists every saved output as it was saved', async () => {
+    const storage = createMemoryStorage();
+    const a = graded('session-a');
+    const b = skipped('session-b');
+
+    await storage.save(a);
+    await storage.save(b);
+    const listed = await storage.list();
+
+    // No order is promised.
+    expect(listed).toHaveLength(2);
+    expect(listed).toContain(a);
+    expect(listed).toContain(b);
+  });
+
+  it('STORE-06 lists only the newer output when a Session id is saved twice', async () => {
+    const storage = createMemoryStorage();
+    const older = graded('session-a');
+    const newer = skipped('session-a');
+
+    await storage.save(older);
+    await storage.save(newer);
+    const listed = await storage.list();
+
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toBe(newer);
+  });
 });
