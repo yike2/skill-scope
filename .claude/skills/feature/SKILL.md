@@ -20,6 +20,16 @@ Every change is tracked by a GitHub issue. For a feature or bug fix, follow the 
 
 You are the parent agent: you orchestrate and talk to the user. Planning, writing tests, implementing and reviewing each run in a **new subagent**, so every review comes from an agent that did not write the work. To fix work after a review, or to re-review after a fix, continue the original subagent (`SendMessage`) instead of starting a new one.
 
+Each role is a project agent in `.claude/agents/`; start it with the Agent tool and that name as `subagent_type`:
+
+| Agent                                  | Steps      |
+| -------------------------------------- | ---------- |
+| `planner`                              | 2          |
+| `test-writer`                          | 4, 6       |
+| `implementer`                          | 8          |
+| `reviewer` (no Edit or Write)          | 3, 5, 7, 8 |
+| `security-reviewer` (no Edit or Write) | 8          |
+
 Every subagent brief contains:
 
 - the issue number, title and body
@@ -55,13 +65,13 @@ flowchart TD
 Diamonds are reviews by a new subagent that did not write the work, and hexagons wait for the user.
 
 1. **Explore**: run the `grilling` or `brainstorming` skill with the user until no open question is left. Write the decisions and what is out of scope to `scope.md`.
-2. **Plan**: a new subagent writes `plan.md`, including every doc that must change, section by section.
-3. **Plan review**: a new subagent reviews the plan; the planner applies the fixes; the user reviews and approves.
-4. **Test case list**: a new subagent writes `test-cases.md`, one description per test case, including items that should be filtered out (see Testing strategy in `CLAUDE.md`).
-5. **Test case list review**: a new subagent reviews the list; its author applies the fixes until the review is clean.
-6. **Test files**: a new subagent writes the test files from the list, plus a stub with the planned signature that throws `not implemented`, so `pnpm typecheck` passes. Red means every new test fails and none fails for another reason (import, syntax, helper).
-7. **Test review**: a new subagent reviews the test files; the test author applies the fixes; commit `test(...)` with the tests and the stub.
-8. **Implement**: a new subagent implements; a new subagent reviews the code; the implementer applies the fixes until the review is clean and all Definition of Done checks in `CLAUDE.md` are green.
+2. **Plan**: a new `planner` writes `plan.md`, including every doc that must change, section by section.
+3. **Plan review**: a new `reviewer` reviews the plan; the planner applies the fixes; the user reviews and approves.
+4. **Test case list**: a new `test-writer` writes `test-cases.md`, one description per test case, including items that should be filtered out (see Testing strategy in `CLAUDE.md`).
+5. **Test case list review**: a new `reviewer` reviews the list; its author applies the fixes until the review is clean.
+6. **Test files**: a new `test-writer` writes the test files from the list, plus a stub with the planned signature that throws `not implemented`, so `pnpm typecheck` passes. Red means every new test fails and none fails for another reason (import, syntax, helper).
+7. **Test review**: a new `reviewer` reviews the test files; the test author applies the fixes; commit `test(...)` with the tests and the stub.
+8. **Implement**: a new `implementer` implements; a new `reviewer` and a new `security-reviewer` review the code; the implementer applies the fixes until both reviews are clean and all Definition of Done checks in `CLAUDE.md` are green.
 9. **Commit**: `feat(...)`, then `refactor(...)` if the review led to one.
 
 The commits in steps 7 and 9 need no extra approval. Push and merge still do.
