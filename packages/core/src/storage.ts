@@ -25,6 +25,6 @@ export function createMemoryStorage(): MemoryStorage {
       outputs.set(output.sessionId, output);
       return Promise.resolve();
     },
-    list: () => Promise.reject(new Error('not implemented')),
+    list: () => Promise.resolve([...outputs.values()]),
   };
 }
