@@ -61,14 +61,22 @@ async function log(
   return path;
 }
 
+/** A read Session carrying log text in an event and in a warning, as real ones can. */
 function session(sessionId: string): Session {
   return {
     agent: 'claude-code',
     sessionId,
     metadata: {},
-    events: [],
+    events: [
+      {
+        type: 'user',
+        timestamp: '2020-06-01T10:00:00Z',
+        text: `${LOG_MARKER} prompt`,
+        meta: false,
+      },
+    ],
     unlinkedSubagents: [],
-    warnings: [],
+    warnings: [{ line: 1, reason: `unknown record type ${LOG_MARKER}` }],
   };
 }
 
@@ -216,6 +224,7 @@ describe('runGrading', () => {
       expect(fake.grades).toHaveLength(1);
       expect(fake.grades[0]?.session.agent).toBe('claude-code');
       expect(fake.grades[0]?.session.sessionId).toBe('session-a');
+      expect(JSON.stringify(result)).not.toContain(LOG_MARKER);
     });
   });
 
