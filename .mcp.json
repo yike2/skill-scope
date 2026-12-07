@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "fixtures-db": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mcp-sqlite@1.0.9", ".mcp-fixtures.db"],
+      "env": {}
+    }
+  }
+}
