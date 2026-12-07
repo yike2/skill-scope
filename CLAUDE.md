@@ -61,8 +61,8 @@ Planned (not created yet; don't scaffold unless the task asks):
 - Local store: SQLite
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
-  project, or Vercel with preview deploys as the course rubric expects. Don't pick one or add
-  deployment config without a decision.
+  project, or Vercel with preview deploys. Don't pick one or add deployment config without a
+  decision.
 
 ## Commands
 
@@ -73,6 +73,7 @@ pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
+pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 
 pnpm exec vitest run packages/core/src/index.test.ts   # single file
 pnpm exec vitest run -t "greets by name"               # single test by name

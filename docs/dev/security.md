@@ -16,6 +16,7 @@ CORS, security headers, no default credentials.
 **A03 Software Supply Chain Failures**
 Exact version pins, the two-week release-age rule, lockfile changes reviewed, `pnpm audit` with no
 high or critical issues.
+The `fixtures-db` MCP server runs `mcp-sqlite` through `npx`: only that package is pinned, its own dependencies (including the native `sqlite3`) are not in the lockfile or `pnpm audit`. It only opens the fixture database, and its SQL and write tools are denied in `.claude/settings.json`.
 
 **A04 Cryptographic Failures**
 TLS only between daemon and server. The CLI login token is stored in the OS keychain or a file

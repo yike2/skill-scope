@@ -68,7 +68,11 @@
       "Bash(rm -r*)",
       "Bash(rm -R*)",
       "Bash(rm -f -r*)",
-      "Bash(rm --recursive*)"
+      "Bash(rm --recursive*)",
+      "mcp__fixtures-db__query",
+      "mcp__fixtures-db__create_record",
+      "mcp__fixtures-db__update_records",
+      "mcp__fixtures-db__delete_records"
     ]
   }
 }
