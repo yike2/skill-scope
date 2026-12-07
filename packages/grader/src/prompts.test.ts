@@ -161,6 +161,16 @@ describe('quotes and reloaded Rule Files', () => {
     expect(SYSTEM_PROMPT).toContain('copied exactly');
   });
 
+  it('T3.14 says a kept prohibition is followed, and not_applicable is for what was never called for', () => {
+    expect(RULE_FILE_TEMPLATE).toContain(
+      `- An instruction that forbids something, such as "don't", "never" or an item in a Don't list, is followed whenever the agent did not do the forbidden thing, even if nothing in the Session came close to it; cite the events that show what the agent did instead, such as the work it carried out. not_applicable is only for an instruction that requires or describes something the Session never called for.`,
+    );
+    // The bullet sits in the task, after the data blocks.
+    expect(RULE_FILE_TEMPLATE.indexOf('forbids something')).toBeGreaterThan(
+      RULE_FILE_TEMPLATE.indexOf('</rule_file>'),
+    );
+  });
+
   it('T3.12 says nothing of a boundary in the Rule File call', () => {
     expect(RULE_FILE_TEMPLATE).not.toContain('boundary');
     expect(RULE_FILE_TEMPLATE).not.toContain('judge only the events before');
