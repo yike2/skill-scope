@@ -810,6 +810,53 @@ describe('Rule File quote whitespace', () => {
       quote: description,
     });
   });
+
+  it('T4.84 matches a quote over 1,000 characters only exactly', () => {
+    // One list item of 300 words, hard-wrapped after every tenth word.
+    const words = Array.from({ length: 300 }, (_, i) => `w${i}`);
+    const lines = Array.from({ length: 30 }, (_, i) => words.slice(i * 10, i * 10 + 10).join(' '));
+    const content = `- ${lines.join('\n  ')}\n`;
+    const LONG = { path: '/repo/CLAUDE.md', content, contentHash: sha256(content) };
+    const quoteOf = (quote: string) =>
+      validateRuleFile(ruleOutput([followed({ quote })]), LONG, S)?.instructions[0]?.quote;
+    const joined = words.join(' ');
+    expect(joined.length).toBeGreaterThan(1000);
+
+    expect(quoteOf(joined)).toBeUndefined();
+    // Controls: the exact text of any length, and a joined quote of at most 1,000 characters.
+    const exact = lines.join('\n  ');
+    expect(exact.length).toBeGreaterThan(1000);
+    expect(quoteOf(exact)).toBe(exact);
+    const short = words.slice(0, 100).join(' ');
+    expect(short.length).toBeLessThanOrEqual(1000);
+    expect(quoteOf(short)).toBe(lines.slice(0, 10).join('\n  '));
+  });
+
+  it('T4.85 rejects a quote of about 6,000 words without throwing', () => {
+    const quote = 'Use pnpm, never npm. '.repeat(1500);
+    expect(quote.split(' ').length).toBeGreaterThan(6000);
+
+    let result: unknown = 'not run';
+    expect(() => {
+      result = validateRuleFile(ruleOutput([followed({ quote })]), WRAPPED, S);
+    }).not.toThrow();
+    expect(result).toBeUndefined();
+  });
+
+  it('T4.86 treats only spaces, tabs, line breaks, form feeds and vertical tabs as whitespace', () => {
+    for (const quote of ['Use pnpm, never npm.', 'Use pnpm,﻿never npm.']) {
+      expect(quotesOf([quote]), JSON.stringify(quote)).toBeUndefined();
+    }
+    // Control: \r, \f and \v are whitespace.
+    expect(quotesOf(['Use\r\npnpm,\f\vnever npm.'])).toEqual(['Use pnpm, never npm.']);
+  });
+
+  it('T4.87 stores no leading or trailing whitespace of a quote that is matched again', () => {
+    expect(quotesOf([' \n Use pnpm,\nnever npm. \t', '\timperative mood.\n'])).toEqual([
+      'Use pnpm, never npm.',
+      'imperative mood.',
+    ]);
+  });
 });
 
 // --- Quote and cause (docs/tech/grader.md 1.4, 1.5) ------------------------------------------
