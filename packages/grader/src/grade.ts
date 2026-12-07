@@ -113,12 +113,15 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
   for (const target of targets.ruleFiles) {
     const { path, content, boundary } = target;
     // A Rule File with a boundary sees only the events before it, at the same level (1.7).
-    const events = session.events.slice(0, boundary);
+    const cut =
+      boundary === undefined
+        ? rendered
+        : renderSession({ ...session, events: session.events.slice(0, boundary) }, level);
     results.push(
       await ask(
         RULE_FILE_TEMPLATE,
         {
-          session: boundary === undefined ? rendered : renderSession({ ...session, events }, level),
+          session: cut,
           rule_file: toData({ path, content, boundary }),
         },
         RULE_FILE_SCHEMA,

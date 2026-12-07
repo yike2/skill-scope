@@ -235,17 +235,24 @@ function unusedResult(
   return checked && withTarget(target, body(invocation, checked));
 }
 
+/** Whitespace for quote matching: never a non-breaking space or a byte order mark (1.5). */
+const WHITESPACE = /[ \t\n\r\f\v]+/;
+
 /**
  * The content's own text for an instruction quote (1.5): the quote itself when it is a substring,
- * else the first match with each whitespace run in the quote matching any whitespace run.
+ * else, for a quote of at most 1,000 characters, the first match of the trimmed quote with each
+ * whitespace run in it matching any whitespace run.
  */
 function findQuote(quote: unknown, content: string): string | undefined {
   if (typeof quote !== 'string' || quote.trim() === '') return undefined;
   if (content.includes(quote)) return quote;
+  if (quote.length > 1000) return undefined;
+  // Empty parts come from leading and trailing whitespace, which is not matched.
   const pattern = quote
-    .split(/\s+/)
+    .split(WHITESPACE)
+    .filter((part) => part !== '')
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('\\s+');
+    .join(WHITESPACE.source);
   return new RegExp(pattern).exec(content)?.[0];
 }
 
