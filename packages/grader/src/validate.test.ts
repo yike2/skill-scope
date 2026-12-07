@@ -710,6 +710,108 @@ describe('Rule File', () => {
   });
 });
 
+describe('Rule File quote whitespace', () => {
+  // List items hard-wrapped onto an indented continuation line, with a space and with a tab.
+  const wrapped =
+    '# Rules\n\n' +
+    '- Keep each commit small and focused, and write its message in the\n  imperative mood.\n' +
+    '- Hold TypeScript at <6.1.0 (see the\n\tpeer range) and use * globs.\n' +
+    '- Use pnpm, never npm.\n';
+  const WRAPPED = { path: '/repo/CLAUDE.md', content: wrapped, contentHash: sha256(wrapped) };
+
+  function quotesOf(quotes: string[]): string[] | undefined {
+    const output = ruleOutput(quotes.map((quote) => followed({ quote })));
+    return validateRuleFile(output, WRAPPED, S)?.instructions.map((i) => i.quote);
+  }
+
+  it("T4.79 accepts a quote joining a wrapped, indented line with one space, storing the file's text", () => {
+    const quotes = quotesOf([
+      'Keep each commit small and focused, and write its message in the imperative mood.',
+    ]);
+
+    expect(quotes).toEqual([
+      'Keep each commit small and focused, and write its message in the\n  imperative mood.',
+    ]);
+    for (const quote of quotes ?? []) expect(wrapped).toContain(quote);
+  });
+
+  it('T4.80 matches any run of spaces, tabs and line breaks with any run, keeping exact quotes', () => {
+    expect(
+      quotesOf([
+        'Hold TypeScript at <6.1.0 (see the peer range) and use * globs.',
+        'Use  pnpm,\tnever\nnpm.',
+        'Use pnpm, never npm.',
+      ]),
+    ).toEqual([
+      'Hold TypeScript at <6.1.0 (see the\n\tpeer range) and use * globs.',
+      'Use pnpm, never npm.',
+      'Use pnpm, never npm.',
+    ]);
+    // An exact substring wins over an earlier whitespace match.
+    const twice = 'Use\npnpm.\nUse pnpm.';
+    const TWICE = { path: '/repo/CLAUDE.md', content: twice, contentHash: sha256(twice) };
+    expect(
+      validateRuleFile(ruleOutput([followed({ quote: 'Use pnpm.' })]), TWICE, S)?.instructions.map(
+        (i) => i.quote,
+      ),
+    ).toEqual(['Use pnpm.']);
+  });
+
+  it('T4.81 still rejects a changed word, an ellipsis, an escape or a missing space', () => {
+    for (const quote of [
+      'Keep each commit small and focused, and write the message in the imperative mood.',
+      'Keep each commit small and focused, … imperative mood.',
+      'write its message in ... imperative mood.',
+      'write its message in the\\n  imperative mood.',
+      'write its message in the\\n imperative mood.',
+      'write its message in theimperative mood.',
+      `Hold TypeScript at ${ESC_LT}6.1.0 (see the peer range)`,
+      'Use pnpm , never npm.',
+      // '.' and '*' are not wildcards.
+      'Hold.TypeScript at <6.1.0',
+      'Use pnpm, never npmm*',
+    ]) {
+      expect(quotesOf([quote]), quote).toBeUndefined();
+    }
+    // Control: the same file accepts the joined quote.
+    expect(quotesOf(['write its message in the imperative mood.'])).toBeDefined();
+  });
+
+  it('T4.82 rejects a quote that is whitespace only, also when it occurs in the file', () => {
+    for (const quote of [' ', '\n', ' \n\t ', '\n  ']) {
+      expect(quotesOf([quote]), JSON.stringify(quote)).toBeUndefined();
+    }
+  });
+
+  it('T4.83 keeps Skill and Subagent quotes exact: a joined wrap is rejected', () => {
+    const description = 'Use it to plan the work\n  before any code is written.';
+    const target: UnusedTarget = { kind: 'skill', name: 'planner', description };
+    const item = (quote: string): Obj => ({
+      kind: 'skill',
+      name: 'planner',
+      reason: 'The plan at [1] was made without it.',
+      invocation: 'missed',
+      evidence: [[1]],
+      quote,
+      cause: CAUSE,
+      suggestion: SUGGESTION,
+    });
+
+    expect(
+      validateUnused(
+        { items: [item('Use it to plan the work before any code is written.')] },
+        [target],
+        S,
+      ),
+    ).toEqual([failed({ kind: 'skill', name: 'planner' })]);
+    // Control: the exact text is accepted.
+    expect(validateUnused({ items: [item(description)] }, [target], S)[0]).toMatchObject({
+      invocation: 'missed',
+      quote: description,
+    });
+  });
+});
+
 // --- Quote and cause (docs/tech/grader.md 1.4, 1.5) ------------------------------------------
 
 function meta(text: string, toolCallId?: string): SessionEvent {

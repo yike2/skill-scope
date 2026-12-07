@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   RULE_FILE_SCHEMA,
   UNUSED_SCHEMA,
+  UNUSED_TEMPLATE,
   USED_SKILL_SCHEMA,
   USED_SUBAGENT_SCHEMA,
   fill,
@@ -128,6 +129,23 @@ describe('quote and cause', () => {
   it('T3.8 changes promptVersion from the version before quote and cause', () => {
     expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
     expect(promptVersion).not.toBe('cc1b5928d514');
+  });
+});
+
+describe('unused call', () => {
+  it('T3.9 says an object the user asked for by name and the agent did not use is missed', () => {
+    expect(UNUSED_TEMPLATE).toContain(
+      '- If the user asked for an object by its name or a close variant of it, and the agent did not use it, answer missed, even when the agent did the work without it or used a similar object at another point.',
+    );
+    // The bullet sits in the task, after the data blocks.
+    expect(UNUSED_TEMPLATE.indexOf('close variant')).toBeGreaterThan(
+      UNUSED_TEMPLATE.indexOf('</objects>'),
+    );
+  });
+
+  it('T3.10 changes promptVersion from the version before that bullet', () => {
+    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
+    expect(promptVersion).not.toBe('c12a7d9c3606');
   });
 });
 

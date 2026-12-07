@@ -1051,6 +1051,79 @@ describe('quote and cause', () => {
   });
 });
 
+describe('Rule File boundary', () => {
+  /** The Session with only the events before `boundary`. */
+  function cut(s: Session, boundary: number): Session {
+    return { ...s, events: s.events.slice(0, boundary) };
+  }
+
+  it('T6.28 sends a Rule File with a boundary only the events before it; others get every event', async () => {
+    const s = ccSession();
+    const model = validModel(CC_KNOWN);
+
+    const output = graded(await grade(s, { model: MODEL, callModel: model.callModel }));
+
+    const [claudeCall, memoryCall] = model.requests.filter((r) => kindOf(r) === 'rule_file');
+    const claudeBlock = sessionBlock(claudeCall?.prompt ?? '');
+    expect(subject(claudeCall as ModelRequest, [CLAUDE_MD, MEMORY_MD])).toBe(CLAUDE_MD);
+    expect(claudeBlock).toBe(renderSession(cut(s, BOUNDARY), 0));
+    const claudePaths = atPaths(claudeCall?.prompt ?? '');
+    expect(claudePaths).toContainEqual([BOUNDARY - 1]);
+    expect(claudePaths.filter((p) => (p[0] ?? 0) >= BOUNDARY)).toEqual([]);
+    expect(claudeBlock).toContain('Step 16.'); // event 22, the last before the boundary
+    expect(claudeBlock).not.toContain('Step 17.'); // event 23, at the boundary
+    expect(claudeBlock).not.toContain('Step 18.'); // event 24, after it
+
+    // Control: the Rule File without a boundary and the other calls see the whole Session.
+    expect(subject(memoryCall as ModelRequest, [CLAUDE_MD, MEMORY_MD])).toBe(MEMORY_MD);
+    for (const request of model.requests.filter((r) => r !== claudeCall)) {
+      expect(sessionBlock(request.prompt)).toBe(renderSession(s, 0));
+    }
+    expect(output.results.every((r) => r.cannotJudgeCause === undefined)).toBe(true);
+  });
+
+  it('T6.29 renders the events before the boundary at the level chosen for the whole Session', async () => {
+    // The long output after the boundary makes the whole Session need level 1; the events before
+    // it hold a shorter output that level 1 also cuts, and alone they would fit at level 0.
+    const s = session(
+      [
+        user('Go.'),
+        call('Read', { output: '0123456789'.repeat(250) }),
+        assistant('Next.'),
+        call('Read', { output: 'abcdefghij'.repeat(500) }),
+      ],
+      {
+        ruleFiles: [
+          load(CLAUDE_MD, 'Always run the linter.', 0),
+          load(CLAUDE_MD, 'Never run the linter.', 2),
+        ],
+      },
+    );
+    const level0 = renderSession(s, 0).length;
+    const level1 = renderSession(s, 1).length;
+    const maxSessionChars = Math.floor((level0 + level1) / 2);
+    expect(level1).toBeLessThan(maxSessionChars);
+    expect(renderSession(cut(s, 2), 0).length).toBeLessThan(maxSessionChars);
+    const model = validModel({
+      skills: [],
+      subagents: [],
+      ruleFiles: [{ path: CLAUDE_MD, quote: 'Always run the linter.', boundary: 2 }],
+    });
+
+    const output = graded(
+      await grade(s, { model: MODEL, callModel: model.callModel, maxSessionChars }),
+    );
+
+    expect(model.kinds()).toEqual(['rule_file']);
+    const block = sessionBlock(model.requests[0]?.prompt ?? '');
+    expect(block).toBe(renderSession(cut(s, 2), 1));
+    expect(block).toContain('characters cut');
+    expect(block).not.toContain('Next.');
+    expect(block).not.toContain('abcdefghij');
+    expect(output.results[0]?.cannotJudgeCause).toBeUndefined();
+  });
+});
+
 describe('integration with the Session Readers', () => {
   const fixtures = fileURLToPath(new URL('../../session-reader/fixtures/', import.meta.url));
 
