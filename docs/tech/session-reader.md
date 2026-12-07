@@ -8,7 +8,8 @@ A Session Reader turns one agent's Session log into one agent-independent `Sessi
 
 | Does | Does not |
 | ---- | -------- |
-| Read one Session whose path the caller gives | Find Sessions or skip Sessions from before installation (CLI / daemon) |
+| Read one Session whose path the caller gives | |
+| List the main Claude Code Session logs in the projects folder (Subagent logs and other files are left out) | Skip Sessions from before installation (CLI / daemon) |
 | Convert the agent's records into the common `Session` shape | Decide which part of a Session concerns which Skill, Subagent or Rule Item (Grader) |
 | Nest each Subagent's Session under the tool call that spawned it | Split a Rule File into Rule Items |
 | Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Record versions of Skills, Subagents or Rule Files (the Session start hook) |
@@ -20,7 +21,7 @@ The Session Reader never sends anything over the network. Its output stays on th
 
 | Agent | Read | Never read |
 | ----- | ---- | ---------- |
-| Claude Code | `~/.claude/projects/<slug>/<uuid>.jsonl`; `<uuid>/subagents/agent-<id>.jsonl` and `agent-<id>.meta.json` | `<uuid>/tool-results/` |
+| Claude Code | Lists `~/.claude/projects/` and each `<slug>/` folder; reads `~/.claude/projects/<slug>/<uuid>.jsonl`; `<uuid>/subagents/agent-<id>.jsonl` and `agent-<id>.meta.json` | `<uuid>/tool-results/` |
 | Antigravity | `~/.gemini/antigravity/brain/<uuid>/.system_generated/logs/transcript_full.jsonl`; `.system_generated/subagents/<childId>.json`; each child's own `brain/<childId>/.../transcript_full.jsonl` | `transcript.jsonl` (cuts fields at about 4 KB), `logs/chunks/`, `messages/`, `steps/`, `tasks/` |
 
 Large tool outputs that Claude Code stores in `tool-results/` are left out on purpose: the log holds the preview the model saw, and that is what the Grader judges.
@@ -93,6 +94,9 @@ A Subagent Session that cannot be linked (no `meta.json`, no `toolUseId`, for ex
 
 | Case | Result |
 | ---- | ------ |
+| Projects folder missing | Listing returns no paths and no warnings |
+| Projects folder cannot be read (no permission, not a folder) | Listing rejects. The message names the path and error code only |
+| Project folder cannot be read | Folder skipped, warning `cannot read project folder` with no folder name |
 | Main log cannot be read (missing, no permission) | The function rejects. The message names the path and error code only. The caller skips the Session |
 | Line is not valid JSON, or not a JSON object | Line skipped, warning |
 | Empty or whitespace-only line | Line skipped, no warning |
@@ -104,7 +108,7 @@ A Subagent Session that cannot be linked (no `meta.json`, no `toolUseId`, for ex
 | Subagent cannot be linked | Added to `unlinkedSubagents`, warning |
 | Record types known to carry nothing for the Grader | Skipped, no warning (see 2.3) |
 
-A warning holds a 1-based line number (absent for file-level warnings) and a short fixed reason, at most with the record type name. It never holds Session content.
+A warning holds a 1-based line number (absent for warnings about a whole file or folder) and a short fixed reason, at most with the record type name. It never holds Session content.
 
 ## 2. Internal Flow
 
@@ -162,6 +166,9 @@ flowchart LR
 ## 3. External Interface
 
 ```ts
+// projectsDir defaults to ~/.claude/projects; paths are every <projectsDir>/<slug>/*.jsonl file, sorted
+function listClaudeCodeSessions(projectsDir?: string): Promise<{ paths: string[]; warnings: Warning[] }>;
+
 // path = ~/.claude/projects/<slug>/<uuid>.jsonl
 function readClaudeCodeSession(path: string): Promise<Session>;
 
@@ -279,14 +286,14 @@ interface Compaction {
 }
 
 interface Warning {
-  line?: number; // absent for file-level warnings
+  line?: number; // absent for warnings about a whole file or folder
   reason: string;
 }
 ```
 
-- Both functions reject only when the main log cannot be read (1.7). Every other problem is a warning.
+- Both read functions reject only when the main log cannot be read, and `listClaudeCodeSessions` only when the projects folder exists but cannot be read (1.7). Every other problem is a warning.
 - Token counts are copied as the agent records them. Whether Antigravity's `input_tokens` includes cached tokens is not documented.
-- `index.ts` exports the two functions and the types. `readJsonl` is internal.
+- `index.ts` exports the three functions and the types. `readJsonl` is internal.
 
 ## 4. Class Architecture
 
@@ -296,9 +303,9 @@ interface Warning {
 | ------ | -------------- |
 | `session.ts` | The `Session` types (types only) |
 | `jsonl.ts` | `readJsonl(path)`: splits lines, parses JSON, returns `{ line, record }` items and warnings for bad lines; rejects when the file cannot be read. Shared by both readers. Internal |
-| `claude-code.ts` | `readClaudeCodeSession()` |
+| `claude-code.ts` | `readClaudeCodeSession()`, `listClaudeCodeSessions()` |
 | `antigravity.ts` | `readAntigravitySession()` |
-| `index.ts` | Exports both functions and the types |
+| `index.ts` | Exports the three functions and the types |
 
 The two readers share nothing except `readJsonl`: no base class, no registry, no common reader interface. Another agent's Session Reader is another plain function next to these.
 
@@ -338,7 +345,7 @@ packages/session-reader/
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
 | Unit | `readJsonl`: 1-based line numbers with blank lines counted, CRLF, trailing newline, whitespace-only lines skipped silently, invalid JSON and non-object lines become warnings, missing file rejects | `packages/session-reader/src/jsonl.test.ts` |
-| Unit | Claude Code: required fields and event order; one `AssistantEvent` and usage taken once per `message.id`, also when tool results sit between its records; tool results and denials matched by id; interrupts; compaction with summary; Rule File loads incl. a changed Rule File reloaded mid-Session; offered Skills and Subagents incl. removals; every Skill invocation source and every non-invocation in 1.4; Subagent linking and the unlinked cases; every record in 2.3 skipped without a warning; optional fields are empty arrays, not absent, in a minimal Session; each malformed case gives one warning with the right line and the rest still parses | `packages/session-reader/src/claude-code.test.ts` |
+| Unit | Claude Code: required fields and event order; one `AssistantEvent` and usage taken once per `message.id`, also when tool results sit between its records; tool results and denials matched by id; interrupts; compaction with summary; Rule File loads incl. a changed Rule File reloaded mid-Session; offered Skills and Subagents incl. removals; every Skill invocation source and every non-invocation in 1.4; Subagent linking and the unlinked cases; every record in 2.3 skipped without a warning; optional fields are empty arrays, not absent, in a minimal Session; each malformed case gives one warning with the right line and the rest still parses; listing: only `<project>/*.jsonl` files returned, sorted; Subagent logs, non-`.jsonl` files, folders named `*.jsonl` and files directly in the projects folder left out; empty project folders; missing projects folder gives an empty result; unreadable projects folder rejects; unreadable project folder skipped with a warning that holds no folder name | `packages/session-reader/src/claude-code.test.ts` |
 | Unit | Antigravity: `transcript_full.jsonl` is read, not `transcript.jsonl`; `USER_REQUEST` extraction; tool call ids unique when `step_index` repeats; positional results incl. `ERROR` and `RUNNING`; `CHECKPOINT` compaction; Skill reads by `read_file`, `cat` and `Get-Content`, slash command as `user`, and the non-invocations (`references/` files, `ls`, `grep`, `/<name>` with no read); Subagent linked only through `invoke_subagent`; missing child; optional fields other than `skillInvocations` and `compactions` absent | `packages/session-reader/src/antigravity.test.ts` |
 | Unit | Privacy, both readers: warnings and rejection messages hold no Session text; decoy markers never appear in the output; `session_context` is not copied | both reader test files |
 
