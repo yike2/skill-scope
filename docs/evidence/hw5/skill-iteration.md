@@ -1,6 +1,10 @@
 # /feature skill: v1 → v2
 
-The skill is `.claude/skills/feature/SKILL.md`. v1 is commit `d3f1bd8`; v2 is the commit after the run 1 evidence. See the exact change with `git diff d3f1bd8 -- .claude/skills/feature/SKILL.md .gitignore` on the `hw-5-min` branch.
+The skill is `.claude/skills/feature/SKILL.md`.
+
+- **v1:** [`SKILL.md` at `d3f1bd8`](https://github.com/yike2/skill-scope/blob/d3f1bd8cc4e45553b7c347ed787cf0c5c7deae65/.claude/skills/feature/SKILL.md)
+- **v2:** [`SKILL.md` on `hw-5-min`](../../../.claude/skills/feature/SKILL.md)
+- **The change:** [commit `4af0485`](https://github.com/yike2/skill-scope/commit/4af04853a6c09021cb968f2e1c45490188272a90), or `git diff d3f1bd8 4af0485 -- .claude/skills/feature/SKILL.md .gitignore`
 
 v1 moved the Feature workflow out of `docs/dev/workflow.md` into the skill, so the skill is the only source for the workflow, branch names, commits, staging, PRs and merging, and Claude can load it by itself from its description. v2 changes only what run 1 ([`feature-18/run-notes.md`](feature-18/run-notes.md)) showed to be wrong or missing. Line references point into [`logs/run1/session.jsonl`](logs/run1/session.jsonl).
 
