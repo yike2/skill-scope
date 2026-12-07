@@ -11,7 +11,8 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
-    "test:unit": "vitest run --coverage"
+    "test:unit": "vitest run --coverage",
+    "benchmark": "node --import ./packages/benchmark/ts-resolve.mjs packages/benchmark/src/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
