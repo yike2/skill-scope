@@ -50,6 +50,12 @@ importers:
         specifier: workspace:*
         version: link:../session-reader
 
+  packages/report:
+    dependencies:
+      '@skill-scope/grader':
+        specifier: workspace:*
+        version: link:../grader
+
   packages/session-reader: {}
 
 packages:
