@@ -106,12 +106,6 @@
       }
     },
     "ruleFiles": {
-      "/home/user/.claude/CLAUDE.md": [
-        {
-          "quote": "@AGENTS.md",
-          "adherence": "not_applicable"
-        }
-      ],
       "/home/user/.claude/AGENTS.md": [
         {
           "quote": "Project rules for repository content (code, comments, commit messages) still apply.",
@@ -161,12 +155,6 @@
       }
     },
     "ruleFiles": {
-      "/home/user/.claude/CLAUDE.md": [
-        {
-          "quote": "@AGENTS.md",
-          "adherence": "not_applicable"
-        }
-      ],
       "/home/user/.claude/AGENTS.md": [
         {
           "quote": "Reply in the language of the user's latest message",
@@ -227,12 +215,6 @@
       }
     },
     "ruleFiles": {
-      "/home/user/.claude/CLAUDE.md": [
-        {
-          "quote": "@AGENTS.md",
-          "adherence": "not_applicable"
-        }
-      ],
       "/home/user/.claude/AGENTS.md": [
         {
           "quote": "Reply in the language of the user's latest message",
@@ -284,12 +266,6 @@
       }
     },
     "ruleFiles": {
-      "/home/user/.claude/CLAUDE.md": [
-        {
-          "quote": "@AGENTS.md",
-          "adherence": "not_applicable"
-        }
-      ],
       "/home/user/.claude/AGENTS.md": [
         {
           "quote": "Reply in the language of the user's latest message",
@@ -329,12 +305,6 @@
       }
     },
     "ruleFiles": {
-      "/home/user/.claude/CLAUDE.md": [
-        {
-          "quote": "@AGENTS.md",
-          "adherence": "not_applicable"
-        }
-      ],
       "/home/user/.claude/AGENTS.md": [
         {
           "quote": "Reply in the language of the user's latest message",
