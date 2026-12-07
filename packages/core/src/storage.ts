@@ -1,0 +1,19 @@
+import type { GradeOutput } from '@skill-scope/grader';
+
+/** Where a grading run keeps the Grader's output. The real storage is built against this. */
+export interface StorageAdapter {
+  /** Whether a `GradeOutput` with this Session id was saved. */
+  isGraded(sessionId: string): Promise<boolean>;
+  /** Stores the output as it is and marks `output.sessionId` graded. */
+  save(output: GradeOutput): Promise<void>;
+}
+
+/** The in-memory storage adapter, for tests. */
+export interface MemoryStorage extends StorageAdapter {
+  /** The saved outputs, by Session id. */
+  outputs: Map<string, GradeOutput>;
+}
+
+export function createMemoryStorage(): MemoryStorage {
+  throw new Error('not implemented');
+}
