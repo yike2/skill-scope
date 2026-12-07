@@ -1,6 +1,6 @@
 # Core
 
-`@skill-scope/core` runs a grading run: it lists the Claude Code Session logs, selects the Sessions to grade, reads each one with the Session Reader, grades it with the Grader and saves the Evaluation Results through a storage adapter. The CLI starts a grading run with one call, by hand, in both run modes. Core sends nothing over the network; the Grader's model call is the Grader's own (`docs/tech/grader.md`).
+`@skill-scope/core` runs a grading run: it lists the Claude Code Session logs, selects the Sessions to grade, reads each one with the Session Reader, grades it with the Grader and saves the Evaluation Results through a storage adapter. The CLI starts a grading run with one call. Core sends nothing over the network; the Grader's model call is the Grader's own (`docs/tech/grader.md`).
 
 ## 1. Functional Definition
 
@@ -41,18 +41,19 @@ A warning holds the path and a short fixed reason with the error code only. It n
 
 - `runGrading` passes `now`, `days`, `skipChangedWithinMinutes` and `limit` to `selectSessions` as given, and wires `isGraded` to the storage adapter. An omitted option keeps the selection default.
 - Selected Sessions are read, graded and saved one at a time, newest first.
-- A Session id already seen in this grading run is skipped without a warning, whatever happened to the first copy, so the newest copy is the one graded. Such a copy still counts toward `limit` in selection.
+- A Session id already seen in this grading run is not read again, without a warning, whatever happened to the first copy, so the newest copy is the one graded. Such a copy still counts toward `limit` in selection.
 - `grade` is called with `{ model }`. Its output, a graded or a skipped Session, is saved as it is: the stored shape is the Grader's `GradeOutput`, which `@skill-scope/report` reads.
 - A graded Session with no Evaluation Results (no objects to grade) is saved, so it is graded and not read again in later grading runs.
 - A skipped Session (`session_too_long`) is saved too: the Grader made no model calls, and the same log would be skipped again in every later grading run while taking a place under `limit`.
-- Evaluation Results with `cannotJudgeCause: 'grader_failed'` are Evaluation Results like any other; the Session is saved.
+- A graded Session whose Evaluation Results are all `cannotJudgeCause: 'grader_failed'` (at least one) is a grade failure: no model call gave a usable answer, for example because the model could not be reached, so it is reported as `grade_failed`, not saved, and graded again in the next grading run.
+- A graded Session with some `grader_failed` Evaluation Results and some others is saved as it is, so the calls that succeeded are not paid for again.
 
 | Case | Result |
 | ---- | ------ |
 | Listing rejects (projects folder cannot be read) | `runGrading` rejects with that error; nothing is read |
 | `selectSessions` rejects (`isGraded` rejected) | `runGrading` rejects with that error; nothing is read |
 | A Session cannot be read (the Session Reader rejects) | Reported as `{ sessionId, path, reason: 'read_failed' }`; not graded, not saved; the next Session goes on |
-| A Session cannot be graded (`grade` rejects) | Reported as `{ sessionId, path, reason: 'grade_failed' }`; not saved, so not graded; the next Session goes on |
+| A Session cannot be graded (`grade` rejects, or every Evaluation Result is `grader_failed`) | Reported as `{ sessionId, path, reason: 'grade_failed' }`; not saved, so not graded; the next Session goes on |
 | The storage adapter's `save` rejects | `runGrading` rejects with that error; no later Session is read, so no more model calls are paid for results that cannot be stored |
 | Listing and selection warnings | Returned in `warnings` as they are, listing warnings first |
 
@@ -76,18 +77,18 @@ flowchart LR
   A[List logs] --> B[Select Sessions]
   S[(Storage adapter)] -->|isGraded| B
   B --> C{Id seen in this run?}
-  C -->|yes| X[Skipped]
+  C -->|yes| X[Not read: repeated id]
   C -->|no| D[Read Session]
   D -->|rejects| F[Failed: read_failed]
   D --> E[Grade]
-  E -->|rejects| G[Failed: grade_failed]
+  E -->|rejects or all grader_failed| G[Failed: grade_failed]
   E --> H[Save output]
   H --> S
 ```
 
 1. List the main Claude Code Session logs (`listClaudeCodeSessions`).
 2. Select the Sessions to grade (2.2), with `isGraded` from the storage adapter.
-3. For each selected Session, newest first: skip it if its id was already seen in this grading run, read it, grade it and save the output. A read or grade failure is reported and the next Session goes on (1.4).
+3. For each selected Session, newest first: pass over it if its id was already seen in this grading run, read it, grade it and save the output. A read or grade failure is reported and the next Session goes on (1.4).
 4. Return the saved and failed Sessions and the warnings.
 
 ### 2.2 Selection
@@ -114,13 +115,10 @@ flowchart LR
 ```ts
 function runGrading(options: RunGradingOptions): Promise<GradingRun>;
 
-interface RunGradingOptions {
+// now, days, skipChangedWithinMinutes and limit are passed to selectSessions
+interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   model: string; // passed to grade()
   storage: StorageAdapter;
-  now?: Date; // passed to selectSessions
-  days?: number; // passed to selectSessions
-  skipChangedWithinMinutes?: number; // passed to selectSessions
-  limit?: number; // passed to selectSessions
 
   // The steps, replaceable in tests; each defaults to the real one
   listSessions?: () => Promise<{ paths: string[]; warnings: Warning[] }>; // default: listClaudeCodeSessions()
@@ -154,7 +152,7 @@ interface StorageAdapter {
 function createMemoryStorage(): MemoryStorage;
 
 interface MemoryStorage extends StorageAdapter {
-  outputs: Map<string, GradeOutput>; // by Session id
+  outputs: ReadonlyMap<string, GradeOutput>; // by Session id
 }
 
 function selectSessions(paths: string[], options: SelectOptions): Promise<Selection>;
@@ -186,7 +184,7 @@ interface SelectionWarning {
 - `Session` and `Warning` come from `@skill-scope/session-reader`; `GradeOptions` and `GradeOutput` from `@skill-scope/grader`.
 - `runGrading` rejects only when listing, selection or `save` rejects (1.4). A failed Session is reported, never a rejection.
 - `selectSessions` rejects only when `isGraded` rejects (1.3). Every other problem is a warning.
-- The step options are the only seam for tests: they let a test make reading or grading fail without real logs or a model. There is no other way to swap a step.
+- The step options are the only seam for tests: they let a test make reading or grading fail without unreadable files or a model. There is no other way to swap a step.
 
 ## 4. Class Architecture
 
@@ -221,7 +219,7 @@ packages/core/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Grading run, with fake steps and the in-memory storage adapter: each selected Session is read, graded with the model and saved newest first, with the output stored as it is; a Session already graded is not read again; a Session id in two project folders is graded once, from the newest copy; a Session that fails to read and one that fails to grade are reported, not saved and do not stop the others; a skipped Session and a graded Session with no results are saved; listing and selection warnings pass through; the selection options pass through and omitted ones keep the selection defaults; the result holds no Session content, model output or error message; listing or `save` rejecting rejects the call; by default the Claude Code projects folder under `HOME` is listed and read | `packages/core/src/run-grading.test.ts` |
+| Unit | Grading run, with fake steps and the in-memory storage adapter: each selected Session is read, graded with the model and saved newest first, with the output stored as it is; a Session already graded is not read again; a Session id in two project folders is graded once, from the newest copy, and is not read again when the newest copy fails to read; a Session that fails to read, one that fails to grade and one whose Evaluation Results (a Skill and a Rule File) are all `grader_failed` are reported, not saved and do not stop the others; a Session with some `grader_failed` results, a skipped Session and a graded Session with no results are saved; listing and selection warnings pass through; the selection options pass through and omitted ones keep the selection defaults; the result holds no Session content, model output or error message; listing, `isGraded` or `save` rejecting rejects the call with that error; by default the Claude Code projects folder under `HOME` is listed and read | `packages/core/src/run-grading.test.ts` |
 | Unit | In-memory storage adapter: nothing graded at first; `save` marks the output's Session id graded and keeps the output as it is; two adapters share nothing | `packages/core/src/storage.test.ts` |
 | Unit | Selection: logs older than `days` and changed within `skipChangedWithinMinutes` are skipped, with both boundaries kept; a last-modified time after `now` is skipped; graded Sessions are skipped, with `isGraded` returning a boolean or a Promise; `limit` keeps the newest and counts only Sessions that are not graded; newest-first order and ties in input order; a missing log gives a warning without Session content; `isGraded` rejecting rejects the call; defaults of 7 days, 30 minutes and 20 measured from the current time; empty input | `packages/core/src/select-sessions.test.ts` |
 
