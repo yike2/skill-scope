@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   RULE_FILE_SCHEMA,
+  RULE_FILE_TEMPLATE,
+  SYSTEM_PROMPT,
   UNUSED_SCHEMA,
   UNUSED_TEMPLATE,
   USED_SKILL_SCHEMA,
@@ -133,10 +135,11 @@ describe('quote and cause', () => {
 });
 
 describe('unused call', () => {
-  it('T3.9 says an object the user asked for by name and the agent did not use is missed', () => {
+  it('T3.9 says a named object is missed only when, for that request, the agent did the work itself', () => {
     expect(UNUSED_TEMPLATE).toContain(
-      '- If the user asked for an object by its name or a close variant of it, and the agent did not use it, answer missed, even when the agent did the work without it or used a similar object at another point.',
+      '- If the user asked for an object by its name or a close variant of it, and for that request the agent used neither it nor a similar object and did the work itself, answer missed. If the agent used a similar object for that request, this object was not missed.',
     );
+    expect(UNUSED_TEMPLATE).not.toContain('at another point');
     // The bullet sits in the task, after the data blocks.
     expect(UNUSED_TEMPLATE.indexOf('close variant')).toBeGreaterThan(
       UNUSED_TEMPLATE.indexOf('</objects>'),
@@ -146,6 +149,26 @@ describe('unused call', () => {
   it('T3.10 changes promptVersion from the version before that bullet', () => {
     expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
     expect(promptVersion).not.toBe('c12a7d9c3606');
+  });
+});
+
+describe('quotes and reloaded Rule Files', () => {
+  it('T3.11 asks for Rule File quotes of at most 1,000 characters copied from the content', () => {
+    expect(RULE_FILE_TEMPLATE).toContain(
+      '- List every instruction in the file, not only those that came into play. Give each one as a "quote" copied exactly from the content, at most 1,000 characters, with adherence not_applicable when it never applied.',
+    );
+    // Skill and Subagent quotes are still asked to copy the original wording.
+    expect(SYSTEM_PROMPT).toContain('copied exactly');
+  });
+
+  it('T3.12 says nothing of a boundary in the Rule File call', () => {
+    expect(RULE_FILE_TEMPLATE).not.toContain('boundary');
+    expect(RULE_FILE_TEMPLATE).not.toContain('judge only the events before');
+  });
+
+  it('T3.13 changes promptVersion from the version before these prompt changes', () => {
+    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
+    expect(promptVersion).not.toBe('23932f9a2ab2');
   });
 });
 

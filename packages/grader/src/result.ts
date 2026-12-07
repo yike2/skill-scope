@@ -82,6 +82,8 @@ export interface SkillResult {
   evidence: EventPath[];
   /** When any label is cannot_judge. */
   cannotJudgeCause?: CannotJudgeCause;
+  /** Only with grader_failed: what went wrong (docs/tech/grader.md 1.6). */
+  failure?: string;
   /**
    * Only when a problem is found and the Skill has quotable text: exact substring of its body or
    * description. At most 1,000 characters.
@@ -101,6 +103,8 @@ export interface SubagentResult {
   execution?: 'done_well' | 'done_poorly' | 'cannot_judge';
   evidence: EventPath[];
   cannotJudgeCause?: CannotJudgeCause;
+  /** Only with grader_failed. */
+  failure?: string;
   /** Only when a problem is found and the Subagent has a description: exact substring of it. */
   quote?: string;
   cause?: string;
@@ -115,6 +119,8 @@ export interface RuleFileResult {
   /** [] only when the call failed. */
   instructions: InstructionResult[];
   cannotJudgeCause?: 'grader_failed';
+  /** Only with grader_failed. */
+  failure?: string;
 }
 
 export interface InstructionResult {
