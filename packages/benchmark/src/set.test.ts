@@ -328,6 +328,15 @@ function allSessions(session: Session, label: string): { label: string; session:
   return out;
 }
 
+/** Whether every non-blank line of a Rule File is one @<path> import (docs/tech/benchmark.md 1.4). */
+function importsOnly(content: string): boolean {
+  const lines = content
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '');
+  return lines.length > 0 && lines.every((l) => /^@\S+$/.test(l));
+}
+
 let sessionsLoaded: Promise<Map<string, Session>> | undefined;
 let outputsLoaded: Promise<Map<string, GradeOutput>> | undefined;
 
@@ -599,14 +608,18 @@ describe('against the Sessions', () => {
   );
 
   it(
-    'B2.14 lists every used Skill and Subagent and every Rule File in real cases',
+    'B2.14 lists every used Skill and Subagent and every Rule File in real cases, import-only ones aside',
     async () => {
       const problems: string[] = [];
+      const all = await sessions();
       for (const [id, output] of await outputs()) {
         if (!id.startsWith('real-') || output.status !== 'graded') continue;
         const e = expectedFor(id);
         for (const r of output.results) {
           if (r.target.kind === 'rule_file') {
+            const { path } = r.target;
+            const load = all.get(id)?.ruleFiles?.find((l) => l.path === path);
+            if (load !== undefined && importsOnly(load.content.replaceAll('\r\n', '\n'))) continue;
             const list = e.ruleFiles?.[r.target.path];
             if (list === undefined || list.length === 0) {
               problems.push(`${id}: Rule File ${r.target.path} not listed`);
@@ -644,6 +657,40 @@ describe('against the Sessions', () => {
             problems.push(`${where}: repeated`);
         }
       }
+      expect(problems).toEqual([]);
+    },
+    SLOW,
+  );
+  it(
+    'B2.17 grades the import-only Rule Files of the real cases, unlisted and counted unlabelled',
+    async () => {
+      const problems: string[] = [];
+      let found = 0;
+      const all = await sessions();
+      for (const [id, output] of await outputs()) {
+        if (!id.startsWith('real-') || output.status !== 'graded') continue;
+        const loads = (all.get(id)?.ruleFiles ?? []).filter((l) =>
+          importsOnly(l.content.replaceAll('\r\n', '\n')),
+        );
+        for (const { path } of loads) {
+          found++;
+          if (
+            !output.results.some((r) => r.target.kind === 'rule_file' && r.target.path === path)
+          ) {
+            problems.push(`${id}: no Rule File result for ${path}`);
+          }
+          if (expectedFor(id).ruleFiles?.[path] !== undefined) {
+            problems.push(`${id}: import-only ${path} listed`);
+          }
+        }
+        const listed = Object.keys(expectedFor(id).ruleFiles ?? {}).length;
+        const files = output.results.filter((r) => r.target.kind === 'rule_file').length;
+        if (compareSession(expectedFor(id), output).unlabelled < files - listed) {
+          problems.push(`${id}: an unlisted Rule File is not counted unlabelled`);
+        }
+      }
+      // The global CLAUDE.md that holds only @AGENTS.md is loaded in real cases.
+      expect(found).toBeGreaterThan(0);
       expect(problems).toEqual([]);
     },
     SLOW,
