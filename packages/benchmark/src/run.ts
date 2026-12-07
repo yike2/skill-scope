@@ -10,7 +10,8 @@ import { compareSession, summarize } from './compare.js';
 import type { ExpectedLabels, LabelValue, Ratio, SessionComparison } from './compare.js';
 
 // The benchmark start script (docs/tech/benchmark.md): `pnpm benchmark [case …]`.
-// It prints labels, times and token counts only, never Grader text or Session text.
+// It prints labels, times, token counts and failure details only, never Grader text or Session
+// text.
 
 const MODEL = 'sonnet';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -113,6 +114,13 @@ for (const { id, session } of sessions) {
       ...(l.planted ? ['planted'] : []),
     ];
     console.log(`    ${parts.join('  ')}`);
+  }
+  // A failure detail holds only fixed phrases, field names and indices (docs/tech/grader.md 1.6).
+  for (const result of output.status === 'graded' ? output.results : []) {
+    if (result.cannotJudgeCause !== 'grader_failed') continue;
+    const { target } = result;
+    const name = target.kind === 'rule_file' ? target.path : target.name;
+    console.log(`    ${target.kind} ${name}  grader_failed  ${result.failure ?? '-'}`);
   }
 }
 
