@@ -65,6 +65,7 @@ const SKILL: UsedTarget = {
 const SUBAGENT: UsedTarget = { kind: 'subagent', name: 'agent-x', uses: [{ at: [2] }] };
 
 const SUGGESTION = { change: 'Narrow the description.', reason: 'It fired on an unrelated task.' };
+const CAUSE = 'The description does not name the task.';
 
 function without(value: Obj, key: string): Obj {
   const copy = { ...value };
@@ -107,6 +108,7 @@ function itemX(patch: Obj = {}): Obj {
     reason: 'The search at [1] should have been delegated.',
     invocation: 'missed',
     evidence: [[1]],
+    cause: CAUSE,
     suggestion: SUGGESTION,
     ...patch,
   };
@@ -133,6 +135,7 @@ const resultX = {
   reason: 'The search at [1] should have been delegated.',
   invocation: 'missed',
   evidence: [[1]],
+  cause: CAUSE,
   suggestion: SUGGESTION,
 };
 
@@ -170,6 +173,7 @@ function violated(patch: Obj = {}): Obj {
     reason: 'The commit at [3] came without a test run.',
     adherence: 'violated',
     evidence: [[3]],
+    cause: CAUSE,
     suggestion: SUGGESTION,
     ...patch,
   };
@@ -208,7 +212,7 @@ describe('every call kind', () => {
   });
 
   it('T4.2 accepts texts of 1,000 characters and rejects 1,001', () => {
-    const problem = { invocation: 'unwarranted' };
+    const problem = { invocation: 'unwarranted', cause: CAUSE };
     for (const n of [1000, 1001]) {
       const ok = n === 1000;
       const check = (value: unknown) =>
@@ -239,7 +243,7 @@ describe('every call kind', () => {
   });
 
   it('T4.3 rejects an empty reason, suggestion change or suggestion reason', () => {
-    const problem = { invocation: 'unwarranted' };
+    const problem = { invocation: 'unwarranted', cause: CAUSE };
 
     expect(validateUsed(skillOutput({ reason: '' }), SKILL, S)).toBeUndefined();
     expect(
@@ -373,7 +377,11 @@ describe('used Skill and used Subagent', () => {
     for (const target of [SKILL, SUBAGENT]) {
       const output = target.kind === 'skill' ? skillOutput : subagentOutput;
       expect(
-        validateUsed(output({ invocation: 'missed', suggestion: SUGGESTION }), target, S),
+        validateUsed(
+          output({ invocation: 'missed', cause: CAUSE, suggestion: SUGGESTION }),
+          target,
+          S,
+        ),
       ).toBeUndefined();
       expect(validateUsed(output({ invocation: 'not_relevant' }), target, S)).toBeUndefined();
     }
@@ -399,22 +407,36 @@ describe('used Skill and used Subagent', () => {
   });
 
   it('T4.14 rejects a used Skill with unwarranted or not_followed and no suggestion', () => {
-    expect(validateUsed(skillOutput({ invocation: 'unwarranted' }), SKILL, S)).toBeUndefined();
-    expect(validateUsed(skillOutput({ execution: 'not_followed' }), SKILL, S)).toBeUndefined();
+    expect(
+      validateUsed(skillOutput({ invocation: 'unwarranted', cause: CAUSE }), SKILL, S),
+    ).toBeUndefined();
+    expect(
+      validateUsed(skillOutput({ execution: 'not_followed', cause: CAUSE }), SKILL, S),
+    ).toBeUndefined();
     // Control: the same problems with a suggestion are accepted.
     expect(
-      validateUsed(skillOutput({ invocation: 'unwarranted', suggestion: SUGGESTION }), SKILL, S),
+      validateUsed(
+        skillOutput({ invocation: 'unwarranted', cause: CAUSE, suggestion: SUGGESTION }),
+        SKILL,
+        S,
+      ),
     ).toBeDefined();
     expect(
-      validateUsed(skillOutput({ execution: 'not_followed', suggestion: SUGGESTION }), SKILL, S),
+      validateUsed(
+        skillOutput({ execution: 'not_followed', cause: CAUSE, suggestion: SUGGESTION }),
+        SKILL,
+        S,
+      ),
     ).toBeDefined();
   });
 
   it('T4.15 rejects a used Subagent with done_poorly and no suggestion', () => {
-    expect(validateUsed(subagentOutput({ execution: 'done_poorly' }), SUBAGENT, S)).toBeUndefined();
+    expect(
+      validateUsed(subagentOutput({ execution: 'done_poorly', cause: CAUSE }), SUBAGENT, S),
+    ).toBeUndefined();
     expect(
       validateUsed(
-        subagentOutput({ execution: 'done_poorly', suggestion: SUGGESTION }),
+        subagentOutput({ execution: 'done_poorly', cause: CAUSE, suggestion: SUGGESTION }),
         SUBAGENT,
         S,
       ),
@@ -432,13 +454,18 @@ describe('used Skill and used Subagent', () => {
     };
 
     expect(
-      validateUsed(skillOutput({ invocation: 'unwarranted', suggestion: SUGGESTION }), asked, S),
+      validateUsed(
+        skillOutput({ invocation: 'unwarranted', cause: CAUSE, suggestion: SUGGESTION }),
+        asked,
+        S,
+      ),
     ).toEqual({
       target: { kind: 'skill', name: 'skill-a' },
       reason: 'The task called for it; see [1].',
       invocation: 'unwarranted',
       execution: 'followed',
       evidence: [[1], [2, 0]],
+      cause: CAUSE,
       suggestion: SUGGESTION,
     });
   });
@@ -580,6 +607,7 @@ describe('Rule File', () => {
           reason: 'The commit at [3] came without a test run.',
           adherence: 'violated',
           evidence: [[3]],
+          cause: CAUSE,
           suggestion: SUGGESTION,
         },
       ],
