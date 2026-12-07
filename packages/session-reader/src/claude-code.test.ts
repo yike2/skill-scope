@@ -245,6 +245,31 @@ describe('readClaudeCodeSession', () => {
       expect(e.timestamp).toBe(ts(90));
       expect(e.text.startsWith('Another Claude session sent a message:')).toBe(true);
     });
+
+    it('CC-81 keeps the id of the injecting call on each linked Skill body, and none elsewhere', async () => {
+      const s = await main();
+      // [body index, index of the Skill call before it, tag of that call's id]
+      const linked: [number, number, string][] = [
+        [3, 2, 'SkillOne'],
+        [20, 19, 'SkillTwo'],
+        [24, 23, 'SkillThree'],
+        [38, 37, 'SkillFour'],
+      ];
+      // Includes the body after the typed /supermatt:grill-with-docs (6), the message from
+      // another Claude session (28) and the <local-command-caveat> meta event (33).
+      const unlinked = [0, 5, 6, 14, 17, 21, 25, 28, 30, 33, 34, 35, 39];
+
+      const userIndexes = s.events.flatMap((e, i) => (e.type === 'user' ? [i] : []));
+      expect(userIndexes).toEqual([...linked.map(([i]) => i), ...unlinked].sort((a, b) => a - b));
+      for (const [index, callIndex, tag] of linked) {
+        const call = eventAt(s, callIndex);
+        expect(call.type === 'tool_call' ? call.id : undefined).toBe(tid(tag));
+        expect(userAt(s, index).toolCallId).toBe(tid(tag));
+      }
+      for (const index of unlinked) {
+        expect('toolCallId' in userAt(s, index)).toBe(false);
+      }
+    });
   });
 
   describe('assistant events and tool calls', () => {
@@ -1096,5 +1121,167 @@ describe('readClaudeCodeSession', () => {
         }
       },
     );
+
+    const skillUse = (line: number, messageId: string, tag: string, skill: string) =>
+      envelope(line, {
+        type: 'assistant',
+        message: {
+          id: messageId,
+          model: 'claude-opus-5-5',
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: tid(tag), name: 'Skill', input: { skill } }],
+          usage: { input_tokens: 1, output_tokens: 2 },
+        },
+      });
+    const skillResult = (line: number, tag: string, skill: string) =>
+      envelope(line, {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: tid(tag), content: `Launching skill: ${skill}` },
+          ],
+        },
+      });
+    const userRecord = (line: number, text: string, extra: Record<string, unknown> = {}) =>
+      envelope(line, { type: 'user', message: { role: 'user', content: text }, ...extra });
+    const metaRecord = (line: number, text: string, extra: Record<string, unknown> = {}) =>
+      userRecord(line, text, { isMeta: true, ...extra });
+
+    const BODY_A =
+      'Base directory for this skill: /home/user/.claude/skills/temp-a\n\nPlaceholder temp body A.';
+    const BODY_B =
+      'Base directory for this skill: /home/user/.claude/skills/temp-b\n\nPlaceholder temp body B.';
+    const BODY_SUB =
+      'Base directory for this skill: /home/user/.claude/skills/temp-sub\n\nPlaceholder temp body Sub.';
+
+    it('CC-82 links each body of two parallel Skill calls to its own call', async () => {
+      const { path } = await tempSession([
+        prompt(1),
+        skillUse(2, 'msg_01TempParallelXXXXXXXX', 'TempSkillA', 'temp-a'),
+        skillUse(3, 'msg_01TempParallelXXXXXXXX', 'TempSkillB', 'temp-b'),
+        skillResult(4, 'TempSkillA', 'temp-a'),
+        metaRecord(5, BODY_A, { sourceToolUseID: tid('TempSkillA') }),
+        skillResult(6, 'TempSkillB', 'temp-b'),
+        metaRecord(7, BODY_B, { sourceToolUseID: tid('TempSkillB') }),
+      ]);
+
+      const s = await readClaudeCodeSession(path);
+
+      expect(s.events.map(kind)).toEqual(['u', 'a', 't', 't', 'm', 'm']);
+      expect(eventAt(s, 4)).toEqual({
+        type: 'user',
+        timestamp: ts(5),
+        text: BODY_A,
+        meta: true,
+        toolCallId: tid('TempSkillA'),
+      });
+      expect(eventAt(s, 5)).toEqual({
+        type: 'user',
+        timestamp: ts(7),
+        text: BODY_B,
+        meta: true,
+        toolCallId: tid('TempSkillB'),
+      });
+      // The bodies add no invocation.
+      expect(s.skillInvocations).toEqual([
+        {
+          name: 'temp-a',
+          source: 'model',
+          timestamp: ts(2),
+          eventIndex: 2,
+          toolCallId: tid('TempSkillA'),
+        },
+        {
+          name: 'temp-b',
+          source: 'model',
+          timestamp: ts(3),
+          eventIndex: 3,
+          toolCallId: tid('TempSkillB'),
+        },
+      ]);
+      expect(s.warnings).toEqual([]);
+    });
+
+    it('CC-83 gives no toolCallId for a missing or non-string sourceToolUseID, without a warning', async () => {
+      const { path } = await tempSession([
+        prompt(1),
+        metaRecord(2, 'Placeholder system reminder.'),
+        metaRecord(3, 'Placeholder notice three.', { sourceToolUseID: 42 }),
+        metaRecord(4, 'Placeholder notice four.', { sourceToolUseID: null }),
+        userRecord(5, 'Placeholder typed five.', { sourceToolUseID: { id: tid('TempSkillA') } }),
+      ]);
+
+      const s = await readClaudeCodeSession(path);
+
+      expect(s.events.map(kind)).toEqual(['u', 'm', 'm', 'm', 'u']);
+      for (const e of s.events) expect('toolCallId' in e).toBe(false);
+      expect(s.warnings).toEqual([]);
+    });
+
+    it('CC-84 keeps a string sourceToolUseID as logged, typed or meta, without checking it', async () => {
+      const { path } = await tempSession([
+        userRecord(1, 'Placeholder typed with link.', { sourceToolUseID: tid('TempTyped') }),
+        metaRecord(2, 'Placeholder notice with link.', { sourceToolUseID: tid('TempNoCall') }),
+      ]);
+
+      const s = await readClaudeCodeSession(path);
+
+      expect(eventAt(s, 0)).toEqual({
+        type: 'user',
+        timestamp: ts(1),
+        text: 'Placeholder typed with link.',
+        meta: false,
+        toolCallId: tid('TempTyped'),
+      });
+      expect(eventAt(s, 1)).toEqual({
+        type: 'user',
+        timestamp: ts(2),
+        text: 'Placeholder notice with link.',
+        meta: true,
+        toolCallId: tid('TempNoCall'),
+      });
+      // Unlike a tool_result with no call (CC-71), a link to no call is not a warning.
+      expect(s.warnings).toEqual([]);
+    });
+
+    it('CC-85 links a Skill body inside a Subagent Session to its call', async () => {
+      const { dir, path } = await tempSession([prompt(1), agentCall(2)]);
+      const folder = join(dir, SID, 'subagents');
+      await mkdir(folder, { recursive: true });
+      await writeFile(
+        join(folder, 'agent-t1.jsonl'),
+        [
+          prompt(1),
+          skillUse(2, 'msg_01TempSubXXXXXXXXXXXXX', 'TempSubSkill', 'temp-sub'),
+          skillResult(3, 'TempSubSkill', 'temp-sub'),
+          metaRecord(4, BODY_SUB, { sourceToolUseID: tid('TempSubSkill') }),
+          metaRecord(5, 'Placeholder sub reminder.'),
+        ].join('\n') + '\n',
+      );
+      await writeFile(
+        join(folder, 'agent-t1.meta.json'),
+        JSON.stringify({ agentType: 'Explore', toolUseId: tid('TempAgent') }),
+      );
+
+      const s = await readClaudeCodeSession(path);
+
+      expect(s.warnings).toEqual([]);
+      const sub = toolCall(s, tid('TempAgent')).subagent?.session;
+      if (!sub) throw new Error('no Subagent Session');
+      expect(sub.warnings).toEqual([]);
+      expect(sub.events.map(kind)).toEqual(['u', 'a', 't', 'm', 'm']);
+      expect(eventAt(sub, 3)).toEqual({
+        type: 'user',
+        timestamp: ts(4),
+        text: BODY_SUB,
+        meta: true,
+        toolCallId: tid('TempSubSkill'),
+      });
+      expect('toolCallId' in userAt(sub, 4)).toBe(false);
+      for (const e of s.events.filter((x) => x.type === 'user')) {
+        expect('toolCallId' in e).toBe(false);
+      }
+    });
   });
 });

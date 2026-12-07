@@ -228,7 +228,14 @@ function parse(entries: (JsonlRecord | Warning)[], sessionId: string): Session {
         const name = /<command-name>\/([^<]+)<\/command-name>/.exec(text)?.[1];
         command = name === undefined ? undefined : { name, timestamp, eventIndex: events.length };
       }
-      events.push({ type: 'user', timestamp, text, meta });
+      const toolCallId = str(record.sourceToolUseID);
+      events.push({
+        type: 'user',
+        timestamp,
+        text,
+        meta,
+        ...(toolCallId === undefined ? {} : { toolCallId }),
+      });
     } else if (type === 'assistant') {
       const message = isRec(record.message) ? record.message : {};
       if (!Array.isArray(message.content)) {

@@ -712,15 +712,21 @@ describe('Rule File', () => {
 
 // --- Quote and cause (docs/tech/grader.md 1.4, 1.5) ------------------------------------------
 
-function meta(text: string): SessionEvent {
-  return { type: 'user', timestamp: TS, text, meta: true };
+function meta(text: string, toolCallId?: string): SessionEvent {
+  return {
+    type: 'user',
+    timestamp: TS,
+    text,
+    meta: true,
+    ...(toolCallId === undefined ? {} : { toolCallId }),
+  };
 }
 
-function tool(name: string, output?: string, child?: Session): ToolCallEvent {
+function tool(name: string, output?: string, child?: Session, id = `toolu_${name}`): ToolCallEvent {
   return {
     type: 'tool_call',
     timestamp: TS,
-    id: `toolu_${name}`,
+    id,
     name,
     input: {},
     ...(output === undefined ? {} : { result: { timestamp: TS, output, isError: false } }),
@@ -732,12 +738,12 @@ function tool(name: string, output?: string, child?: Session): ToolCallEvent {
 const Q = session([
   user('Please plan the change.'), // [0]
   meta('Early meta text.'), // [1]
-  tool('Skill', 'Alpha call result.'), // [2] use of alpha
-  meta('Alpha body: write the test first.'), // [3]
+  tool('Skill', 'Alpha call result.', undefined, 'toolu_alpha'), // [2] use of alpha
+  meta('Alpha body: write the test first.', 'toolu_alpha'), // [3]
   user('/beta'), // [4] typed command, use of beta
   meta('Beta body: keep commits small.'), // [5]
   tool('read_file', 'Gamma body: draw the diagram first.'), // [6] use of gamma
-  tool('Skill', 'Delta call result.'), // [7] use of delta
+  tool('Skill', 'Delta call result.', undefined, 'toolu_delta'), // [7] use of delta
   user('Not now.'), // [8]
   meta('Delta late meta text.'), // [9]
   tool(
@@ -745,15 +751,15 @@ const Q = session([
     'Spawn result.',
     session([
       user('Child task.'), // [10, 0]
-      tool('Skill', 'Epsilon call result.'), // [10, 1] use of epsilon
-      meta('Epsilon body: check inputs.'), // [10, 2]
+      tool('Skill', 'Epsilon call result.', undefined, 'toolu_epsilon'), // [10, 1] use of epsilon
+      meta('Epsilon body: check inputs.', 'toolu_epsilon'), // [10, 2]
     ]),
   ), // [10]
   meta('Top-level meta text.'), // [11]
-  tool('Skill', 'Zeta call result.'), // [12] use of zeta
+  tool('Skill', 'Zeta call result.', undefined, 'toolu_zeta'), // [12] use of zeta
   { type: 'assistant', timestamp: TS, text: 'Ordinary Session text here.' }, // [13]
-  meta('Zeta body: after an assistant line.'), // [14]
-  tool('Skill'), // [15] use of eta, no result
+  meta('Zeta body: after an assistant line.', 'toolu_zeta'), // [14]
+  tool('Skill', undefined, undefined, 'toolu_eta'), // [15] use of eta, no result
   user('Thanks.'), // [16]
 ]);
 
@@ -916,7 +922,7 @@ function withQuote(target: UsedTarget, problem: UsedProblem, quote: unknown) {
 }
 
 describe('quotable text, accepted', () => {
-  it('T4.41 accepts a body quote from the meta user event right after a Skill call', () => {
+  it('T4.41 accepts a body quote from the meta user event linked to a Skill call', () => {
     expect(withQuote(ALPHA, 'not_followed', 'write the test first')).toEqual(
       usedProblemResult(ALPHA, 'not_followed', { quote: 'write the test first' }),
     );
@@ -948,7 +954,7 @@ describe('quotable text, accepted', () => {
     );
   });
 
-  it('T4.46 accepts the first user event after the use when an assistant event lies between', () => {
+  it('T4.46 accepts the linked body when an assistant event lies between', () => {
     expect(withQuote(ZETA, 'not_followed', 'after an assistant line')?.quote).toBe(
       'after an assistant line',
     );
@@ -989,7 +995,7 @@ describe('quotable text, rejected', () => {
     expect(withQuote(DELTA, 'not_followed', 'Not now.')).toBeUndefined();
   });
 
-  it('T4.52 rejects a meta event that comes after a typed one', () => {
+  it('T4.52 rejects an unlinked meta event that comes after a typed one', () => {
     expect(withQuote(DELTA, 'not_followed', 'Delta late meta text.')).toBeUndefined();
   });
 
@@ -1095,6 +1101,148 @@ describe('problem without a quote', () => {
     const result = validateUsed(usedProblem(empty, 'not_followed'), empty, s);
 
     expect(result).toEqual(usedProblemResult(empty, 'not_followed'));
+    expect(result && 'quote' in result).toBe(false);
+  });
+});
+
+// Two Skills called in parallel: both calls come before both bodies, each body linked to its call.
+const P = session([
+  user('Use both Skills.'), // [0]
+  tool('Skill', 'Launching skill: pa.', undefined, 'toolu_pa'), // [1] use of pa
+  tool('Skill', 'Launching skill: pb.', undefined, 'toolu_pb'), // [2] use of pb
+  meta('PA body: name the risk.', 'toolu_pa'), // [3]
+  meta('PB body: list the files.', 'toolu_pb'), // [4]
+  user('Thanks.'), // [5]
+]);
+
+const PA = usedSkill('pa', [[1]]);
+const PB = usedSkill('pb', [[2]]);
+
+describe('Skill bodies linked to their call', () => {
+  /** The not_followed result for a quote against the given Session, or undefined. */
+  function quoteIn(target: UsedTarget, s: Session, quote: string) {
+    return validateUsed(usedProblem(target, 'not_followed', { quote }), target, s);
+  }
+
+  function accepted(target: UsedTarget, quote: string): Obj {
+    return usedProblemResult(target, 'not_followed', { quote });
+  }
+
+  it("T4.70 accepts each parallel Skill's own body", () => {
+    expect(quoteIn(PA, P, 'name the risk')).toEqual(accepted(PA, 'name the risk'));
+    expect(quoteIn(PB, P, 'list the files')).toEqual(accepted(PB, 'list the files'));
+  });
+
+  it('T4.71 rejects the body of the other Skill of two parallel calls', () => {
+    expect(quoteIn(PA, P, 'list the files')).toBeUndefined();
+    expect(quoteIn(PB, P, 'name the risk')).toBeUndefined();
+  });
+
+  it('T4.72 rejects a meta event linked to another call', () => {
+    const s = session([
+      user('Go.'), // [0]
+      tool('Skill', 'Kappa call result.', undefined, 'toolu_kappa'), // [1] use of kappa
+      tool('Read', 'File text.', undefined, 'toolu_read'), // [2]
+      meta('Read notice: the file changed.', 'toolu_read'), // [3]
+    ]);
+    const kappa = usedSkill('kappa', [[1]]);
+
+    expect(quoteIn(kappa, s, 'the file changed')).toBeUndefined();
+    // Control: the call result at the use is accepted.
+    expect(quoteIn(kappa, s, 'Kappa call result.')).toEqual(accepted(kappa, 'Kappa call result.'));
+  });
+
+  it('T4.73 rejects an unlinked meta event after a Skill call, with no fallback', () => {
+    const s = session([
+      user('Go.'), // [0]
+      tool('Skill', undefined, undefined, 'toolu_mu'), // [1] use of mu, no result
+      meta('Mu notice: unlinked text.'), // [2]
+    ]);
+    const mu = usedSkill('mu', [[1]]);
+
+    expect(quoteIn(mu, s, 'unlinked text')).toBeUndefined();
+    // No description, no call result, nothing linked: no quotable text, so no quote is needed.
+    const result = validateUsed(usedProblem(mu, 'not_followed'), mu, s);
+    expect(result).toEqual(usedProblemResult(mu, 'not_followed'));
+    expect(result && 'quote' in result).toBe(false);
+  });
+
+  it("T4.74 rejects a non-meta user event that carries the call's id", () => {
+    const s = session([
+      user('Go.'), // [0]
+      tool('Skill', 'Nu call result.', undefined, 'toolu_nu'), // [1] use of nu
+      { type: 'user', timestamp: TS, text: 'Nu typed text.', meta: false, toolCallId: 'toolu_nu' }, // [2]
+    ]);
+    const nu = usedSkill('nu', [[1]]);
+
+    expect(quoteIn(nu, s, 'Nu typed text.')).toBeUndefined();
+    // Control: the call result at the use is accepted.
+    expect(quoteIn(nu, s, 'Nu call result.')).toEqual(accepted(nu, 'Nu call result.'));
+  });
+
+  it('T4.75 accepts every meta event linked to the call, not an unlinked one between', () => {
+    const s = session([
+      user('Go.'), // [0]
+      tool('Skill', 'Xi call result.', undefined, 'toolu_xi'), // [1] use of xi
+      meta('Xi body: write the plan.', 'toolu_xi'), // [2]
+      meta('Unlinked reminder text.'), // [3]
+      meta('Xi notice: the plan was updated.', 'toolu_xi'), // [4]
+    ]);
+    const xi = usedSkill('xi', [[1]]);
+
+    expect(quoteIn(xi, s, 'write the plan')).toEqual(accepted(xi, 'write the plan'));
+    expect(quoteIn(xi, s, 'the plan was updated')).toEqual(accepted(xi, 'the plan was updated'));
+    expect(quoteIn(xi, s, 'Unlinked reminder text.')).toBeUndefined();
+  });
+
+  it('T4.76 rejects a linked meta event in another Session', () => {
+    const s = session([
+      user('Go.'), // [0]
+      tool(
+        'Agent',
+        'Spawn result.',
+        session([
+          user('Child task.'), // [1, 0]
+          tool('Skill', 'Omicron call result.', undefined, 'toolu_omicron'), // [1, 1] use of omicron
+          user('Child done.'), // [1, 2]
+        ]),
+      ), // [1]
+      meta('Omicron stray body.', 'toolu_omicron'), // [2]
+    ]);
+    const omicron = usedSkill('omicron', [[1, 1]]);
+
+    expect(quoteIn(omicron, s, 'Omicron stray body.')).toBeUndefined();
+    // Control: the call result at the use is accepted.
+    expect(quoteIn(omicron, s, 'Omicron call result.')).toEqual(
+      accepted(omicron, 'Omicron call result.'),
+    );
+  });
+
+  it("T4.77 rejects a meta event before the use that is linked to the use's call", () => {
+    const s = session([
+      user('Go.'), // [0]
+      meta('Pi early body.', 'toolu_pi'), // [1]
+      tool('Skill', 'Pi call result.', undefined, 'toolu_pi'), // [2] use of pi
+      user('Thanks.'), // [3]
+    ]);
+    const pi = usedSkill('pi', [[2]]);
+
+    expect(quoteIn(pi, s, 'Pi early body.')).toBeUndefined();
+    // Control: the call result at the use is accepted.
+    expect(quoteIn(pi, s, 'Pi call result.')).toEqual(accepted(pi, 'Pi call result.'));
+  });
+
+  it('T4.78 rejects a meta event after a typed one for a typed command', () => {
+    const s = session([
+      user('/rho'), // [0] typed command, use of rho
+      user('Not now.'), // [1]
+      meta('Rho late body.'), // [2]
+    ]);
+    const rho: UsedTarget = { kind: 'skill', name: 'rho', uses: [{ at: [0], source: 'user' }] };
+
+    expect(quoteIn(rho, s, 'Rho late body.')).toBeUndefined();
+    const result = validateUsed(usedProblem(rho, 'not_followed'), rho, s);
+    expect(result).toEqual(usedProblemResult(rho, 'not_followed'));
     expect(result && 'quote' in result).toBe(false);
   });
 });

@@ -62,7 +62,7 @@ Not invocations:
 
 - A Skill named in the prompt that the model then does not call.
 - Built-in commands such as `/compact` and `/clear`.
-- The Skill body that follows a `Skill` tool call (it belongs to that call).
+- The Skill body linked to a `Skill` tool call by `sourceToolUseID` (it belongs to that call).
 - Skill bodies injected again after compaction (`invoked_skills`) or by a hook (`hook_additional_context`).
 - Other files in a Skill folder, such as `references/*.md`.
 - `ls`, `grep`, `find`, `rg` or other commands that only mention a `SKILL.md` path.
@@ -128,7 +128,7 @@ flowchart LR
 
 1. Read the main log with `readJsonl`. Take `cwd`, `gitBranch` and `version` from the first record that has them.
 2. Walk the records in order:
-   - A typed `user` record becomes a `UserEvent` with `meta: false`; an `isMeta` record (Skill body, reminder, Subagent message) becomes `meta: true`.
+   - A typed `user` record becomes a `UserEvent` with `meta: false`; an `isMeta` record (Skill body, reminder, Subagent message) becomes `meta: true`. A `user` record's `sourceToolUseID`, when it is a string, becomes the event's `toolCallId`.
    - `assistant` records are grouped by `message.id`. Claude Code writes one record per content block, each repeating `usage`, and the records of one response are not always next to each other (parallel tool calls put tool results between them). The first record creates the `AssistantEvent`; later ones add their text and thinking, and their `tool_use` blocks become `ToolCallEvent`s at their own position. `usage` is taken once.
    - A `tool_result` block becomes the `result` of the tool call with the same id. A `toolDenialKind` on that record adds a `toolDenials` entry with the kind as recorded.
    - Interrupt texts, `compact_boundary`, compact summaries and the listing and `instructions` attachments fill the optional fields (1.3–1.5).
@@ -199,6 +199,7 @@ interface UserEvent {
   timestamp: string;
   text: string;
   meta: boolean; // true = injected by the agent, false = typed by the person
+  toolCallId?: string; // the tool call that injected it, when the log links it
 }
 
 interface AssistantEvent {
@@ -338,7 +339,7 @@ packages/session-reader/
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
 | Unit | `readJsonl`: 1-based line numbers with blank lines counted, CRLF, trailing newline, whitespace-only lines skipped silently, invalid JSON and non-object lines become warnings, missing file rejects | `packages/session-reader/src/jsonl.test.ts` |
-| Unit | Claude Code: required fields and event order; one `AssistantEvent` and usage taken once per `message.id`, also when tool results sit between its records; tool results and denials matched by id; interrupts; compaction with summary; Rule File loads incl. a changed Rule File reloaded mid-Session; offered Skills and Subagents incl. removals; every Skill invocation source and every non-invocation in 1.4; Subagent linking and the unlinked cases; every record in 2.3 skipped without a warning; optional fields are empty arrays, not absent, in a minimal Session; each malformed case gives one warning with the right line and the rest still parses | `packages/session-reader/src/claude-code.test.ts` |
+| Unit | Claude Code: required fields and event order; one `AssistantEvent` and usage taken once per `message.id`, also when tool results sit between its records; tool results and denials matched by id; interrupts; compaction with summary; Rule File loads incl. a changed Rule File reloaded mid-Session; offered Skills and Subagents incl. removals; every Skill invocation source and every non-invocation in 1.4; a user event keeps the id of the tool call that injected it, also for parallel calls and in a Subagent Session, and unlinked events have none; Subagent linking and the unlinked cases; every record in 2.3 skipped without a warning; optional fields are empty arrays, not absent, in a minimal Session; each malformed case gives one warning with the right line and the rest still parses | `packages/session-reader/src/claude-code.test.ts` |
 | Unit | Antigravity: `transcript_full.jsonl` is read, not `transcript.jsonl`; `USER_REQUEST` extraction; tool call ids unique when `step_index` repeats; positional results incl. `ERROR` and `RUNNING`; `CHECKPOINT` compaction; Skill reads by `read_file`, `cat` and `Get-Content`, slash command as `user`, and the non-invocations (`references/` files, `ls`, `grep`, `/<name>` with no read); Subagent linked only through `invoke_subagent`; missing child; optional fields other than `skillInvocations` and `compactions` absent | `packages/session-reader/src/antigravity.test.ts` |
 | Unit | Privacy, both readers: warnings and rejection messages hold no Session text; decoy markers never appear in the output; `session_context` is not copied | both reader test files |
 
