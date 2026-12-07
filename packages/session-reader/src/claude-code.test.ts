@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1318,6 +1318,27 @@ describe('listClaudeCodeSessions', () => {
     await put(projects, `-home-user-alpha/${S1}/subagents/agent-a0123456789abcdef.meta.json`);
     await put(projects, `-home-user-alpha/${S1}/tool-results/toolu_01X.txt`);
     await put(projects, `-home-user-alpha/${S1}/${S2}.jsonl`);
+    // Unreadable Session folder and log: listing them must not need to open either. Root ignores
+    // the mode, so as root this only checks what is left out.
+    const sessionFolder = join(projects, `-home-user-alpha/${S1}`);
+    await chmod(sessionFolder, 0o000);
+    await chmod(main, 0o000);
+
+    try {
+      expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+    } finally {
+      await chmod(sessionFolder, 0o755);
+      await chmod(main, 0o644);
+    }
+  });
+
+  it('CC-95 leaves out a symlinked project folder and a symlinked log, with no warning', async () => {
+    const root = await tempDir('cc-list-');
+    const projects = join(root, 'projects');
+    const main = await put(projects, `-home-user-alpha/${S1}.jsonl`);
+    const outsideLog = await put(root, `elsewhere/-home-user-beta/${S2}.jsonl`);
+    await symlink(join(root, 'elsewhere/-home-user-beta'), join(projects, '-home-user-beta'));
+    await symlink(outsideLog, join(projects, `-home-user-alpha/${S3}.jsonl`));
 
     expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
   });
@@ -1397,6 +1418,7 @@ describe('listClaudeCodeSessions', () => {
   it('CC-93 reads $HOME/.claude/projects by default', async () => {
     const home = await tempDir('cc-list-home-');
     const main = await put(home, `.claude/projects/-home-user-alpha/${S1}.jsonl`);
+    // POSIX only: os.homedir() reads HOME there; Windows uses USERPROFILE.
     vi.stubEnv('HOME', home);
 
     try {
