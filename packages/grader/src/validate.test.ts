@@ -709,3 +709,534 @@ describe('Rule File', () => {
     expect(result && 'cannotJudgeCause' in result).toBe(false);
   });
 });
+
+// --- Quote and cause (docs/tech/grader.md 1.4, 1.5) ------------------------------------------
+
+function meta(text: string): SessionEvent {
+  return { type: 'user', timestamp: TS, text, meta: true };
+}
+
+function tool(name: string, output?: string, child?: Session): ToolCallEvent {
+  return {
+    type: 'tool_call',
+    timestamp: TS,
+    id: `toolu_${name}`,
+    name,
+    input: {},
+    ...(output === undefined ? {} : { result: { timestamp: TS, output, isError: false } }),
+    ...(child === undefined ? {} : { subagent: { subagentType: 'explorer', session: child } }),
+  };
+}
+
+// Every Skill body is a distinct string, so another Skill's body can be told apart.
+const Q = session([
+  user('Please plan the change.'), // [0]
+  meta('Early meta text.'), // [1]
+  tool('Skill', 'Alpha call result.'), // [2] use of alpha
+  meta('Alpha body: write the test first.'), // [3]
+  user('/beta'), // [4] typed command, use of beta
+  meta('Beta body: keep commits small.'), // [5]
+  tool('read_file', 'Gamma body: draw the diagram first.'), // [6] use of gamma
+  tool('Skill', 'Delta call result.'), // [7] use of delta
+  user('Not now.'), // [8]
+  meta('Delta late meta text.'), // [9]
+  tool(
+    'Agent',
+    'Spawn result.',
+    session([
+      user('Child task.'), // [10, 0]
+      tool('Skill', 'Epsilon call result.'), // [10, 1] use of epsilon
+      meta('Epsilon body: check inputs.'), // [10, 2]
+    ]),
+  ), // [10]
+  meta('Top-level meta text.'), // [11]
+  tool('Skill', 'Zeta call result.'), // [12] use of zeta
+  { type: 'assistant', timestamp: TS, text: 'Ordinary Session text here.' }, // [13]
+  meta('Zeta body: after an assistant line.'), // [14]
+  tool('Skill'), // [15] use of eta, no result
+  user('Thanks.'), // [16]
+]);
+
+function usedSkill(name: string, at: number[][], extra: Partial<UsedTarget> = {}): UsedTarget {
+  return { kind: 'skill', name, uses: at.map((path) => ({ at: path, source: 'model' })), ...extra };
+}
+
+const ALPHA = usedSkill('alpha', [[2]], { description: 'Alpha plans changes.' });
+const BETA: UsedTarget = { kind: 'skill', name: 'beta', uses: [{ at: [4], source: 'user' }] };
+const GAMMA: UsedTarget = { kind: 'skill', name: 'gamma', uses: [{ at: [6], source: 'unknown' }] };
+const DELTA = usedSkill('delta', [[7]]);
+const EPSILON = usedSkill('epsilon', [[10, 1]]);
+const ZETA = usedSkill('zeta', [[12]]);
+const ETA = usedSkill('eta', [[15]]);
+const LONG = usedSkill('long', [[15]], { description: 'd'.repeat(1001) });
+const SPECIAL = usedSkill('special', [[15]], {
+  description: 'Hold TypeScript at <6.1.0 && keep it.',
+});
+const MULTI = usedSkill('multi', [[2], [7]]);
+const EXPLORER: UsedTarget = {
+  kind: 'subagent',
+  name: 'explorer',
+  description: 'Explores the code base.',
+  uses: [{ at: [10] }],
+};
+const HELPER: UsedTarget = { kind: 'subagent', name: 'helper', uses: [{ at: [10] }] };
+const THETA: UnusedTarget = {
+  kind: 'skill',
+  name: 'theta',
+  description: 'Theta writes release notes.',
+};
+const REVIEWER: UnusedTarget = {
+  kind: 'subagent',
+  name: 'reviewer',
+  description: 'Reviews pull requests.',
+};
+const SILENT: UnusedTarget = { kind: 'subagent', name: 'silent' };
+
+/** The quote each problem output gives by default; none for objects without quotable text. */
+const DEFAULT_QUOTE: Record<string, string> = {
+  alpha: 'Alpha plans changes.',
+  beta: 'keep commits small',
+  gamma: 'draw the diagram first',
+  delta: 'Delta call result.',
+  epsilon: 'check inputs',
+  zeta: 'after an assistant line',
+  long: 'd'.repeat(1000),
+  special: '<6.1.0 &&',
+  multi: 'Delta call result.',
+  explorer: 'Explores the code base.',
+  theta: 'Theta writes release notes.',
+  reviewer: 'Reviews pull requests.',
+};
+
+const PROBLEM_REASON = 'The agent went another way at [0].';
+
+/** The kind and name of a target, as a result's target holds them. */
+function ref(target: UnusedTarget): Pick<UnusedTarget, 'kind' | 'name'> {
+  return { kind: target.kind, name: target.name };
+}
+
+function defaultQuote(name: string): Obj {
+  const quote = DEFAULT_QUOTE[name];
+  return quote === undefined ? {} : { quote };
+}
+
+type UsedProblem = 'unwarranted' | 'not_followed' | 'done_poorly';
+
+function problemLabels(target: UsedTarget, problem: UsedProblem): Obj {
+  if (problem === 'unwarranted') {
+    return {
+      invocation: 'unwarranted',
+      execution: target.kind === 'skill' ? 'followed' : 'done_well',
+    };
+  }
+  return { invocation: 'used_as_needed', execution: problem };
+}
+
+/** A valid used output with the given problem, evidence [[0]], cause, suggestion and quote. */
+function usedProblem(target: UsedTarget, problem: UsedProblem, patch: Obj = {}): Obj {
+  return {
+    reason: PROBLEM_REASON,
+    ...problemLabels(target, problem),
+    evidence: [[0]],
+    ...defaultQuote(target.name),
+    cause: CAUSE,
+    suggestion: SUGGESTION,
+    ...patch,
+  };
+}
+
+/** The result of usedProblem() for the same target and problem. */
+function usedProblemResult(target: UsedTarget, problem: UsedProblem, patch: Obj = {}): Obj {
+  return {
+    target: { kind: target.kind, name: target.name },
+    reason: PROBLEM_REASON,
+    ...problemLabels(target, problem),
+    evidence: [[0]],
+    ...defaultQuote(target.name),
+    cause: CAUSE,
+    suggestion: SUGGESTION,
+    ...patch,
+  };
+}
+
+/** A valid missed item with evidence [[0]], cause, suggestion and the default quote. */
+function missedItem(target: UnusedTarget, patch: Obj = {}): Obj {
+  return {
+    kind: target.kind,
+    name: target.name,
+    reason: PROBLEM_REASON,
+    invocation: 'missed',
+    evidence: [[0]],
+    ...defaultQuote(target.name),
+    cause: CAUSE,
+    suggestion: SUGGESTION,
+    ...patch,
+  };
+}
+
+/** The result of missedItem() for the same target. */
+function missedResult(target: UnusedTarget, patch: Obj = {}): Obj {
+  return {
+    target: { kind: target.kind, name: target.name },
+    reason: PROBLEM_REASON,
+    invocation: 'missed',
+    evidence: [[0]],
+    ...defaultQuote(target.name),
+    cause: CAUSE,
+    suggestion: SUGGESTION,
+    ...patch,
+  };
+}
+
+/** A valid used output without a problem. */
+function usedFine(target: UsedTarget, patch: Obj = {}): Obj {
+  return {
+    reason: 'The agent used it as needed at [0].',
+    invocation: 'used_as_needed',
+    execution: target.kind === 'skill' ? 'followed' : 'done_well',
+    evidence: [[0]],
+    ...patch,
+  };
+}
+
+function notRelevantItem(target: UnusedTarget, patch: Obj = {}): Obj {
+  return {
+    kind: target.kind,
+    name: target.name,
+    reason: 'Nothing in the task needed it.',
+    invocation: 'not_relevant',
+    evidence: [],
+    ...patch,
+  };
+}
+
+/** The used result for a quote, or undefined; only the quote differs from the problem output. */
+function withQuote(target: UsedTarget, problem: UsedProblem, quote: unknown) {
+  return validateUsed(usedProblem(target, problem, { quote }), target, Q);
+}
+
+describe('quotable text, accepted', () => {
+  it('T4.41 accepts a body quote from the meta user event right after a Skill call', () => {
+    expect(withQuote(ALPHA, 'not_followed', 'write the test first')).toEqual(
+      usedProblemResult(ALPHA, 'not_followed', { quote: 'write the test first' }),
+    );
+  });
+
+  it('T4.42 accepts a body quote from the meta event after a typed command', () => {
+    expect(withQuote(BETA, 'not_followed', 'keep commits small')?.quote).toBe('keep commits small');
+  });
+
+  it('T4.43 accepts a quote from the result of the call at the use', () => {
+    expect(withQuote(GAMMA, 'not_followed', 'draw the diagram first')?.quote).toBe(
+      'draw the diagram first',
+    );
+    expect(withQuote(ALPHA, 'not_followed', 'Alpha call result.')?.quote).toBe(
+      'Alpha call result.',
+    );
+  });
+
+  it('T4.44 accepts body quotes of a use inside a Subagent Session', () => {
+    expect(withQuote(EPSILON, 'not_followed', 'check inputs')?.quote).toBe('check inputs');
+    expect(withQuote(EPSILON, 'not_followed', 'Epsilon call result.')?.quote).toBe(
+      'Epsilon call result.',
+    );
+  });
+
+  it('T4.45 accepts a quote from the description of a used Skill', () => {
+    expect(withQuote(ALPHA, 'unwarranted', 'Alpha plans changes.')).toEqual(
+      usedProblemResult(ALPHA, 'unwarranted'),
+    );
+  });
+
+  it('T4.46 accepts the first user event after the use when an assistant event lies between', () => {
+    expect(withQuote(ZETA, 'not_followed', 'after an assistant line')?.quote).toBe(
+      'after an assistant line',
+    );
+  });
+
+  it('T4.47 accepts text at each use and rejects text at no use of the Skill', () => {
+    expect(withQuote(MULTI, 'not_followed', 'Delta call result.')?.quote).toBe(
+      'Delta call result.',
+    );
+    expect(withQuote(MULTI, 'not_followed', 'Zeta call result.')).toBeUndefined();
+    expect(withQuote(MULTI, 'not_followed', 'check inputs')).toBeUndefined();
+  });
+
+  it('T4.48 accepts description quotes of a used Subagent and of unused objects', () => {
+    expect(withQuote(EXPLORER, 'done_poorly', 'Explores the code base')).toEqual(
+      usedProblemResult(EXPLORER, 'done_poorly', { quote: 'Explores the code base' }),
+    );
+    expect(
+      validateUnused({ items: [missedItem(THETA), missedItem(REVIEWER)] }, [THETA, REVIEWER], Q),
+    ).toEqual([missedResult(THETA), missedResult(REVIEWER)]);
+  });
+
+  it('T4.49 accepts a quote giving < and & themselves, not their escapes', () => {
+    expect(withQuote(SPECIAL, 'not_followed', '<6.1.0 &&')?.quote).toBe('<6.1.0 &&');
+    expect(withQuote(SPECIAL, 'not_followed', `${ESC_LT}6.1.0`)).toBeUndefined();
+    expect(withQuote(SPECIAL, 'not_followed', `${ESC_AMP}${ESC_AMP}`)).toBeUndefined();
+  });
+});
+
+describe('quotable text, rejected', () => {
+  it('T4.50 rejects a meta event before the use', () => {
+    expect(withQuote(ALPHA, 'not_followed', 'Early meta text.')).toBeUndefined();
+  });
+
+  it('T4.51 rejects a typed user event right after the use', () => {
+    // Control: the default problem output for delta is accepted.
+    expect(validateUsed(usedProblem(DELTA, 'not_followed'), DELTA, Q)).toBeDefined();
+    expect(withQuote(DELTA, 'not_followed', 'Not now.')).toBeUndefined();
+  });
+
+  it('T4.52 rejects a meta event that comes after a typed one', () => {
+    expect(withQuote(DELTA, 'not_followed', 'Delta late meta text.')).toBeUndefined();
+  });
+
+  it('T4.53 rejects other Session text', () => {
+    expect(withQuote(ALPHA, 'not_followed', 'Ordinary Session text here.')).toBeUndefined();
+    expect(withQuote(ALPHA, 'not_followed', 'Please plan the change.')).toBeUndefined();
+  });
+
+  it("T4.54 rejects another Skill's body", () => {
+    expect(withQuote(ALPHA, 'not_followed', 'keep commits small')).toBeUndefined();
+  });
+
+  it('T4.55 rejects the top-level event after the spawning call for a use inside a Subagent', () => {
+    expect(withQuote(EPSILON, 'not_followed', 'Top-level meta text.')).toBeUndefined();
+  });
+
+  it('T4.56 rejects any Session text for a used Subagent', () => {
+    for (const quote of ['Child task.', 'Spawn result.', 'Epsilon body: check inputs.']) {
+      expect(withQuote(EXPLORER, 'done_poorly', quote)).toBeUndefined();
+    }
+  });
+
+  it('T4.57 fails only an unused item quoting Session text', () => {
+    const theta = missedItem(THETA, { quote: 'Alpha body: write the test first.' });
+
+    expect(validateUnused({ items: [theta, missedItem(REVIEWER)] }, [THETA, REVIEWER], Q)).toEqual([
+      failed(ref(THETA)),
+      missedResult(REVIEWER),
+    ]);
+  });
+
+  it('T4.58 rejects any quote for an object with no quotable text', () => {
+    expect(withQuote(ETA, 'not_followed', 'Thanks.')).toBeUndefined();
+    expect(withQuote(HELPER, 'done_poorly', 'Child task.')).toBeUndefined();
+    const silent = missedItem(SILENT, { quote: 'Reviews pull requests.' });
+    expect(
+      validateUnused({ items: [missedItem(REVIEWER), silent] }, [REVIEWER, SILENT], Q),
+    ).toEqual([missedResult(REVIEWER), failed(ref(SILENT))]);
+  });
+
+  it('T4.59 accepts a quote of 1,000 characters and rejects 1,001, empty, null and a number', () => {
+    expect(withQuote(LONG, 'not_followed', 'd'.repeat(1000))?.quote).toBe('d'.repeat(1000));
+    for (const quote of ['d'.repeat(1001), '', null, 42]) {
+      expect(withQuote(LONG, 'not_followed', quote)).toBeUndefined();
+    }
+  });
+});
+
+describe('problem without a quote', () => {
+  it('T4.60 rejects a problem without a quote when the object has quotable text', () => {
+    const cases: [UsedTarget, UsedProblem][] = [
+      [ALPHA, 'not_followed'],
+      [BETA, 'not_followed'],
+      [DELTA, 'not_followed'],
+      [EXPLORER, 'done_poorly'],
+    ];
+    for (const [target, problem] of cases) {
+      expect(
+        validateUsed(without(usedProblem(target, problem), 'quote'), target, Q),
+      ).toBeUndefined();
+    }
+    const theta = without(missedItem(THETA), 'quote');
+    expect(validateUnused({ items: [theta, missedItem(REVIEWER)] }, [THETA, REVIEWER], Q)).toEqual([
+      failed(ref(THETA)),
+      missedResult(REVIEWER),
+    ]);
+  });
+
+  it('T4.61 accepts a problem without a quote when the object has no quotable text', () => {
+    const eta = validateUsed(usedProblem(ETA, 'not_followed'), ETA, Q);
+    const helper = validateUsed(usedProblem(HELPER, 'done_poorly'), HELPER, Q);
+    const [silent] = validateUnused({ items: [missedItem(SILENT)] }, [SILENT], Q);
+
+    expect(eta).toEqual(usedProblemResult(ETA, 'not_followed'));
+    expect(helper).toEqual(usedProblemResult(HELPER, 'done_poorly'));
+    expect(silent).toEqual(missedResult(SILENT));
+    for (const result of [eta, helper, silent]) {
+      expect(result?.cause).toBe(CAUSE);
+      expect(result?.suggestion).toEqual(SUGGESTION);
+      expect(result && 'quote' in result).toBe(false);
+    }
+  });
+});
+
+describe('cause', () => {
+  const usedCases: [UsedTarget, UsedProblem][] = [
+    [ALPHA, 'unwarranted'],
+    [ALPHA, 'not_followed'],
+    [EXPLORER, 'unwarranted'],
+    [EXPLORER, 'done_poorly'],
+  ];
+
+  it('T4.62 requires a cause on every problem label', () => {
+    for (const [target, problem] of usedCases) {
+      const output = usedProblem(target, problem);
+      expect(validateUsed(without(output, 'cause'), target, Q)).toBeUndefined();
+      expect(validateUsed(output, target, Q)?.cause).toBe(CAUSE);
+    }
+
+    const theta = missedItem(THETA);
+    const reviewer = missedItem(REVIEWER);
+    expect(
+      validateUnused({ items: [without(theta, 'cause'), reviewer] }, [THETA, REVIEWER], Q),
+    ).toEqual([failed(ref(THETA)), missedResult(REVIEWER)]);
+    expect(
+      validateUnused({ items: [theta, without(reviewer, 'cause')] }, [THETA, REVIEWER], Q),
+    ).toEqual([missedResult(THETA), failed(ref(REVIEWER))]);
+
+    expect(
+      validateRuleFile(ruleOutput([followed(), without(violated(), 'cause')]), RULE, Q),
+    ).toBeUndefined();
+    const rule = validateRuleFile(ruleOutput([followed(), violated()]), RULE, Q);
+    expect(rule?.instructions[1]?.cause).toBe(CAUSE);
+  });
+
+  it('T4.63 rejects a cause that is empty, over 1,000 characters or null, and keeps 1,000', () => {
+    const reviewer = missedItem(REVIEWER);
+    for (const cause of ['', long(1001), null]) {
+      expect(validateUsed(usedProblem(ALPHA, 'not_followed', { cause }), ALPHA, Q)).toBeUndefined();
+      expect(
+        validateUsed(usedProblem(EXPLORER, 'done_poorly', { cause }), EXPLORER, Q),
+      ).toBeUndefined();
+      expect(
+        validateUnused({ items: [missedItem(THETA, { cause }), reviewer] }, [THETA, REVIEWER], Q),
+      ).toEqual([failed(ref(THETA)), missedResult(REVIEWER)]);
+      expect(validateRuleFile(ruleOutput([violated({ cause })]), RULE, Q)).toBeUndefined();
+    }
+
+    const cause = long(1000);
+    expect(validateUsed(usedProblem(ALPHA, 'not_followed', { cause }), ALPHA, Q)?.cause).toBe(
+      cause,
+    );
+    expect(validateUsed(usedProblem(EXPLORER, 'done_poorly', { cause }), EXPLORER, Q)?.cause).toBe(
+      cause,
+    );
+    expect(
+      validateUnused({ items: [missedItem(THETA, { cause }), reviewer] }, [THETA, REVIEWER], Q),
+    ).toEqual([missedResult(THETA, { cause }), missedResult(REVIEWER)]);
+    expect(
+      validateRuleFile(ruleOutput([violated({ cause })]), RULE, Q)?.instructions[0]?.cause,
+    ).toBe(cause);
+  });
+
+  it('T4.64 checks a cause whenever present, also on a result without a problem', () => {
+    const reviewer = missedItem(REVIEWER);
+    for (const cause of [long(1001), null, 42]) {
+      expect(validateUsed(usedFine(ALPHA, { cause }), ALPHA, Q)).toBeUndefined();
+      expect(
+        validateUnused(
+          { items: [notRelevantItem(THETA, { cause }), reviewer] },
+          [THETA, REVIEWER],
+          Q,
+        ),
+      ).toEqual([failed(ref(THETA)), missedResult(REVIEWER)]);
+      expect(validateRuleFile(ruleOutput([followed({ cause })]), RULE, Q)).toBeUndefined();
+    }
+  });
+});
+
+describe('quote and cause without a problem', () => {
+  it('T4.65 drops a valid quote and cause on a result or instruction without a problem', () => {
+    const alpha = validateUsed(
+      usedFine(ALPHA, { quote: 'Alpha plans changes.', cause: CAUSE }),
+      ALPHA,
+      Q,
+    );
+    const explorer = validateUsed(
+      usedFine(EXPLORER, { quote: 'Explores the code base.', cause: CAUSE }),
+      EXPLORER,
+      Q,
+    );
+    const [theta] = validateUnused(
+      { items: [notRelevantItem(THETA, { quote: 'Theta writes release notes.', cause: CAUSE })] },
+      [THETA],
+      Q,
+    );
+    const rule = validateRuleFile(
+      ruleOutput([followed({ cause: CAUSE }), notApplicable({ cause: CAUSE })]),
+      RULE,
+      Q,
+    );
+
+    for (const result of [alpha, explorer, theta]) {
+      expect(result).toBeDefined();
+      expect(result && 'quote' in result).toBe(false);
+      expect(result && 'cause' in result).toBe(false);
+    }
+    expect(rule?.instructions.map((i) => i.quote)).toEqual([
+      'Use pnpm, never npm.',
+      'Write docs in English.',
+    ]);
+    for (const instruction of rule?.instructions ?? []) {
+      expect('cause' in instruction).toBe(false);
+    }
+  });
+
+  it('T4.66 checks a quote whenever present, also on a result without a problem', () => {
+    expect(
+      validateUsed(usedFine(ALPHA, { quote: 'Ordinary Session text here.' }), ALPHA, Q),
+    ).toBeUndefined();
+    expect(validateUsed(usedFine(ETA, { quote: 'Thanks.' }), ETA, Q)).toBeUndefined();
+  });
+
+  it('T4.67 needs neither quote nor cause for cannot_judge, and drops both when given', () => {
+    const given = [
+      { alpha: {}, theta: {}, rule: {} },
+      {
+        alpha: { quote: 'Alpha plans changes.', cause: CAUSE },
+        theta: { quote: 'Theta writes release notes.', cause: CAUSE },
+        rule: { cause: CAUSE },
+      },
+    ];
+
+    for (const extra of given) {
+      const alpha = validateUsed(
+        usedFine(ALPHA, {
+          invocation: 'cannot_judge',
+          execution: 'cannot_judge',
+          evidence: [],
+          ...extra.alpha,
+        }),
+        ALPHA,
+        Q,
+      );
+      const [theta] = validateUnused(
+        { items: [notRelevantItem(THETA, { invocation: 'cannot_judge', ...extra.theta })] },
+        [THETA],
+        Q,
+      );
+      const rule = validateRuleFile(
+        ruleOutput([followed({ adherence: 'cannot_judge', evidence: [], ...extra.rule })]),
+        RULE,
+        Q,
+      );
+      const instruction = rule?.instructions[0];
+
+      for (const result of [alpha, theta]) {
+        expect(result?.cannotJudgeCause).toBe('insufficient_evidence');
+        for (const key of ['quote', 'cause', 'suggestion']) {
+          expect(result && key in result).toBe(false);
+        }
+      }
+      expect(instruction?.cannotJudgeCause).toBe('insufficient_evidence');
+      expect(instruction?.quote).toBe('Use pnpm, never npm.');
+      for (const key of ['cause', 'suggestion']) {
+        expect(instruction && key in instruction).toBe(false);
+      }
+    }
+  });
+});

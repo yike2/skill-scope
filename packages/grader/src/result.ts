@@ -82,6 +82,13 @@ export interface SkillResult {
   evidence: EventPath[];
   /** When any label is cannot_judge. */
   cannotJudgeCause?: CannotJudgeCause;
+  /**
+   * Only when a problem is found and the Skill has quotable text: exact substring of its body or
+   * description. At most 1,000 characters.
+   */
+  quote?: string;
+  /** Only when a problem is found: the likely reason. At most 1,000 characters. */
+  cause?: string;
   /** Only when a problem is found. */
   suggestion?: Suggestion;
 }
@@ -94,6 +101,9 @@ export interface SubagentResult {
   execution?: 'done_well' | 'done_poorly' | 'cannot_judge';
   evidence: EventPath[];
   cannotJudgeCause?: CannotJudgeCause;
+  /** Only when a problem is found and the Subagent has a description: exact substring of it. */
+  quote?: string;
+  cause?: string;
   suggestion?: Suggestion;
 }
 
@@ -114,6 +124,8 @@ export interface InstructionResult {
   adherence: 'followed' | 'violated' | 'not_applicable' | 'cannot_judge';
   evidence: EventPath[];
   cannotJudgeCause?: 'insufficient_evidence';
+  /** Only when violated. */
+  cause?: string;
   /** Only when violated. */
   suggestion?: Suggestion;
 }

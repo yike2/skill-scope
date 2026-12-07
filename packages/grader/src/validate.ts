@@ -120,7 +120,7 @@ function withTarget(
 /** A used Skill or Subagent call's output as a result, or undefined when it is invalid. */
 export function validateUsed(
   output: unknown,
-  target: Pick<UsedTarget, 'kind' | 'name'>,
+  target: Pick<UsedTarget, 'kind' | 'name' | 'description' | 'uses'>,
   session: Session,
 ): SkillResult | SubagentResult | undefined {
   if (!isObj(output)) return undefined;
@@ -140,7 +140,7 @@ export function validateUsed(
 /** One result per requested object, in requested order; grader_failed for each invalid one. */
 export function validateUnused(
   output: unknown,
-  targets: readonly Pick<UnusedTarget, 'kind' | 'name'>[],
+  targets: readonly Pick<UnusedTarget, 'kind' | 'name' | 'description'>[],
   session: Session,
 ): (SkillResult | SubagentResult)[] {
   const items = isObj(output) && Array.isArray(output.items) ? output.items : [];
@@ -157,7 +157,7 @@ export function validateUnused(
 
 function unusedResult(
   item: Obj | undefined,
-  target: Pick<UnusedTarget, 'kind' | 'name'>,
+  target: Pick<UnusedTarget, 'kind' | 'name' | 'description'>,
   session: Session,
 ): SkillResult | SubagentResult | undefined {
   const invocation = label(item?.invocation, UNUSED);
