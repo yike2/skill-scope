@@ -144,6 +144,16 @@ function offer(items: OfferedItem[], names: unknown[], lines: string[]): void {
   }
 }
 
+// A Rule File whose non-blank lines are each one `@<path>` import has no instructions of its own;
+// Claude Code logs each imported file as its own entry (docs/tech/session-reader.md 1.5).
+function importsOnly(content: string): boolean {
+  const lines = content
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '');
+  return lines.length > 0 && lines.every((l) => /^@\S+$/.test(l));
+}
+
 function parse(entries: (JsonlRecord | Warning)[], sessionId: string): Session {
   const metadata: SessionMetadata = {};
   const events: SessionEvent[] = [];
@@ -310,10 +320,12 @@ function parse(entries: (JsonlRecord | Warning)[], sessionId: string): Session {
         for (const file of list(attachment.files)) {
           if (!isRec(file)) continue;
           const fileKind = str(file.type);
+          const content = str(file.content) ?? '';
+          if (importsOnly(content)) continue;
           ruleFiles.push({
             path: str(file.path) ?? '',
             ...(fileKind === undefined ? {} : { kind: fileKind }),
-            content: str(file.content) ?? '',
+            content,
             timestamp,
             eventIndex: events.length,
           });
