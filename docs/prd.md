@@ -27,12 +27,13 @@ So whether a change helped is currently a matter of gut feeling. For details on 
 
 ### Must
 
-**US1 · Install once, then forget it**
-As a developer who codes with Claude Code or Codex every day, I want to install and log in once and then not think about it, so that I keep working as usual and the team can still see how our skills and rules perform.
+**US1 · Install once, grade the sessions I pick**
+As a developer who codes with Claude Code or Codex every day, I want to install and log in once and then grade the sessions I choose, so that I keep working as usual and the team can still see how our skills and rules perform.
 - [ ] One command installs, logs in and joins the team.
-- [ ] It finds the agents installed on my machine without manual configuration.
-- [ ] Using the agent feels no slower after installation.
-- [ ] After a session ends, results appear on the team web page without any action from me.
+- [ ] It finds the agents installed on my machine and lists their sessions without manual configuration.
+- [ ] I pick the sessions to grade and start grading by hand; only the sessions I pick are graded, each one once.
+- [ ] Skill Scope adds nothing to the agent, so the agent is no slower after installation.
+- [ ] After grading, results appear on the team web page without further action from me.
 
 **US2 · Code and conversations never leak**
 As a developer, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
@@ -69,7 +70,6 @@ As a developer, I want to choose the model used for grading and cap the spending
 |---|---|
 | Accurate evaluation results: agree with human judgment | Compare against human-labeled results |
 | Setup cost: steps and time from install to the first result | Run the install flow in a clean environment |
-| Impact on the agent: extra time added by hooks | Hook timing statistics |
 | Grading cost: grading spend per session | Local spend log |
 | Session Reader coverage: every first-batch Session Reader reads real logs correctly | Per-agent tests |
 
@@ -78,13 +78,14 @@ As a developer, I want to choose the model used for grading and cap the spending
 - Architecture diagram (shared by both run modes; modules and data flow): [archify/skill-scope-architecture](archify/skill-scope-architecture/index.html)
 - Runtime connected mode data-flow sequence diagram (connecting to the server, then collecting data, grading and uploading): [archify/skill-scope-runtime-sequence](archify/skill-scope-runtime-sequence/index.html)
 - Two run modes:
-  - **Local mode**: the user starts grading manually through the CLI; the CLI calls the Session Reader and Grader directly, results stay local, and no background process is needed.
-  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The connection follows multica: the CLI logs in through the browser to obtain a token, and the daemon registers with the server and stays connected. After each session the daemon queues it, calls the Session Reader and Grader, enforces the spending cap, and uploads results read from the local store.
+  - **Local mode**: the user picks the sessions to grade and starts grading manually through the CLI; the CLI calls the Session Reader and Grader directly, enforces the spending cap, results stay local, and no background process is needed.
+  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The connection follows multica: the CLI logs in through the browser to obtain a token, and the daemon registers with the server, stays connected, and uploads results read from the local store. Grading is started by hand as in local mode.
 - Grading runs on the user's machine and raw sessions never leave it; the server receives only evaluation results and excerpts the user approved.
-- Versions of skills, subagents and rule files are recorded by a hook when each session starts; sessions from before installation are not processed.
+- Grading is manual: the user picks the sessions to grade, and each selected session is graded once, as a whole. Picking a session is the user's consent to grade it.
+- Everything comes from the agent's session log; Skill Scope installs no hook into the agent. Versions are not recorded separately: the log already holds what the agent saw, namely the full content of each rule file when it loads, the offered skills and subagents with their descriptions, and the body of each skill used.
 - The tech stack is TypeScript throughout.
 - Multiple agents: the Session Reader interface is open. The first batch supports Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy; other agents plug in later through the same interface.
-- External dependencies: each agent's local log format and hook mechanism. These are not committed public interfaces and can change at any time.
+- External dependencies: each agent's local log format and log location. These are not committed public interfaces and can change at any time.
 - Deployment: the server can be self-hosted, and an official cloud is also operated.
 - Risks: the biggest risks are Session Readers whose log formats have not yet been verified on a real install, and the official cloud.
 
