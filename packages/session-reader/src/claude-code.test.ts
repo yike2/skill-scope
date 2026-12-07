@@ -1,11 +1,11 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readClaudeCodeSession } from './claude-code.js';
+import { listClaudeCodeSessions, readClaudeCodeSession } from './claude-code.js';
 import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.js';
 
 // Temp dirs the tests create; removed after each test.
@@ -1096,5 +1096,106 @@ describe('readClaudeCodeSession', () => {
         }
       },
     );
+  });
+});
+
+describe('listClaudeCodeSessions', () => {
+  // Each case builds its own projects folder in a temp dir; none touches ~/.claude/projects.
+  const asRoot = process.getuid?.() === 0;
+
+  async function touch(path: string): Promise<void> {
+    await mkdir(join(path, '..'), { recursive: true });
+    await writeFile(path, 'placeholder\n');
+  }
+
+  it('CC-81 returns only main Session logs, sorted, from every project', async () => {
+    const p = await tempDir('session-reader-list-');
+    // Created in mixed order: readdir order is not guaranteed, so the result must be sorted.
+    await touch(join(p, 'proj-c', 's2.jsonl'));
+    await touch(join(p, 'proj-c', 's1.jsonl'));
+    await touch(join(p, 'proj-a', 's3.jsonl'));
+    await touch(join(p, 'proj-a', 's1.jsonl'));
+    await touch(join(p, 'proj-a', 's4.jsonl'));
+    await touch(join(p, 'proj-a', 's2.jsonl'));
+    await touch(join(p, 'proj-b', 's1.jsonl'));
+    // Filtered out: Subagent log and meta, tool results, non-.jsonl files, a folder named
+    // *.jsonl, symlinks, a file directly in the projects folder.
+    await touch(join(p, 'proj-b', 's1', 'subagents', 'agent-x.jsonl'));
+    await touch(join(p, 'proj-b', 's1', 'subagents', 'agent-x.meta.json'));
+    await touch(join(p, 'proj-b', 's1', 'tool-results', 'r.txt'));
+    await touch(join(p, 'proj-b', 'notes.txt'));
+    await touch(join(p, 'proj-b', 's1.meta.json'));
+    await mkdir(join(p, 'proj-b', 'dir.jsonl'));
+    await symlink(join(p, 'proj-a', 's1.jsonl'), join(p, 'proj-b', 'link.jsonl'));
+    await symlink(join(p, 'proj-a'), join(p, 'proj-link'));
+    await touch(join(p, 'stray.jsonl'));
+    await mkdir(join(p, 'proj-empty'));
+
+    await expect(listClaudeCodeSessions(p)).resolves.toEqual({
+      paths: [
+        join(p, 'proj-a', 's1.jsonl'),
+        join(p, 'proj-a', 's2.jsonl'),
+        join(p, 'proj-a', 's3.jsonl'),
+        join(p, 'proj-a', 's4.jsonl'),
+        join(p, 'proj-b', 's1.jsonl'),
+        join(p, 'proj-c', 's1.jsonl'),
+        join(p, 'proj-c', 's2.jsonl'),
+      ],
+      warnings: [],
+    });
+  });
+
+  it('CC-82 gives an empty result for a missing projects folder', async () => {
+    const dir = await tempDir('session-reader-list-');
+
+    await expect(listClaudeCodeSessions(join(dir, 'missing'))).resolves.toEqual({
+      paths: [],
+      warnings: [],
+    });
+  });
+
+  it('CC-83 rejects when the projects folder cannot be read', async () => {
+    const dir = await tempDir('session-reader-list-');
+    const file = join(dir, 'file');
+    await writeFile(file, 'placeholder\n');
+
+    await expect(listClaudeCodeSessions(file)).rejects.toThrow(
+      `cannot read projects folder ${file}: ENOTDIR`,
+    );
+  });
+
+  it.skipIf(asRoot)(
+    'CC-84 skips an unreadable project folder with a warning that names no folder',
+    async () => {
+      const p = await tempDir('session-reader-list-');
+      const locked = join(p, 'locked');
+      await touch(join(locked, 's1.jsonl'));
+      await touch(join(p, 'open', 's2.jsonl'));
+      await chmod(locked, 0o000);
+
+      try {
+        await expect(listClaudeCodeSessions(p)).resolves.toEqual({
+          paths: [join(p, 'open', 's2.jsonl')],
+          warnings: [{ reason: 'cannot read project folder' }],
+        });
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
+
+  it('CC-85 defaults to ~/.claude/projects', async () => {
+    const dir = await tempDir('session-reader-list-');
+    await touch(join(dir, '.claude', 'projects', 'proj', 's1.jsonl'));
+    vi.stubEnv('HOME', dir);
+
+    try {
+      await expect(listClaudeCodeSessions()).resolves.toEqual({
+        paths: [join(dir, '.claude', 'projects', 'proj', 's1.jsonl')],
+        warnings: [],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
