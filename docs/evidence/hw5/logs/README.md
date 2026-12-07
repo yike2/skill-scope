@@ -4,7 +4,7 @@ Every log here is a fresh Claude Code Session started for one job after the skil
 
 | File | What it is | Annotated summary |
 | --- | --- | --- |
-| [`run1/session.jsonl`](run1/session.jsonl) | Run 1: `/feature 18` with skill v1, 85 records | [`../feature-18/session-log.md`](../feature-18/session-log.md) |
+| [`run1/session.jsonl`](run1/session.jsonl) | Run 1: `/feature 18` with skill v1, 84 records | [`../feature-18/session-log.md`](../feature-18/session-log.md) |
 | [`run1/subagents/`](run1/subagents/) | Each subagent's own Session from run 1, with a `.meta.json` holding its description | role table in the summary |
 | [`run2/session.jsonl`](run2/session.jsonl) | Run 2: `/feature 19` with skill v2, 86 records | [`../feature-19/session-log.md`](../feature-19/session-log.md) |
 | [`run2/subagents/`](run2/subagents/) | Each subagent's own Session from run 2 | role table in the summary |
@@ -31,6 +31,7 @@ In each run, L1 is the `/feature` command and L2 the skill body that Claude Code
 ## What was changed from the files Claude Code wrote
 
 - **Only conversation records are kept:** user and assistant messages (including tool calls and results), subagent hand-backs and task notifications. Client bookkeeping records are removed: API request copies, prompt snapshots, and queue, title and file-history state. With them go the start-up listings of installed skills, agents, tools and connectors, the user's personal instructions and account ids.
+- **Harness-only markers are removed:** a `<tools-used-before-summary>` note the client adds to some messages, and the one record in run 1 that held nothing else.
 - **The user's email addresses are replaced** with `<redacted-email>`.
 - Kept records are otherwise as Claude Code wrote them. The Sessions were run in English, so nothing is translated.
 

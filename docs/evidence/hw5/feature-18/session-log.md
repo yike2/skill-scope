@@ -2,7 +2,7 @@
 
 Annotated summary of the fresh Claude Code Session that built issue #18 (total token usage of a Session) with the `feature` skill v1.
 
-- **Raw log:** [`../logs/run1/session.jsonl`](../logs/run1/session.jsonl), the main Session file Claude Code wrote for this run, 85 records. What was changed from that file is listed in [`../logs/README.md`](../logs/README.md).
+- **Raw log:** [`../logs/run1/session.jsonl`](../logs/run1/session.jsonl), the main Session file Claude Code wrote for this run, 84 records. What was changed from that file is listed in [`../logs/README.md`](../logs/README.md).
 - **Subagent logs:** each subagent's own Session file is in [`../logs/run1/subagents/`](../logs/run1/subagents/), named by agent id, with a `.meta.json` that holds its description. The main log shows only what the parent sent and got back; these show the subagent's own work.
 - **Line references** (`L27`) are line numbers in the main log. To read one record: `sed -n 27p docs/evidence/hw5/logs/run1/session.jsonl | jq .`
 - **Step outputs:** [`scope.md`](scope.md), [`plan.md`](plan.md), [`test-cases.md`](test-cases.md), copied from where the run put them. **Findings:** [`run-notes.md`](run-notes.md).
@@ -18,7 +18,7 @@ It ran in a clean worktree at `d3f1bd8` (skill v1). `sim-user.txt` tells the Ses
 
 ## Outcome
 
-`sessionTokenUsage(session)` in `packages/session-reader/src/usage.ts`, built test-first: 9 tests, 138 tests in the repo passing, coverage 98.61% statements and 82.69% branches, format, lint, typecheck and audit clean (L81). The run showed five problems (O3, O4, O7, O9, N1) that drove skill v2 ([`../skill-iteration.md`](../skill-iteration.md)).
+`sessionTokenUsage(session)` in `packages/session-reader/src/usage.ts`, built test-first: 9 tests, 138 tests in the repo passing, coverage 98.61% statements and 82.69% branches, format, lint, typecheck and audit clean (L80). The run showed five problems (O3, O4, O7, O9, N1) that drove skill v2 ([`../skill-iteration.md`](../skill-iteration.md)).
 
 ## Roles
 
@@ -31,10 +31,10 @@ The parent agent orchestrated. Each step ran in a new subagent; fixes went back 
 | Plan reviewer | `agent-a43e49bb837510061` | L32 |
 | Test case writer | `agent-af84e7d03c18e10a0` | L49 |
 | Test case reviewer | `agent-a4b19e9d5e38c83da` | L51 |
-| Test author | `agent-a39a9e91e93430b2e` | L66 |
-| Test reviewer | `agent-a78aaad70e88a69cd` | L68 |
-| Implementer | `agent-ac0ff362c9b41d63e` | L74 |
-| Code reviewer | `agent-a25561133ef8b0e78` | L76 |
+| Test author | `agent-a39a9e91e93430b2e` | L65 |
+| Test reviewer | `agent-a78aaad70e88a69cd` | L67 |
+| Implementer | `agent-ac0ff362c9b41d63e` | L73 |
+| Code reviewer | `agent-a25561133ef8b0e78` | L75 |
 
 ## Timeline with annotations
 
@@ -54,20 +54,20 @@ The parent agent orchestrated. Each step ran in a new subagent; fixes went back 
 - The planner wrote `18-plan.md` in the same scratchpad (L30–L31). The reviewer returned 4 findings, among them a wrong rule citation and a sentence the change would make stale (L32–L33).
 - The planner fixed all four (L34, L37); the reviewer re-checked and found it clean (L39, L42); the proxy read the plan, checked every cited line number and approved (L43, L46).
 
-### 4–5. Test case list and review (00:42–00:44, L48–L65)
+### 4–5. Test case list and review (00:42–00:44, L48–L64)
 
 - The test case writer produced 9 cases, TU-01 to TU-09, three of them with items that must add nothing (L49–L50).
-- The reviewer found one gap: `cacheWrite: 0` was never tested, so a truthiness bug would pass (L51–L52). Fixed (L54, L58), re-checked clean (L60, L63).
-- The parent skipped the user approval of the list that v1 requires, citing the owner's saved preference (L65, N1).
+- The reviewer found one gap: `cacheWrite: 0` was never tested, so a truthiness bug would pass (L51–L52). Fixed (L54, L57), re-checked clean (L59, L62).
+- The parent skipped the user approval of the list that v1 requires, citing the owner's saved preference (L64, N1).
 
-### 6–7. Test files and review (00:44–00:45, L66–L73)
+### 6–7. Test files and review (00:44–00:45, L65–L72)
 
-- The test author wrote `usage.test.ts` and reported it "fails as expected because `./usage.js` doesn't exist yet" (L66–L67). The reviewer found it clean (L68–L69).
-- The `test(...)` commit staged only the test file by name (L72–L73). With no `usage.ts` on that commit, typecheck fails and no assertion runs (O7).
+- The test author wrote `usage.test.ts` and reported it "fails as expected because `./usage.js` doesn't exist yet" (L65–L66). The reviewer found it clean (L67–L68).
+- The `test(...)` commit staged only the test file by name (L71–L72). With no `usage.ts` on that commit, typecheck fails and no assertion runs (O7).
 
-### 8–9. Implement, review and commit (00:45–00:48, L74–L85)
+### 8–9. Implement, review and commit (00:45–00:48, L73–L84)
 
-- The implementer wrote `usage.ts`, the export and the doc edits, and reported all checks green (L74–L75).
-- The code reviewer found it clean, with one optional suggestion: the 1.1 Responsibilities table in `docs/tech/session-reader.md` does not mention the new function (L76–L77). It was not in the plan, so the parent left it out (O9).
-- The parent re-ran format, lint, typecheck, tests with coverage and audit itself (L79–L81), then made the `feat(...)` commit with the three files staged by name (L82–L83).
-- Final report (L85): two commits, every local check passing, nothing pushed.
+- The implementer wrote `usage.ts`, the export and the doc edits, and reported all checks green (L73–L74).
+- The code reviewer found it clean, with one optional suggestion: the 1.1 Responsibilities table in `docs/tech/session-reader.md` does not mention the new function (L75–L76). It was not in the plan, so the parent left it out (O9).
+- The parent re-ran format, lint, typecheck, tests with coverage and audit itself (L78–L80), then made the `feat(...)` commit with the three files staged by name (L81–L82).
+- Final report (L84): two commits, every local check passing, nothing pushed.
