@@ -11,7 +11,7 @@ The report package takes the Grader outputs of one or more Sessions, merges thei
 | Take a list of Grader outputs (`GradedSession` or `SkippedSession`) | Read, write or store anything; run a command (CLI, storage and the web UI come later) |
 | Merge Skills and Subagents across Sessions by kind and name, and Rule Files by path | Compare versions of a Skill, Subagent or Rule File |
 | List each problem with its quote, what the agent did, the likely cause and the suggested change, traced to the Session and events | Draw conclusions, rank objects as better or worse, or hide results below a number of Sessions |
-| Count the results without a problem | Show the full content of a Skill, Subagent or Rule File, token usage or `contentHash` |
+| Count the results without a problem; in the Markdown, leave out `cannot_judge` unless the dev option is set | Show the full content of a Skill, Subagent or Rule File, token usage or `contentHash` |
 | State the evaluation conditions found in the Grader outputs | Validate its input (it is the Grader's own output) |
 
 The JSON is the shape the CLI and benchmark reuse; the Markdown is built from it, so both always say the same.
@@ -21,9 +21,10 @@ The JSON is the shape the CLI and benchmark reuse; the Markdown is built from it
 - A problem is a Skill or Subagent result with `invocation` `missed` or `unwarranted` or `execution` `not_followed` or `done_poorly`, or a Rule File instruction with `adherence` `violated` (as in `docs/tech/grader.md` 1.4). Only labels decide it: a stray `cause`, `quote` or `suggestion` on a result without a problem label does not make a problem.
 - Results without a problem (`used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge`) are only counted.
 - Every result is counted, problems included: per Skill and Subagent, the `invocation` and `execution` labels; per Rule File, the `adherence` of every instruction of every result. Only labels with a count above 0 are listed, in the label order of `docs/tech/grader.md` 1.4.
-- `graderFailed` counts results with `cannotJudgeCause: 'grader_failed'`. A failed Rule File result has no instructions, so it shows only in `sessions` and `graderFailed`.
-- A Skill's or Subagent's `quote` comes from its quotable text (`docs/tech/grader.md` 1.4): its description, and for a used Skill also the result of the call at a use and the first user event after the use when that event is meta. Both of these sources apply to every agent.
-- The full content of the evaluated files is not recorded. A quote that is no longer in the current file shows that the result came from an older version.
+- `graderFailed` counts results with `cannotJudgeCause: 'grader_failed'`. A failed Rule File result has no instructions, so it shows only in `sessions`, `graderFailed` and `failures`.
+- `failures` lists the Session ID and the `failure` (`docs/tech/grader.md` 1.6) of each `grader_failed` result that has one, first seen first; Grader output from before `failure` existed adds nothing to it. It is left out when it would be empty.
+- A `quote` is the Grader model's copy of the original wording of a Skill, Subagent or Rule File (`docs/tech/grader.md` 1.4): close to the original, but not checked to match it exactly. A quote shows where in the file a problem lies; whoever edits the file finds that text by its meaning.
+- The full content of the evaluated files is not recorded, and a quote cannot tell versions of a file apart: a quote that is not in the current file may come from an older version or may only be a loose copy.
 
 ### 1.3 Merging
 
@@ -33,7 +34,7 @@ The JSON is the shape the CLI and benchmark reuse; the Markdown is built from it
 | Subagent | Name, among Subagents (a Skill and a Subagent of the same name stay apart) |
 | Rule File | Path; results with different `contentHash` merge |
 
-- Within one object, problems with the same `quote` (exact string equality) merge into one problem; all problems without a `quote` (an object with no quotable text, or Grader output from before `quote` existed) form one problem without a quote.
+- Within one object, problems with the same `quote` (exact string equality) merge into one problem; all problems without a `quote` (an object whose text the Session does not show, a result where the model left it out, or Grader output from before `quote` existed) form one problem without a quote. Because a quote is a copy that can vary between Sessions, two quotes of the same text that differ in any character stay two problems.
 - Each occurrence of a problem keeps its Session ID, labels, `reason` (what the agent did), `evidence` (event positions), `cause` and `suggestion`. Nothing is deduplicated or picked. A Skill result with two problem labels is one occurrence.
 - `MEMORY.md` (Claude Code `AutoMem`) is a Rule File like any other; no path is filtered.
 - Each output counts as given: a Session ID that appears twice is counted twice.
@@ -113,13 +114,17 @@ Suggested change:
 
 ### Without problems
 
-- `/home/user/example/CLAUDE.md`: 2 Sessions. adherence: followed 14, not_applicable 9, cannot_judge 1.
+- `/home/user/example/CLAUDE.md`: 2 Sessions. adherence: followed 14, not_applicable 9.
 ````
 
-- Sections always come in the order Conditions, Skills, Subagents, Rule Files. A kind with no objects shows "None graded." (an Antigravity Session has no Rule Files; this does not claim that none exist).
+The example is the default Markdown of a Report whose `CLAUDE.md` also has `cannot_judge: 1`.
+
+- Sections always come in the order Conditions, Skills, Subagents, Rule Files, and Grader Failures last with the dev option. A kind with no objects shows "None graded." (an Antigravity Session has no Rule Files; this does not claim that none exist).
 - Conditions: "Grader model" and "Prompt version" become "Grader models" and "Prompt versions" when there is more than one value. Several values, Session IDs or skipped entries are joined with ", ". With no value the line shows "none": "- Grader model: none", "- Graded Sessions (0): none", "- Skipped Sessions (0): none".
 - An object with a problem gets a heading, a counts line and its problems, numbered "Problem 1", "Problem 2", … within that object. An object without a problem is one line under "Without problems"; that heading is left out when a kind has no such object.
-- Counts line: "1 Session." or "N Sessions.", then per label field the labels and counts, then "Grader failed: N." when above 0.
+- Counts line: "1 Session." or "N Sessions.", then per label field the labels and counts, leaving out `cannot_judge` and a field with no other label. The Session count still includes every result merged.
+- `cannot_judge`, with either cause, is hidden by default: it is not in any counts line, and "Grader failed" and failure details are not shown. An occurrence keeps its labels as given.
+- With the dev option (`renderMarkdown(report, { dev: true })`), the counts line also lists `cannot_judge` in label order and ends with "Grader failed: N." when `graderFailed` is above 0, and a last section "## Grader Failures" lists each entry of `failures`: Skills, then Subagents, then Rule Files, in object order, each object's entries in order, as "- Skill `alpha` in Session `s-1`: `model call failed`" ("Subagent" and "Rule File" for the other kinds). The section shows "None." when no object has `failures`. The option is for developers checking the Grader; the default text is for people improving their files.
 - An occurrence's labels are written in parentheses joined with ", ", for example "(unwarranted, not_followed)".
 - A problem without a quote shows "Quote: none." An occurrence without a `cause` or `suggestion` (Grader output from before they existed) is left out of that part, and "Likely cause:" or "Suggested change:" is left out when no occurrence of the problem has one.
 - Event positions are written `[12]`, `[14, 3]` and joined with ", ". Labels are written as their raw values. Numbers are plain digits with no locale formatting.
@@ -131,7 +136,7 @@ Quotes, `reason`, `cause` and `suggestion` are model output: they can hold Sessi
 
 | Helper | Used for | Rule |
 | ------ | -------- | ---- |
-| `code(text)` | Names, paths, Session IDs, model, prompt version | An inline code span whose backtick run is longer than any run inside the text; line breaks become spaces; one space of padding on each side when the text starts or ends with a backtick |
+| `code(text)` | Names, paths, Session IDs, model, prompt version, failure details | An inline code span whose backtick run is longer than any run inside the text; line breaks become spaces; one space of padding on each side when the text starts or ends with a backtick |
 | `block(text)` | Quotes | A fenced code block (`text`) whose fence is longer than any backtick run inside, and at least 3 |
 | `prose(text)` | `reason`, `cause`, `suggestion.change`, `suggestion.reason` | Line breaks become spaces; a backslash goes before each backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `~`, `$` and `\|`, so these render as themselves (`$` so GitHub does not render text such as `$HOME` as math). Prose never starts a line, so `#`, `-` and digits need no escape |
 
@@ -173,7 +178,11 @@ import type {
 } from '@skill-scope/grader';
 
 function buildReport(outputs: GradeOutput[]): Report;
-function renderMarkdown(report: Report): string;
+function renderMarkdown(report: Report, options?: MarkdownOptions): string;
+
+interface MarkdownOptions {
+  dev?: boolean; // default false: show cannot_judge counts, Grader failed and failure details (1.6)
+}
 
 interface Report {
   conditions: Conditions;
@@ -198,6 +207,7 @@ interface ObjectSummary {
   invocation: Partial<Record<Invocation, number>>;
   execution: Partial<Record<Execution, number>>;
   graderFailed: number;
+  failures?: GraderFailure[]; // left out when empty
   problems: Problem[];
 }
 
@@ -206,7 +216,13 @@ interface RuleFileSummary {
   sessions: number;
   adherence: Partial<Record<Adherence, number>>; // every instruction of every result
   graderFailed: number;
+  failures?: GraderFailure[];
   problems: Problem[];
+}
+
+interface GraderFailure {
+  sessionId: string;
+  failure: string; // the result's failure (docs/tech/grader.md 1.6)
 }
 
 interface Problem {
@@ -227,6 +243,7 @@ interface Occurrence {
 - Optional fields are left out, never set to `undefined`, so `JSON.parse(JSON.stringify(report))` deep-equals the `Report`.
 - Neither function throws on input of the `GradeOutput` shape.
 - `index.ts` exports `buildReport`, `renderMarkdown` and the types.
+- The dev option changes only the Markdown; the `Report` is the same either way.
 
 ## 4. Class Architecture
 
@@ -235,7 +252,7 @@ interface Occurrence {
 | Module | Responsibility |
 | ------ | -------------- |
 | `build.ts` | The types of section 3 and `buildReport(outputs)` |
-| `markdown.ts` | `renderMarkdown(report)` and the helpers `code`, `block` and `prose` (1.7) |
+| `markdown.ts` | `renderMarkdown(report, options)` and the helpers `code`, `block` and `prose` (1.7) |
 | `index.ts` | Exports `buildReport`, `renderMarkdown` and the types |
 
 Plain functions and data only. No Markdown library: the text is built from strings. The package imports only types from `@skill-scope/grader`.
@@ -258,7 +275,7 @@ packages/report/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Build: Skills and Subagents merged by name across Sessions, a Skill and a Subagent of the same name kept apart; Rule Files merged by path with different `contentHash`; the same quote in two Sessions gives one problem with two occurrences, each with its Session ID and evidence; different quotes give two problems; problems without a quote form one problem; each occurrence keeps its own cause and suggestion; counts include problem labels; never listed as problems: `used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge` with either cause, and a result with a stray `suggestion` or `cause` but no problem label; a `grader_failed` Skill counted in `graderFailed` and `invocation.cannot_judge`; a failed Rule File counted in `sessions` and `graderFailed`; skipped Sessions only in the conditions, adding no object; a `MEMORY.md` path kept; a repeated Session ID counted twice; output without `cause` or `quote`; a single Session; an empty list; distinct models and prompt versions; every ordering rule of 1.5, objects independent of input order; the JSON round trip; no `usage` or `contentHash` in the `Report` | `packages/report/src/build.test.ts` |
-| Unit | Markdown: the conditions, incl. a skipped Session with its reason and "none"; one line per object without a problem; the problem layout (quote, what the agent did with Session ID and positions, likely cause, suggested change); "None graded." for an empty kind; a nested pointer `[14, 3]`; a quote holding a backtick fence, and a reason holding `<script>`, `[x](https://example.com)`, `*`, `_` and a line break, all rendered as text; names starting or ending with a backtick as padded code spans; plain digits; no `undefined` in the text | `packages/report/src/markdown.test.ts` |
+| Unit | Build: Skills and Subagents merged by name across Sessions, a Skill and a Subagent of the same name kept apart; Rule Files merged by path with different `contentHash`; the same quote in two Sessions gives one problem with two occurrences, each with its Session ID and evidence; different quotes give two problems; problems without a quote form one problem; each occurrence keeps its own cause and suggestion; counts include problem labels; never listed as problems: `used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge` with either cause, and a result with a stray `suggestion` or `cause` but no problem label; a `grader_failed` Skill counted in `graderFailed` and `invocation.cannot_judge`; a failed Rule File counted in `sessions` and `graderFailed`; the `failure` of each `grader_failed` result listed in `failures` with its Session ID, in input order, for Skills, Subagents and Rule Files, a `grader_failed` result without `failure` counted but not listed, an `insufficient_evidence` result not listed, and no `failures` key when nothing is listed; skipped Sessions only in the conditions, adding no object; a `MEMORY.md` path kept; a repeated Session ID counted twice; output without `cause` or `quote`; a single Session; an empty list; distinct models and prompt versions; every ordering rule of 1.5, objects independent of input order; the JSON round trip; no `usage` or `contentHash` in the `Report` | `packages/report/src/build.test.ts` |
+| Unit | Markdown: the conditions, incl. a skipped Session with its reason and "none"; one line per object without a problem; the problem layout (quote, what the agent did with Session ID and positions, likely cause, suggested change); "None graded." for an empty kind; a nested pointer `[14, 3]`; a quote holding a backtick fence, and a reason holding `<script>`, `[x](https://example.com)`, `*`, `_` and a line break, all rendered as text; names starting or ending with a backtick as padded code spans; plain digits; no `undefined` in the text; by default no `cannot_judge` in any counts line and no "Grader failed" or failure detail, a field whose only label is `cannot_judge` left out of the counts line, and the other counts kept; with the dev option the counts lines of 1.6 with `cannot_judge` and "Grader failed: N.", and the "Grader Failures" section with one line per failure in kind and object order, "None." when there is none, and a failure holding a backtick as a code span | `packages/report/src/markdown.test.ts` |
 
 All test data is made up in the test files; no real Grader output or Session text is copied in.
