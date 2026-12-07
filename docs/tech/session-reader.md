@@ -75,7 +75,7 @@ The path rule `/skills/<name>/SKILL.md` covers every Antigravity Skill location 
 
 - Each loaded Rule File becomes one `ruleFiles` entry with `path`, `kind` (the agent's own label, such as Claude Code `Project` or `AutoMem`), full `content`, `timestamp` and `eventIndex`.
 - When Claude Code reloads Rule Files during a Session (`changed: true`, after an edit, `/clear` or compaction), the record holds only the changed files. Each becomes a further entry with its new content; earlier entries stay.
-- `AutoMem` (`MEMORY.md`) is kept like any other Rule File. Excluding it from reports is up to the report step, not the Session Reader.
+- `AutoMem` (`MEMORY.md`) is kept like any other Rule File. `@skill-scope/report` also treats it like any other Rule File (`docs/tech/report.md` 1).
 - Rule Files that Claude Code loads from subdirectories during a Session (`nested_memory`) have no real sample yet; they produce an `unknown record type` warning until one exists.
 
 ### 1.6 Subagents

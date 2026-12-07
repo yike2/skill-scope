@@ -73,6 +73,64 @@ describe('schemas', () => {
   });
 });
 
+describe('quote and cause', () => {
+  it('T3.5 used schemas have optional quote and cause after the labels', () => {
+    for (const schema of [USED_SKILL_SCHEMA, USED_SUBAGENT_SCHEMA]) {
+      expect(propertyOrder(schema)).toEqual([
+        'reason',
+        'invocation',
+        'execution',
+        'evidence',
+        'quote',
+        'cause',
+        'suggestion',
+      ]);
+      expect(get(schema, 'properties', 'quote')).toEqual({ type: 'string' });
+      expect(get(schema, 'properties', 'cause')).toEqual({ type: 'string' });
+      expect(get(schema, 'required')).toEqual(['reason', 'invocation', 'execution', 'evidence']);
+    }
+  });
+
+  it('T3.6 the unused item has optional quote and cause after the labels', () => {
+    const item = get(UNUSED_SCHEMA, 'properties', 'items', 'items');
+
+    expect(propertyOrder(item)).toEqual([
+      'kind',
+      'name',
+      'reason',
+      'invocation',
+      'evidence',
+      'quote',
+      'cause',
+      'suggestion',
+    ]);
+    expect(get(item, 'properties', 'quote')).toEqual({ type: 'string' });
+    expect(get(item, 'properties', 'cause')).toEqual({ type: 'string' });
+    expect(get(item, 'required')).toEqual(['kind', 'name', 'reason', 'invocation', 'evidence']);
+  });
+
+  it('T3.7 the instruction has an optional cause; the Rule File itself has none', () => {
+    const instruction = get(RULE_FILE_SCHEMA, 'properties', 'instructions', 'items');
+
+    expect(propertyOrder(instruction)).toEqual([
+      'quote',
+      'reason',
+      'adherence',
+      'evidence',
+      'cause',
+      'suggestion',
+    ]);
+    expect(get(instruction, 'properties', 'cause')).toEqual({ type: 'string' });
+    expect(get(instruction, 'required')).toEqual(['quote', 'reason', 'adherence', 'evidence']);
+    expect(propertyOrder(RULE_FILE_SCHEMA)).toEqual(['reason', 'instructions']);
+  });
+
+  it('T3.8 changes promptVersion from the version before quote and cause', () => {
+    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
+    expect(promptVersion).not.toBe('cc1b5928d514');
+  });
+});
+
 describe('fill', () => {
   it('T3.3 inserts values as is, in one pass', () => {
     const value = 'Session text with {{session}} and {{unknown}} in it.';

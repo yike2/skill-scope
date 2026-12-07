@@ -1,0 +1,146 @@
+import type { Occurrence, Problem, Report } from './build.js';
+
+// Markdown text of a Report (docs/tech/report.md 1.6, 1.7). Every value goes through code(),
+// block() or prose(), so model output renders as text.
+
+const LINE_BREAK = /\r\n|\r|\n/g;
+
+/** The length of the longest run of backticks in the text, 0 when there is none. */
+function longestTicks(text: string): number {
+  return (text.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+}
+
+/** An inline code span for names, paths, Session IDs, model and prompt version. */
+function code(text: string): string {
+  const flat = text.replace(LINE_BREAK, ' ');
+  const ticks = '`'.repeat(longestTicks(flat) + 1);
+  const pad = flat.startsWith('`') || flat.endsWith('`') ? ' ' : '';
+  return `${ticks}${pad}${flat}${pad}${ticks}`;
+}
+
+/** A fenced code block for a quote. */
+function block(text: string): string {
+  const fence = '`'.repeat(Math.max(3, longestTicks(text) + 1));
+  return `${fence}text\n${text}\n${fence}`;
+}
+
+/** Model prose on one line, with the Markdown characters escaped. */
+function prose(text: string): string {
+  return text.replace(LINE_BREAK, ' ').replace(/[\\`*_[\]<>&~$|]/g, '\\$&');
+}
+
+/** "- Grader model: `x`", with the plural label for several values and "none" for none. */
+function listLine(one: string, many: string, values: string[]): string {
+  const label = values.length > 1 ? many : one;
+  return `- ${label}: ${values.length === 0 ? 'none' : values.join(', ')}`;
+}
+
+function conditions(report: Report): string {
+  const { graderModels, promptVersions, gradedSessionIds, skippedSessions } = report.conditions;
+  const skipped = skippedSessions.map(
+    (s) => `${code(s.sessionId)} (${s.reason}: ${s.chars} characters, limit ${s.limit})`,
+  );
+  return [
+    listLine('Grader model', 'Grader models', graderModels.map(code)),
+    listLine('Prompt version', 'Prompt versions', promptVersions.map(code)),
+    `- Graded Sessions (${gradedSessionIds.length}): ${gradedSessionIds.map(code).join(', ') || 'none'}`,
+    `- Skipped Sessions (${skipped.length}): ${skipped.join(', ') || 'none'}`,
+  ].join('\n');
+}
+
+/** "2 Sessions. invocation: missed 1, not_relevant 1. Grader failed: 1." */
+function countsLine(
+  sessions: number,
+  fields: [string, Partial<Record<string, number>>][],
+  graderFailed: number,
+): string {
+  const parts = [`${sessions} ${sessions === 1 ? 'Session' : 'Sessions'}.`];
+  for (const [field, counts] of fields) {
+    const entries = Object.entries(counts).map(([label, n]) => `${label} ${n ?? 0}`);
+    if (entries.length > 0) parts.push(`${field}: ${entries.join(', ')}.`);
+  }
+  if (graderFailed > 0) parts.push(`Grader failed: ${graderFailed}.`);
+  return parts.join(' ');
+}
+
+/** The paragraphs of one problem. */
+function problemBlocks(problem: Problem, number: number): string[] {
+  const { quote, occurrences } = problem;
+  const session = (o: Occurrence): string => `- Session ${code(o.sessionId)}`;
+  const did = occurrences.map((o) => {
+    const at = o.evidence.map((path) => `[${path.join(', ')}]`).join(', ');
+    return `${session(o)} at ${at} (${o.labels.join(', ')}): ${prose(o.reason)}`;
+  });
+  const causes = occurrences.flatMap((o) =>
+    o.cause === undefined ? [] : [`${session(o)}: ${prose(o.cause)}`],
+  );
+  const changes = occurrences.flatMap((o) =>
+    o.suggestion === undefined
+      ? []
+      : [`${session(o)}: ${prose(o.suggestion.change)} Why: ${prose(o.suggestion.reason)}`],
+  );
+  return [
+    `#### Problem ${number}`,
+    ...(quote === undefined ? ['Quote: none.'] : ['Quote:', block(quote)]),
+    'What the agent did:',
+    did.join('\n'),
+    ...(causes.length === 0 ? [] : ['Likely cause:', causes.join('\n')]),
+    ...(changes.length === 0 ? [] : ['Suggested change:', changes.join('\n')]),
+  ];
+}
+
+/** A Skill, Subagent or Rule File as the section of a kind needs it. */
+interface Entry {
+  name: string;
+  counts: string;
+  problems: Problem[];
+}
+
+/** The paragraphs of the section of one kind. */
+function kindBlocks(title: string, entries: Entry[]): string[] {
+  if (entries.length === 0) return [`## ${title}`, 'None graded.'];
+  const withProblems = entries.filter((e) => e.problems.length > 0);
+  const without = entries.filter((e) => e.problems.length === 0);
+  return [
+    `## ${title}`,
+    ...withProblems.flatMap((e) => [
+      `### ${code(e.name)}`,
+      e.counts,
+      ...e.problems.flatMap((p, i) => problemBlocks(p, i + 1)),
+    ]),
+    ...(without.length === 0
+      ? []
+      : ['### Without problems', without.map((e) => `- ${code(e.name)}: ${e.counts}`).join('\n')]),
+  ];
+}
+
+/** The Report as Markdown, ending with one newline. */
+export function renderMarkdown(report: Report): string {
+  const objects = (list: Report['skills']): Entry[] =>
+    list.map((o) => ({
+      name: o.name,
+      counts: countsLine(
+        o.sessions,
+        [
+          ['invocation', o.invocation],
+          ['execution', o.execution],
+        ],
+        o.graderFailed,
+      ),
+      problems: o.problems,
+    }));
+  const ruleFiles: Entry[] = report.ruleFiles.map((r) => ({
+    name: r.path,
+    counts: countsLine(r.sessions, [['adherence', r.adherence]], r.graderFailed),
+    problems: r.problems,
+  }));
+  const blocks = [
+    '# Evaluation Results',
+    '## Conditions',
+    conditions(report),
+    ...kindBlocks('Skills', objects(report.skills)),
+    ...kindBlocks('Subagents', objects(report.subagents)),
+    ...kindBlocks('Rule Files', ruleFiles),
+  ];
+  return `${blocks.join('\n\n')}\n`;
+}

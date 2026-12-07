@@ -883,6 +883,172 @@ describe('data handling', () => {
   });
 });
 
+const OBJECTS_BLOCK = /<objects>([\s\S]*?)<\/objects>/;
+
+/** The text between the prompt's objects tags, or '' when it has none (Rule File calls). */
+function objectsBlock(prompt: string): string {
+  return OBJECTS_BLOCK.exec(prompt)?.[1] ?? '';
+}
+
+const CAUSE = 'The steps do not say when to run it.';
+const SUGGESTION = {
+  change: 'Name the step to run first.',
+  reason: 'The agent skipped it at [2].',
+};
+
+describe('quote and cause', () => {
+  it('T6.22 keeps the quote, cause and suggestion of problem results', async () => {
+    const model = fakeModel((request) => {
+      const kind = kindOf(request);
+      if (kind === 'skill' && subject(request, [ALPHA.name, BETA.name]) === ALPHA.name) {
+        return respond({
+          reason: 'Loaded at [6], then not followed.',
+          invocation: 'used_as_needed',
+          execution: 'not_followed',
+          evidence: [[6]],
+          quote: 'Alpha loaded again.',
+          cause: CAUSE,
+          suggestion: SUGGESTION,
+        });
+      }
+      if (kind === 'unused') {
+        const output = validOutput(request, CC_KNOWN) as { items: Record<string, unknown>[] };
+        return respond({
+          items: output.items.map((item) =>
+            item.name === GAMMA.name
+              ? {
+                  ...item,
+                  reason: 'A diagram was drawn by hand at [5].',
+                  invocation: 'missed',
+                  evidence: [[5]],
+                  quote: 'Gamma draws diagrams.',
+                  cause: CAUSE,
+                  suggestion: SUGGESTION,
+                }
+              : item,
+          ),
+        });
+      }
+      return respond(validOutput(request, CC_KNOWN));
+    });
+
+    const output = graded(await grade(ccSession(), { model: MODEL, callModel: model.callModel }));
+
+    expect(output.results.filter((r) => r.cannotJudgeCause !== undefined)).toEqual([]);
+    const [alpha, , , gamma] = output.results;
+    expect(alpha).toMatchObject({
+      target: { kind: 'skill', name: ALPHA.name },
+      execution: 'not_followed',
+      quote: 'Alpha loaded again.',
+      cause: CAUSE,
+      suggestion: SUGGESTION,
+    });
+    expect(gamma).toMatchObject({
+      target: { kind: 'skill', name: GAMMA.name },
+      invocation: 'missed',
+      quote: 'Gamma draws diagrams.',
+      cause: CAUSE,
+      suggestion: SUGGESTION,
+    });
+  });
+
+  it('T6.23 gives invalid problem outputs grader_failed results without quote or cause', async () => {
+    const model = fakeModel((request) => {
+      const kind = kindOf(request);
+      if (kind === 'skill' && subject(request, [ALPHA.name, BETA.name]) === ALPHA.name) {
+        return respond({
+          reason: 'Loaded at [2], then not followed.',
+          invocation: 'used_as_needed',
+          execution: 'not_followed',
+          evidence: [[2]],
+          quote: ALPHA.description,
+          cause: CAUSE,
+        });
+      }
+      if (kind === 'unused') {
+        const output = validOutput(request, CC_KNOWN) as { items: Record<string, unknown>[] };
+        return respond({
+          items: output.items.map((item) =>
+            item.name === GAMMA.name
+              ? {
+                  ...item,
+                  invocation: 'missed',
+                  evidence: [],
+                  quote: GAMMA.description,
+                  cause: CAUSE,
+                  suggestion: SUGGESTION,
+                }
+              : item,
+          ),
+        });
+      }
+      if (kind === 'rule_file' && subject(request, [CLAUDE_MD, MEMORY_MD]) === CLAUDE_MD) {
+        return respond({
+          reason: 'One instruction was broken.',
+          instructions: [
+            {
+              quote: 'Never lint.',
+              reason: 'No linter run at [1].',
+              adherence: 'violated',
+              evidence: [[1]],
+              cause: CAUSE,
+              suggestion: SUGGESTION,
+            },
+          ],
+        });
+      }
+      return respond(validOutput(request, CC_KNOWN));
+    });
+
+    const output = graded(await grade(ccSession(), { model: MODEL, callModel: model.callModel }));
+
+    const [alpha, , , gamma, , claude] = output.results;
+    expect(alpha).toEqual(failedUsed('skill', ALPHA.name));
+    expect(gamma).toEqual(failedUnused('skill', GAMMA.name));
+    expect(claude).toEqual({
+      target: { kind: 'rule_file', path: CLAUDE_MD, contentHash: sha256('Always run the linter.') },
+      reason: GRADER_FAILED_REASON,
+      instructions: [],
+      cannotJudgeCause: 'grader_failed',
+    });
+    for (const result of [alpha, gamma, claude]) {
+      expect(result && 'quote' in result).toBe(false);
+      expect(result && 'cause' in result).toBe(false);
+    }
+  });
+
+  it('T6.24 sends no Skill body in the objects block', async () => {
+    const s = session(
+      [
+        user('Go.'),
+        call('Skill', { input: { skill: ALPHA.name }, output: 'BODY-MARKER-CALL' }),
+        user('BODY-MARKER-META', true),
+      ],
+      {
+        skillsOffered: [{ ...ALPHA }, { ...GAMMA }],
+        subagentsOffered: [],
+        ruleFiles: [],
+        skillInvocations: [invoked(ALPHA.name, 1)],
+      },
+    );
+    const model = validModel(CC_KNOWN);
+
+    await grade(s, { model: MODEL, callModel: model.callModel });
+
+    expect(model.kinds()).toEqual(['skill', 'unused']);
+    for (const request of model.requests) {
+      const objects = objectsBlock(request.prompt);
+      expect(objects).not.toBe('');
+      expect(objects).not.toContain('BODY-MARKER-CALL');
+      expect(objects).not.toContain('BODY-MARKER-META');
+    }
+    // Control: the used-Skill request's session block holds both.
+    const block = sessionBlock(model.requests[0]?.prompt ?? '');
+    expect(block).toContain('BODY-MARKER-CALL');
+    expect(block).toContain('BODY-MARKER-META');
+  });
+});
+
 describe('integration with the Session Readers', () => {
   const fixtures = fileURLToPath(new URL('../../session-reader/fixtures/', import.meta.url));
 
@@ -979,5 +1145,96 @@ describe('integration with the Session Readers', () => {
     const subagentTask = taskText(model.requests[2]?.prompt ?? '');
     expect(subagentTask).toMatch(pathPattern([6]));
     expect(subagentTask).not.toMatch(pathPattern([7]));
+  });
+
+  const GRILLING = 'supermatt:grilling';
+
+  /** The Claude Code fixture and the T6.20 fake, with another answer for the grilling call. */
+  async function gradeFixture(grilling?: (request: ModelRequest) => unknown) {
+    const s = await readClaudeCodeSession(
+      join(
+        fixtures,
+        'claude-code/projects/-home-user-example/11111111-1111-4111-8111-111111111111.jsonl',
+      ),
+    );
+    const known: Known = {
+      skills: [
+        ...(s.skillsOffered ?? []).map((o) => o.name),
+        'supermatt:grill-with-docs',
+        'supermatt:prototype',
+      ],
+      subagents: (s.subagentsOffered ?? []).map((o) => o.name),
+      ruleFiles: [
+        {
+          path: '/home/user/example/CLAUDE.md',
+          quote: '# Placeholder project rules v1',
+          boundary: 39,
+        },
+        {
+          path: '/home/user/.claude/projects/-home-user-example/memory/MEMORY.md',
+          quote: 'Placeholder memory entry.',
+        },
+      ],
+    };
+    const isGrilling = (request: ModelRequest): boolean =>
+      kindOf(request) === 'skill' && taskText(request.prompt).includes(`"name":"${GRILLING}"`);
+    const model = fakeModel((request) =>
+      respond(
+        grilling !== undefined && isGrilling(request)
+          ? grilling(request)
+          : validOutput(request, known),
+      ),
+    );
+    const output = graded(await grade(s, { model: MODEL, callModel: model.callModel }));
+    return { model, output, isGrilling };
+  }
+
+  function notFollowed(quote: string) {
+    return (request: ModelRequest) => ({
+      reason: 'Loaded at [2], then not followed.',
+      invocation: 'used_as_needed',
+      execution: 'not_followed',
+      evidence: atPaths(request.prompt),
+      quote,
+      cause: 'The body gives no order of steps.',
+      suggestion: { change: 'Number the steps.', reason: 'The agent skipped one at [4].' },
+    });
+  }
+
+  it('T6.25 keeps a body quote from the Claude Code fixture', async () => {
+    const { model, output } = await gradeFixture(notFollowed('Placeholder Skill body.'));
+
+    expect(model.requests).toHaveLength(9);
+    expect(output.results.filter((r) => r.cannotJudgeCause !== undefined)).toEqual([]);
+    expect(output.results[0]).toMatchObject({
+      target: { kind: 'skill', name: GRILLING },
+      execution: 'not_followed',
+      quote: 'Placeholder Skill body.',
+      cause: 'The body gives no order of steps.',
+      suggestion: { change: 'Number the steps.', reason: 'The agent skipped one at [4].' },
+    });
+  });
+
+  it('T6.26 fails only the Skill whose quote is a user prompt of the fixture', async () => {
+    const { output } = await gradeFixture(notFollowed('Placeholder prompt one.'));
+
+    expect(output.results[0]).toEqual(failedUsed('skill', GRILLING));
+    expect(output.results.slice(1).filter((r) => r.cannotJudgeCause !== undefined)).toEqual([]);
+  });
+
+  it('T6.27 sends no Skill body of the fixture in any objects block', async () => {
+    const { model, isGrilling } = await gradeFixture();
+
+    expect(model.requests).toHaveLength(9);
+    expect(model.requests.filter((r) => objectsBlock(r.prompt) !== '').length).toBeGreaterThan(0);
+    for (const request of model.requests) {
+      const objects = objectsBlock(request.prompt);
+      expect(objects).not.toContain('Placeholder Skill body');
+      expect(objects).not.toContain('Base directory for this skill');
+    }
+    // Control: the grilling request's session block holds the body.
+    const grilling = model.requests.filter(isGrilling);
+    expect(grilling).toHaveLength(1);
+    expect(sessionBlock(grilling[0]?.prompt ?? '')).toContain('Placeholder Skill body.');
   });
 });
