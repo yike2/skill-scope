@@ -11,7 +11,7 @@ export interface StorageAdapter {
 /** The in-memory storage adapter, for tests. */
 export interface MemoryStorage extends StorageAdapter {
   /** The saved outputs, by Session id. */
-  outputs: Map<string, GradeOutput>;
+  outputs: ReadonlyMap<string, GradeOutput>;
 }
 
 export function createMemoryStorage(): MemoryStorage {

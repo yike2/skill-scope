@@ -1,18 +1,14 @@
 import type { GradeOptions, GradeOutput } from '@skill-scope/grader';
 import type { Session, Warning } from '@skill-scope/session-reader';
 
-import type { SelectionWarning } from './select-sessions.js';
+import type { SelectOptions, SelectionWarning } from './select-sessions.js';
 import type { StorageAdapter } from './storage.js';
 
-export interface RunGradingOptions {
+/** `now`, `days`, `skipChangedWithinMinutes` and `limit` are passed to `selectSessions` as is. */
+export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   /** Passed to the Grader as `{ model }`. */
   model: string;
   storage: StorageAdapter;
-  /** Passed to `selectSessions`; omitted ones keep the selection defaults. */
-  now?: Date;
-  days?: number;
-  skipChangedWithinMinutes?: number;
-  limit?: number;
   /** The steps, replaceable in tests. Default: `listClaudeCodeSessions()`. */
   listSessions?: () => Promise<{ paths: string[]; warnings: Warning[] }>;
   /** Default: `readClaudeCodeSession`. */

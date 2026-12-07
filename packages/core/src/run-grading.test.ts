@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import type {
+  EvaluationResult,
   GradedSession,
   GradeOptions,
   GradeOutput,
+  RuleFileResult,
   SkillResult,
   SkippedSession,
 } from '@skill-scope/grader';
@@ -80,7 +82,32 @@ function skillResult(): SkillResult {
   };
 }
 
-function graded(sessionId: string, results = [skillResult()]): GradedSession {
+// Grader-made results for a call that failed (grader.md 1.6).
+function failedSkillResult(): SkillResult {
+  return {
+    target: { kind: 'skill', name: 'grilling' },
+    reason: 'The Grader could not judge this Skill.',
+    invocation: 'cannot_judge',
+    execution: 'cannot_judge',
+    evidence: [],
+    cannotJudgeCause: 'grader_failed',
+  };
+}
+
+function failedRuleFileResult(): RuleFileResult {
+  return {
+    target: {
+      kind: 'rule_file',
+      path: '/home/user/project/CLAUDE.md',
+      contentHash: '0'.repeat(64),
+    },
+    reason: 'The Grader could not judge this Rule File.',
+    instructions: [],
+    cannotJudgeCause: 'grader_failed',
+  };
+}
+
+function graded(sessionId: string, results: EvaluationResult[] = [skillResult()]): GradedSession {
   return {
     status: 'graded',
     sessionId,
@@ -224,6 +251,24 @@ describe('runGrading', () => {
       expect(fake.grades).toHaveLength(1);
       expect(storage.outputs.size).toBe(1);
     });
+
+    it('PIPE-18 does not read the older copy of a repeated Session id when the newest copy fails to read', async () => {
+      const root = await tempRoot();
+      const olderCopy = await log(root, 'session-a', 2 * HOUR, { project: 'project-a' });
+      const newerCopy = await log(root, 'session-a', HOUR, { project: 'project-b' });
+      const fake = fakeSteps([olderCopy, newerCopy], { failRead: [newerCopy] });
+      const storage = createMemoryStorage();
+
+      const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
+
+      expect(result).toEqual({
+        saved: [],
+        failed: [{ sessionId: 'session-a', path: newerCopy, reason: 'read_failed' }],
+        warnings: [],
+      });
+      expect(fake.reads).toEqual([newerCopy]);
+      expect(fake.grades).toEqual([]);
+    });
   });
 
   describe('failures', () => {
@@ -275,15 +320,56 @@ describe('runGrading', () => {
       const older = await log(root, 'session-a', 2 * HOUR);
       const newer = await log(root, 'session-b', HOUR);
       const fake = fakeSteps([older, newer]);
+      const saveError = new Error('storage is full');
       const storage: StorageAdapter = {
         isGraded: () => Promise.resolve(false),
-        save: () => Promise.reject(new Error('storage is full')),
+        save: () => Promise.reject(saveError),
       };
 
-      await expect(runGrading({ model: MODEL, storage, now: NOW, ...fake.steps })).rejects.toThrow(
-        'storage is full',
+      await expect(runGrading({ model: MODEL, storage, now: NOW, ...fake.steps })).rejects.toBe(
+        saveError,
       );
       expect(fake.reads).toEqual([newer]);
+    });
+
+    it('PIPE-17 rejects when the storage adapter cannot tell whether a Session is graded, and reads nothing', async () => {
+      const root = await tempRoot();
+      const path = await log(root, 'session-a', HOUR);
+      const fake = fakeSteps([path]);
+      const isGradedError = new Error('storage is locked');
+      const storage: StorageAdapter = {
+        isGraded: () => Promise.reject(isGradedError),
+        save: () => Promise.resolve(),
+      };
+
+      await expect(runGrading({ model: MODEL, storage, now: NOW, ...fake.steps })).rejects.toBe(
+        isGradedError,
+      );
+      expect(fake.reads).toEqual([]);
+    });
+
+    it('PIPE-15 reports a Session whose Evaluation Results are all grader_failed as grade_failed, does not save it, and saves the others', async () => {
+      const root = await tempRoot();
+      const a = await log(root, 'session-a', 3 * HOUR);
+      const b = await log(root, 'session-b', 2 * HOUR);
+      const c = await log(root, 'session-c', HOUR);
+      const fake = fakeSteps([a, b, c], {
+        output: (s) =>
+          s.sessionId === 'session-b'
+            ? graded(s.sessionId, [failedSkillResult(), failedRuleFileResult()])
+            : graded(s.sessionId),
+      });
+      const storage = createMemoryStorage();
+
+      const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
+
+      expect(result).toEqual({
+        saved: saved(['session-c', c], ['session-a', a]),
+        failed: [{ sessionId: 'session-b', path: b, reason: 'grade_failed' }],
+        warnings: [],
+      });
+      expect(await storage.isGraded('session-b')).toBe(false);
+      expect(storage.outputs.has('session-b')).toBe(false);
     });
 
     it('PIPE-13 rejects when listing rejects, and reads nothing', async () => {
@@ -327,6 +413,21 @@ describe('runGrading', () => {
       const root = await tempRoot();
       const path = await log(root, 'session-a', HOUR);
       const fake = fakeSteps([path], { output: (s) => graded(s.sessionId, []) });
+      const storage = createMemoryStorage();
+
+      const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
+
+      expect(result).toEqual({ saved: saved(['session-a', path]), failed: [], warnings: [] });
+      expect(storage.outputs.get('session-a')).toBe(fake.outputs[0]);
+      expect(await storage.isGraded('session-a')).toBe(true);
+    });
+
+    it('PIPE-16 saves a graded Session with one grader_failed result and one normal result as is', async () => {
+      const root = await tempRoot();
+      const path = await log(root, 'session-a', HOUR);
+      const fake = fakeSteps([path], {
+        output: (s) => graded(s.sessionId, [failedSkillResult(), skillResult()]),
+      });
       const storage = createMemoryStorage();
 
       const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
