@@ -34,16 +34,16 @@ const ADHERENCE = ['followed', 'violated', 'not_applicable', 'cannot_judge'] as 
 const PROBLEMS = ['missed', 'unwarranted', 'not_followed', 'done_poorly', 'violated'];
 const NO_EVIDENCE_NEEDED = ['not_relevant', 'not_applicable', 'cannot_judge'];
 
-/** A failed check; its message is the failure detail `<field>: <phrase>` (1.6). */
-class CheckFailed extends Error {}
+/** The cause of the error a failed check throws; its message is the failure detail (1.6). */
+const CHECK = Symbol('check');
 
 function fail(field: string, phrase: string): never {
-  throw new CheckFailed(`${field}: ${phrase}`);
+  throw new Error(`${field}: ${phrase}`, { cause: CHECK });
 }
 
-/** The failure of a check, or rethrows anything else. */
+/** The failure detail of a failed check, or rethrows anything else. */
 function failureOf(error: unknown): string {
-  if (error instanceof CheckFailed) return error.message;
+  if (error instanceof Error && error.cause === CHECK) return error.message;
   throw error;
 }
 
