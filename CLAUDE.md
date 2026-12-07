@@ -76,8 +76,8 @@ pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
 
-pnpm exec vitest run packages/core/src/index.test.ts   # single file
-pnpm exec vitest run -t "greets by name"               # single test by name
+pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
+pnpm exec vitest run -t "SEL-01"                                 # single test by name
 ```
 
 There is no build step: packages export their TypeScript source directly
