@@ -75,6 +75,7 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 | Used or unused Subagent | Its offered description (the Subagent's definition is not in the Session) |
 
 - Both sources of a used Skill apply to every agent; neither is tied to one agent's log format. As logged today, Claude Code puts a Skill's body in the meta user event after the `Skill` call or the typed `/command`, and Antigravity puts it in the result of the call that reads `SKILL.md`. A used Skill may quote its body or its description.
+- An empty text is not quotable text.
 - An object with no quotable text (a Subagent without a description, every Antigravity Subagent, a used Skill that was not offered and whose body was not found) gets no `quote`.
 - No self-reported confidence, votes, severity or partial compliance.
 
