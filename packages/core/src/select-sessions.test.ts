@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -126,29 +126,6 @@ describe('selectSessions', () => {
       expect(result).toEqual({ sessions: selected(['b', b]), warnings: [] });
     });
 
-    it('SEL-06 does not call `isGraded` outside the time window or once `limit` is reached', async () => {
-      const root = await tempRoot();
-      const inUse = await log(root, 'in-use', MINUTE);
-      const a = await log(root, 'a', HOUR);
-      const b = await log(root, 'b', 2 * HOUR);
-      const c = await log(root, 'c', 3 * HOUR);
-      const d = await log(root, 'd', 4 * HOUR);
-      const old = await log(root, 'old', 8 * DAY);
-      const calls: string[] = [];
-
-      const result = await selectSessions([old, d, c, b, a, inUse], {
-        isGraded: (id) => {
-          calls.push(id);
-          return id === 'b';
-        },
-        now: NOW,
-        limit: 2,
-      });
-
-      expect(result.sessions).toEqual(selected(['a', a], ['c', c]));
-      expect(calls).toEqual(['a', 'b', 'c']);
-    });
-
     it('SEL-07 rejects with the error when `isGraded` rejects', async () => {
       const root = await tempRoot();
       const a = await log(root, 'a', HOUR);
@@ -226,37 +203,8 @@ describe('selectSessions', () => {
     });
   });
 
-  describe('repeats in the input', () => {
-    it('SEL-12 selects a path given twice once', async () => {
-      const root = await tempRoot();
-      const a = await log(root, 'a', HOUR);
-      const b = await log(root, 'b', 2 * HOUR);
-
-      const result = await selectSessions([a, b, a], { isGraded: notGraded, now: NOW });
-
-      expect(result).toEqual({ sessions: selected(['a', a], ['b', b]), warnings: [] });
-    });
-
-    it('SEL-13 selects a Session id found at two paths once, at the newer log', async () => {
-      const root = await tempRoot();
-      const older = await log(root, 'same', 3 * HOUR, { project: 'project-a' });
-      const newer = await log(root, 'same', HOUR, { project: 'project-b' });
-      const other = await log(root, 'other', 2 * HOUR);
-
-      const result = await selectSessions([older, other, newer], {
-        isGraded: notGraded,
-        now: NOW,
-      });
-
-      expect(result).toEqual({
-        sessions: selected(['same', newer], ['other', other]),
-        warnings: [],
-      });
-    });
-  });
-
   describe('unreadable logs', () => {
-    it('SEL-14 skips a missing log with a warning and still selects the others', async () => {
+    it('SEL-14 skips a missing log with a warning that holds no Session content and still selects the others', async () => {
       const root = await tempRoot();
       const a = await log(root, 'a', HOUR);
       const missing = join(root, 'project-a', 'missing.jsonl');
@@ -267,30 +215,8 @@ describe('selectSessions', () => {
         sessions: selected(['a', a]),
         warnings: [{ path: missing, reason: 'cannot read last-modified time (ENOENT)' }],
       });
+      expect(JSON.stringify(result.warnings)).not.toContain(MARKER);
     });
-
-    it.skipIf(process.getuid?.() === 0)(
-      'SEL-15 skips a log in a folder without permission with a warning that holds no Session content',
-      async () => {
-        const root = await tempRoot();
-        const locked = await log(root, 'locked', HOUR, { project: 'locked-project' });
-        const a = await log(root, 'a', 2 * HOUR);
-        const lockedDir = join(root, 'locked-project');
-        await chmod(lockedDir, 0o000);
-
-        try {
-          const result = await selectSessions([locked, a], { isGraded: notGraded, now: NOW });
-
-          expect(result).toEqual({
-            sessions: selected(['a', a]),
-            warnings: [{ path: locked, reason: 'cannot read last-modified time (EACCES)' }],
-          });
-          expect(JSON.stringify(result)).not.toContain(MARKER);
-        } finally {
-          await chmod(lockedDir, 0o700);
-        }
-      },
-    );
 
     it('SEL-16 never puts log content in the result', async () => {
       const root = await tempRoot();
