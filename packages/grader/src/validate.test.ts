@@ -712,15 +712,21 @@ describe('Rule File', () => {
 
 // --- Quote and cause (docs/tech/grader.md 1.4, 1.5) ------------------------------------------
 
-function meta(text: string): SessionEvent {
-  return { type: 'user', timestamp: TS, text, meta: true };
+function meta(text: string, toolCallId?: string): SessionEvent {
+  return {
+    type: 'user',
+    timestamp: TS,
+    text,
+    meta: true,
+    ...(toolCallId === undefined ? {} : { toolCallId }),
+  };
 }
 
-function tool(name: string, output?: string, child?: Session): ToolCallEvent {
+function tool(name: string, output?: string, child?: Session, id = `toolu_${name}`): ToolCallEvent {
   return {
     type: 'tool_call',
     timestamp: TS,
-    id: `toolu_${name}`,
+    id,
     name,
     input: {},
     ...(output === undefined ? {} : { result: { timestamp: TS, output, isError: false } }),
@@ -732,12 +738,12 @@ function tool(name: string, output?: string, child?: Session): ToolCallEvent {
 const Q = session([
   user('Please plan the change.'), // [0]
   meta('Early meta text.'), // [1]
-  tool('Skill', 'Alpha call result.'), // [2] use of alpha
-  meta('Alpha body: write the test first.'), // [3]
+  tool('Skill', 'Alpha call result.', undefined, 'toolu_alpha'), // [2] use of alpha
+  meta('Alpha body: write the test first.', 'toolu_alpha'), // [3]
   user('/beta'), // [4] typed command, use of beta
   meta('Beta body: keep commits small.'), // [5]
   tool('read_file', 'Gamma body: draw the diagram first.'), // [6] use of gamma
-  tool('Skill', 'Delta call result.'), // [7] use of delta
+  tool('Skill', 'Delta call result.', undefined, 'toolu_delta'), // [7] use of delta
   user('Not now.'), // [8]
   meta('Delta late meta text.'), // [9]
   tool(
@@ -745,15 +751,15 @@ const Q = session([
     'Spawn result.',
     session([
       user('Child task.'), // [10, 0]
-      tool('Skill', 'Epsilon call result.'), // [10, 1] use of epsilon
-      meta('Epsilon body: check inputs.'), // [10, 2]
+      tool('Skill', 'Epsilon call result.', undefined, 'toolu_epsilon'), // [10, 1] use of epsilon
+      meta('Epsilon body: check inputs.', 'toolu_epsilon'), // [10, 2]
     ]),
   ), // [10]
   meta('Top-level meta text.'), // [11]
-  tool('Skill', 'Zeta call result.'), // [12] use of zeta
+  tool('Skill', 'Zeta call result.', undefined, 'toolu_zeta'), // [12] use of zeta
   { type: 'assistant', timestamp: TS, text: 'Ordinary Session text here.' }, // [13]
-  meta('Zeta body: after an assistant line.'), // [14]
-  tool('Skill'), // [15] use of eta, no result
+  meta('Zeta body: after an assistant line.', 'toolu_zeta'), // [14]
+  tool('Skill', undefined, undefined, 'toolu_eta'), // [15] use of eta, no result
   user('Thanks.'), // [16]
 ]);
 
@@ -916,7 +922,7 @@ function withQuote(target: UsedTarget, problem: UsedProblem, quote: unknown) {
 }
 
 describe('quotable text, accepted', () => {
-  it('T4.41 accepts a body quote from the meta user event right after a Skill call', () => {
+  it('T4.41 accepts a body quote from the meta user event linked to a Skill call', () => {
     expect(withQuote(ALPHA, 'not_followed', 'write the test first')).toEqual(
       usedProblemResult(ALPHA, 'not_followed', { quote: 'write the test first' }),
     );
@@ -948,7 +954,7 @@ describe('quotable text, accepted', () => {
     );
   });
 
-  it('T4.46 accepts the first user event after the use when an assistant event lies between', () => {
+  it('T4.46 accepts the linked body when an assistant event lies between', () => {
     expect(withQuote(ZETA, 'not_followed', 'after an assistant line')?.quote).toBe(
       'after an assistant line',
     );
@@ -989,7 +995,7 @@ describe('quotable text, rejected', () => {
     expect(withQuote(DELTA, 'not_followed', 'Not now.')).toBeUndefined();
   });
 
-  it('T4.52 rejects a meta event that comes after a typed one', () => {
+  it('T4.52 rejects an unlinked meta event that comes after a typed one', () => {
     expect(withQuote(DELTA, 'not_followed', 'Delta late meta text.')).toBeUndefined();
   });
 

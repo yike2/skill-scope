@@ -38,6 +38,8 @@ export interface UserEvent {
   text: string;
   /** true = injected by the agent (Skill body, system reminder, Subagent message), false = typed. */
   meta: boolean;
+  /** The tool call that injected it, when the log links it (Claude Code `sourceToolUseID`). */
+  toolCallId?: string;
 }
 
 /** One per model response. */
