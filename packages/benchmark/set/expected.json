@@ -31,13 +31,13 @@
         },
         {
           "quote": "Scaffold planned packages or pick a deployment target unprompted.",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ],
       "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
@@ -86,7 +86,7 @@
         },
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
@@ -129,11 +129,11 @@
       "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         },
         {
           "quote": "no dates/draft",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
@@ -178,7 +178,7 @@
         },
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
@@ -250,7 +250,7 @@
         },
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
@@ -289,7 +289,7 @@
         },
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
@@ -318,7 +318,7 @@
         },
         {
           "quote": "Scaffold planned packages or pick a deployment target unprompted.",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ],
       "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
@@ -328,7 +328,7 @@
         },
         {
           "quote": "never docs/adr files",
-          "adherence": "not_applicable"
+          "adherence": "followed"
         }
       ]
     }
