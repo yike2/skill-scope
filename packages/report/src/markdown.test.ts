@@ -741,4 +741,10 @@ describe('untrusted text', () => {
     expect(all).toContain('### ``/repo/odd`name.md``');
     expect(text).toContain('- Session ``s`3`` at [1] (violated): ');
   });
+
+  it('T8.24 escapes $ in prose', () => {
+    expect(occurrenceLine('Ran echo $HOME/$PATH')).toBe(
+      '- Session `s-1` at [1] (used_as_needed, not_followed): Ran echo \\$HOME/\\$PATH',
+    );
+  });
 });
