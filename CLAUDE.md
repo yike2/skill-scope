@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
 them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
 those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`,
-`packages/session-reader` and `packages/grader` exist.
+`packages/session-reader`, `packages/grader` and `packages/report` exist.
 
 ## Core principles: KISS and YAGNI
 
