@@ -51,7 +51,7 @@ export interface LabelOutcome {
   instruction?: string;
   field: 'invocation' | 'execution' | 'adherence';
   expected: string;
-  /** The Grader's label; absent when missing. */
+  /** The Grader's label; absent when missing, and for an unlisted expected not_applicable. */
   got?: string;
   outcome: Outcome;
   /** true for the implicit not_relevant of an unlisted unused Skill or Subagent. */
@@ -90,10 +90,15 @@ export function compareSession(expected: ExpectedSession, output: GradeOutput): 
   const labels: LabelOutcome[] = [];
   let unlabelled = 0;
 
-  /** Adds one label; got undefined = missing, and then no got key. */
-  function add(label: Omit<LabelOutcome, 'got' | 'outcome'>, got: string | undefined): void {
+  /** Adds one label; got undefined = missing unless unlisted is set, and then no got key. */
+  function add(
+    label: Omit<LabelOutcome, 'got' | 'outcome'>,
+    got: string | undefined,
+    unlisted = false,
+  ): void {
     let outcome: Outcome;
-    if (got === undefined) outcome = 'missing';
+    if (unlisted) outcome = 'agree';
+    else if (got === undefined) outcome = 'missing';
     else if (got === 'cannot_judge') outcome = 'cannot_judge';
     else outcome = got === label.expected ? 'agree' : 'disagree';
     labels.push({ ...label, ...(got === undefined ? {} : { got }), outcome });
@@ -163,12 +168,15 @@ export function compareSession(expected: ExpectedSession, output: GradeOutput): 
     const matched = new Set<InstructionResult>();
     for (const want of instructions) {
       let got: string | undefined;
+      // An expected not_applicable instruction the Grader did not list agrees (1.5).
+      let unlisted = false;
       if (result?.cannotJudgeCause === 'grader_failed') {
         got = 'cannot_judge';
       } else if (result !== undefined) {
         const match = matchInstruction(want.quote, result.instructions);
         if (match !== undefined) matched.add(match);
         got = match?.adherence;
+        unlisted = match === undefined && want.adherence === 'not_applicable';
       }
       add(
         {
@@ -180,6 +188,7 @@ export function compareSession(expected: ExpectedSession, output: GradeOutput): 
           planted: want.planted === true,
         },
         got,
+        unlisted,
       );
     }
     if (result !== undefined) unlabelled += result.instructions.length - matched.size;
