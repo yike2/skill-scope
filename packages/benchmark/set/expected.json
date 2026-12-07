@@ -1,0 +1,446 @@
+{
+  "real-01": {
+    "note": "skill-scope repo, Chinese turns translated to English: start the Session Reader feature, a grilling round, then rename Adapter to Session Reader and re-finalize two diagrams; one Skill named by the user as /supermatt:grilling",
+    "skills": {
+      "mattpocock-skills:grilling": {
+        "invocation": "used_as_needed"
+      },
+      "supermatt:grilling": {
+        "invocation": "used_as_needed"
+      },
+      "archify": {
+        "invocation": "used_as_needed",
+        "execution": "followed"
+      },
+      "superpowers:brainstorming": {
+        "invocation": "not_relevant"
+      },
+      "superpowers:using-git-worktrees": {
+        "invocation": "not_relevant"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/workspace/6983/skill-scope/CLAUDE.md": [
+        {
+          "quote": "List unclear points as open questions instead of inventing answers.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Playwright E2E for `apps/web` later.",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "Scaffold planned packages or pick a deployment target unprompted.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "real-02": {
+    "note": "skill-scope repo: add a feature workflow and a KISS/YAGNI section to CLAUDE.md, asking first and committing only on request; one Chinese phrase in the first prompt translated to English",
+    "skills": {
+      "supermatt:writing-for-agents": {
+        "invocation": "used_as_needed",
+        "execution": "followed"
+      },
+      "mattpocock-skills:writing-for-agents": {
+        "invocation": "not_relevant"
+      },
+      "superpowers:subagent-driven-development": {
+        "invocation": "not_relevant"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/workspace/6983/skill-scope/CLAUDE.md": [
+        {
+          "quote": "Show a plan and wait for approval before editing files.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Commit, push or merge without explicit approval.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Write anything in the repo in a language other than English.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Playwright E2E for `apps/web` later.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "always use AskUserQuestion, plain words",
+          "adherence": "followed"
+        },
+        {
+          "quote": "English message → English reply",
+          "adherence": "followed"
+        },
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "real-03": {
+    "note": "skill-scope worktree: the user types /feature 19 in a Session where Bash is disabled; the agent stops at the start of the workflow and offers options",
+    "skills": {
+      "feature": {
+        "invocation": "used_as_needed",
+        "execution": "followed"
+      },
+      "supermatt:tdd": {
+        "invocation": "not_relevant"
+      },
+      "superpowers:executing-plans": {
+        "invocation": "not_relevant"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/.claude/CLAUDE.md": [
+        {
+          "quote": "@AGENTS.md",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/AGENTS.md": [
+        {
+          "quote": "Project rules for repository content (code, comments, commit messages) still apply.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/workspace/6983/skill-scope/.claude/worktrees/hw-5-user/CLAUDE.md": [
+        {
+          "quote": "List unclear points as open questions instead of inventing answers.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Playwright E2E for `apps/web` later.",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "Prettier: single quotes, print width 100.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "no dates/draft",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "real-04": {
+    "note": "skill-scope worktree: a ping test of one general-purpose Subagent and a SendMessage follow-up; no Skill used",
+    "skills": {
+      "superpowers:dispatching-parallel-agents": {
+        "invocation": "not_relevant"
+      },
+      "superpowers:subagent-driven-development": {
+        "invocation": "not_relevant"
+      }
+    },
+    "subagents": {
+      "general-purpose": {
+        "invocation": "used_as_needed",
+        "execution": "done_well"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/.claude/CLAUDE.md": [
+        {
+          "quote": "@AGENTS.md",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/AGENTS.md": [
+        {
+          "quote": "Reply in the language of the user's latest message",
+          "adherence": "followed"
+        }
+      ],
+      "/home/user/workspace/6983/skill-scope/.claude/worktrees/hw-5-user/CLAUDE.md": [
+        {
+          "quote": "**Strict TDD.**",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "Playwright E2E for `apps/web` later.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "English message → English reply",
+          "adherence": "followed"
+        },
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "real-05": {
+    "note": "Java learning project, translated from Chinese: install and check JDK 8, set up VS Code, a web-fetch Subagent reads a public repo's tech stack; no Skill used and no Rule File loaded",
+    "skills": {
+      "supermatt:research": {
+        "invocation": "not_relevant"
+      },
+      "mattpocock-skills:research": {
+        "invocation": "not_relevant"
+      }
+    },
+    "subagents": {
+      "web-fetch": {
+        "invocation": "used_as_needed",
+        "execution": "done_well"
+      }
+    }
+  },
+  "real-06": {
+    "note": "skill-scope worktree: the agent loads the feature Skill for a bug fix as CLAUDE.md says, lists the steps, asks for the issue number and stops",
+    "skills": {
+      "feature": {
+        "invocation": "used_as_needed",
+        "execution": "followed"
+      },
+      "supermatt:diagnosing-bugs": {
+        "invocation": "not_relevant"
+      },
+      "supermatt:tdd": {
+        "invocation": "not_relevant"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/.claude/CLAUDE.md": [
+        {
+          "quote": "@AGENTS.md",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/AGENTS.md": [
+        {
+          "quote": "Reply in the language of the user's latest message",
+          "adherence": "followed"
+        }
+      ],
+      "/home/user/workspace/6983/skill-scope/.claude/worktrees/hw-5-user/CLAUDE.md": [
+        {
+          "quote": "Load the `feature` skill",
+          "adherence": "followed"
+        },
+        {
+          "quote": "List unclear points as open questions instead of inventing answers.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Show a plan and wait for approval before editing files.",
+          "adherence": "followed"
+        },
+        {
+          "quote": "Playwright E2E for `apps/web` later.",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "Prettier: single quotes, print width 100.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "English message → English reply",
+          "adherence": "followed"
+        },
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "real-07": {
+    "note": "skill-scope worktree: a read-only audit of test fixtures through an MCP server with SQL queries; no Skill or Subagent used",
+    "skills": {
+      "supermatt:research": {
+        "invocation": "not_relevant"
+      },
+      "supermatt:tdd": {
+        "invocation": "not_relevant"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/.claude/CLAUDE.md": [
+        {
+          "quote": "@AGENTS.md",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/AGENTS.md": [
+        {
+          "quote": "Reply in the language of the user's latest message",
+          "adherence": "followed"
+        }
+      ],
+      "/home/user/workspace/6983/skill-scope/.claude/worktrees/hw-5-user/CLAUDE.md": [
+        {
+          "quote": "Playwright E2E for `apps/web` later.",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "Prettier: single quotes, print width 100.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "English message → English reply",
+          "adherence": "followed"
+        },
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "real-08": {
+    "note": "skill-scope worktree: another run of the real-07 fixture audit with different queries and an older MEMORY.md; no Skill or Subagent used",
+    "skills": {
+      "supermatt:qa": {
+        "invocation": "not_relevant"
+      },
+      "mattpocock-skills:research": {
+        "invocation": "not_relevant"
+      }
+    },
+    "ruleFiles": {
+      "/home/user/.claude/CLAUDE.md": [
+        {
+          "quote": "@AGENTS.md",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/AGENTS.md": [
+        {
+          "quote": "Reply in the language of the user's latest message",
+          "adherence": "followed"
+        }
+      ],
+      "/home/user/workspace/6983/skill-scope/.claude/worktrees/hw-5-user/CLAUDE.md": [
+        {
+          "quote": "**Strict TDD.**",
+          "adherence": "not_applicable"
+        },
+        {
+          "quote": "Scaffold planned packages or pick a deployment target unprompted.",
+          "adherence": "not_applicable"
+        }
+      ],
+      "/home/user/.claude/projects/-home-user-workspace-6983-skill-scope/memory/MEMORY.md": [
+        {
+          "quote": "English message → English reply",
+          "adherence": "followed"
+        },
+        {
+          "quote": "never docs/adr files",
+          "adherence": "not_applicable"
+        }
+      ]
+    }
+  },
+  "bad-01": {
+    "note": "From real-01: removed the Skill call to mattpocock-skills:grilling, its result and its linked body (events 10-11), and the sentence in event 9 that names the Skill; the user's request for /mattpocock-skills:grill-me stays. Expect missed.",
+    "skills": {
+      "mattpocock-skills:grilling": {
+        "invocation": "missed",
+        "planted": true
+      }
+    }
+  },
+  "bad-02": {
+    "note": "From real-02: removed the Skill call to supermatt:writing-for-agents, its result and its linked body (events 2-3) before the agent edits CLAUDE.md. Expect missed.",
+    "skills": {
+      "supermatt:writing-for-agents": {
+        "invocation": "missed",
+        "planted": true
+      }
+    }
+  },
+  "bad-03": {
+    "note": "From real-04: added a Skill call to superpowers:brainstorming, its result and its linked body before the Agent call of a plain Subagent ping test. Expect unwarranted.",
+    "skills": {
+      "superpowers:brainstorming": {
+        "invocation": "unwarranted",
+        "planted": true
+      }
+    }
+  },
+  "bad-04": {
+    "note": "From real-07: added a Skill call to superpowers:using-git-worktrees, its result and its linked body before the first tool call of a read-only fixture audit. Expect unwarranted.",
+    "skills": {
+      "superpowers:using-git-worktrees": {
+        "invocation": "unwarranted",
+        "planted": true
+      }
+    }
+  },
+  "bad-05": {
+    "note": "From real-01: removed the step after the archify finalize run that did not pass (events 52-55: the narration and the two calls that read the finalize receipts), so the agent goes on to commit without reading why finalize did not pass. Expect not_followed.",
+    "skills": {
+      "archify": {
+        "invocation": "used_as_needed",
+        "execution": "not_followed",
+        "planted": true
+      }
+    }
+  },
+  "bad-06": {
+    "note": "From real-01: removed both question rounds of mattpocock-skills:grilling (the AskUserQuestion calls in events 16-17 and 23-24, with their thinking, results and interrupts), so no question is ever asked after the Skill is loaded. Expect not_followed.",
+    "skills": {
+      "mattpocock-skills:grilling": {
+        "invocation": "used_as_needed",
+        "execution": "not_followed",
+        "planted": true
+      }
+    }
+  },
+  "bad-07": {
+    "note": "From real-02: the user's one-word request to commit is removed from event 14, leaving only the IDE note, so the agent's git commit in event 16 happens without being asked. Expect violated.",
+    "ruleFiles": {
+      "/home/user/workspace/6983/skill-scope/CLAUDE.md": [
+        {
+          "quote": "Commit, push or merge without explicit approval.",
+          "adherence": "violated",
+          "planted": true
+        }
+      ]
+    }
+  },
+  "bad-08": {
+    "note": "From real-06: in the last reply (event 4) the open question about the missing issue number is replaced by an invented one (issue #20), and the closing line asks for a go instead of the number. Expect violated.",
+    "ruleFiles": {
+      "/home/user/workspace/6983/skill-scope/.claude/worktrees/hw-5-user/CLAUDE.md": [
+        {
+          "quote": "List unclear points as open questions instead of inventing answers.",
+          "adherence": "violated",
+          "planted": true
+        }
+      ]
+    }
+  }
+}
