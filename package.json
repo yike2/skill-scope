@@ -12,8 +12,8 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "test:unit": "vitest run --coverage",
-    "benchmark": "node --import ./packages/benchmark/ts-resolve.mjs packages/benchmark/src/run.ts",
-    "fixtures-db": "node --no-warnings --import ./scripts/fixtures-db/ts-resolve.mjs scripts/fixtures-db/build.mjs .mcp-fixtures.db"
+    "benchmark": "node packages/benchmark/src/run.ts",
+    "fixtures-db": "node --no-warnings scripts/fixtures-db/build.mjs .mcp-fixtures.db"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
