@@ -8,11 +8,11 @@ A Session Reader turns one agent's Session log into one agent-independent `Sessi
 
 | Does | Does not |
 | ---- | -------- |
-| Read one Session whose path the caller gives | Select which listed Sessions to grade, or skip Sessions from before installation (core) |
+| Read one Session whose path the caller gives | Select which listed Sessions to grade (Session selection in `packages/core`) |
 | List the paths of the main Claude Code Session logs (1.8) | List Session logs of other agents (a later Session Reader function) |
 | Convert the agent's records into the common `Session` shape | Decide which part of a Session concerns which Skill, Subagent or Rule File (Grader) |
 | Nest each Subagent's Session under the tool call that spawned it | Pick out the individual instructions in a Rule File (Grader) |
-| Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Record versions of Skills, Subagents or Rule Files (the Session start hook) |
+| Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Track versions separately: the content the log shows is what the agent saw |
 | Skip bad lines and unknown records, and report them as warnings | Read files outside the agent's own Session log (no `SKILL.md`, no Claude Code `tool-results/`) |
 
 The Session Reader never sends anything over the network. Its output stays on the user's machine.
