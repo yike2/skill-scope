@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readJsonl } from './jsonl.js';
+import { readJsonl } from './jsonl.ts';
 
 // Temp dirs the tests create; removed after each test.
 const roots: string[] = [];

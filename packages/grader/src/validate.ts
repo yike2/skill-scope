@@ -1,6 +1,6 @@
 import type { Session } from '@skill-scope/session-reader';
 
-import { resolvePath } from './render.js';
+import { resolvePath } from './render.ts';
 import type {
   EventPath,
   InstructionResult,
@@ -9,8 +9,8 @@ import type {
   SkillResult,
   SubagentResult,
   Suggestion,
-} from './result.js';
-import type { RuleFileTarget, UnusedTarget, UsedTarget } from './targets.js';
+} from './result.ts';
+import type { RuleFileTarget, UnusedTarget, UsedTarget } from './targets.ts';
 
 // Checks of every model output in code (docs/tech/grader.md 1.5, 1.6). Every function takes an
 // `unknown` output, never throws on it, and copies only the fields of section 3 into results.

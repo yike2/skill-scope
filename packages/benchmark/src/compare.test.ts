@@ -11,14 +11,14 @@ import type {
 } from '@skill-scope/grader';
 import { describe, expect, it } from 'vitest';
 
-import { compareSession, summarize } from './compare.js';
+import { compareSession, summarize } from './compare.ts';
 import type {
   ExpectedSession,
   LabelOutcome,
   Outcome,
   SessionComparison,
   Summary,
-} from './compare.js';
+} from './compare.ts';
 
 // All data is made up: no real Session text or Grader output.
 

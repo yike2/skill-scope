@@ -14,10 +14,10 @@ import type {
 import type { Session, Warning } from '@skill-scope/session-reader';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { runGrading } from './run-grading.js';
-import type { RunGradingOptions, SavedSession } from './run-grading.js';
-import { createMemoryStorage } from './storage.js';
-import type { StorageAdapter } from './storage.js';
+import { runGrading } from './run-grading.ts';
+import type { RunGradingOptions, SavedSession } from './run-grading.ts';
+import { createMemoryStorage } from './storage.ts';
+import type { StorageAdapter } from './storage.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

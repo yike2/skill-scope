@@ -3,8 +3,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
-import { readJsonl } from './jsonl.js';
-import type { JsonlRecord } from './jsonl.js';
+import { readJsonl } from './jsonl.ts';
+import type { JsonlRecord } from './jsonl.ts';
 import type {
   AssistantEvent,
   Compaction,
@@ -20,7 +20,7 @@ import type {
   ToolCallEvent,
   ToolDenial,
   Warning,
-} from './session.js';
+} from './session.ts';
 
 type Rec = Record<string, unknown>;
 

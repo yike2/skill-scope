@@ -10,7 +10,7 @@ import {
   USED_SUBAGENT_SCHEMA,
   fill,
   promptVersion,
-} from './prompts.js';
+} from './prompts.ts';
 
 /** Reads a nested key path of a JSON Schema, or undefined. */
 function get(value: unknown, ...keys: string[]): unknown {
@@ -45,7 +45,7 @@ describe('promptVersion', () => {
   it('T3.1 is 12 lowercase hex characters and stable', async () => {
     expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
     vi.resetModules();
-    const again = await import('./prompts.js');
+    const again = await import('./prompts.ts');
     expect(again.promptVersion).toBe(promptVersion);
   });
 });

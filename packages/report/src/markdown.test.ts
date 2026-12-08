@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildReport } from './build.js';
-import type { ObjectSummary, Occurrence, Problem, Report, RuleFileSummary } from './build.js';
-import { renderMarkdown } from './markdown.js';
+import { buildReport } from './build.ts';
+import type { ObjectSummary, Occurrence, Problem, Report, RuleFileSummary } from './build.ts';
+import { renderMarkdown } from './markdown.ts';
 
 // All data is made up: no real Session text or Grader output. Reports are built by hand unless a
 // case says otherwise.

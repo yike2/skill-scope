@@ -8,7 +8,7 @@ import type {
 } from '@skill-scope/session-reader';
 import { describe, expect, it } from 'vitest';
 
-import { renderSession, resolvePath, type Level } from './render.js';
+import { renderSession, resolvePath, type Level } from './render.ts';
 
 const TS = '2026-01-01T00:00:00.000Z';
 

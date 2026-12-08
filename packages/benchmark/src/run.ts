@@ -6,8 +6,8 @@ import { grade } from '@skill-scope/grader';
 import type { GradeOutput, ModelUsage } from '@skill-scope/grader';
 import { readClaudeCodeSession } from '@skill-scope/session-reader';
 
-import { compareSession, summarize } from './compare.js';
-import type { ExpectedLabels, LabelValue, Ratio, SessionComparison } from './compare.js';
+import { compareSession, summarize } from './compare.ts';
+import type { ExpectedLabels, LabelValue, Ratio, SessionComparison } from './compare.ts';
 
 // The benchmark start script (docs/tech/benchmark.md): `pnpm benchmark [case …]`.
 // It prints labels, times, token counts and failure details only, never Grader text or Session

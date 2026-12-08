@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { listClaudeCodeSessions, readClaudeCodeSession } from './claude-code.js';
-import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.js';
+import { listClaudeCodeSessions, readClaudeCodeSession } from './claude-code.ts';
+import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.ts';
 
 // Temp dirs the tests create; removed after each test.
 const roots: string[] = [];

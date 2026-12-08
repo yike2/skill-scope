@@ -12,8 +12,8 @@ import type {
 } from '@skill-scope/grader';
 import { describe, expect, it } from 'vitest';
 
-import { buildReport } from './build.js';
-import type { ObjectSummary, Occurrence, Report, RuleFileSummary } from './build.js';
+import { buildReport } from './build.ts';
+import type { ObjectSummary, Occurrence, Report, RuleFileSummary } from './build.ts';
 
 // All data is made up: no real Session text or Grader output.
 

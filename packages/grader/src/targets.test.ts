@@ -10,7 +10,7 @@ import type {
 } from '@skill-scope/session-reader';
 import { describe, expect, it } from 'vitest';
 
-import { pickTargets } from './targets.js';
+import { pickTargets } from './targets.ts';
 
 const TS = '2026-01-01T00:00:00.000Z';
 

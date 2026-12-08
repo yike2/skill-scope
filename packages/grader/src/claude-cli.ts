@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ModelRequest, ModelResponse, ModelUsage } from './result.js';
+import type { ModelRequest, ModelResponse, ModelUsage } from './result.ts';
 
 // Every rejection is a fixed message with at most an exit code, a signal name or the CLI subtype
 // (docs/tech/grader.md 1.6). Raw stdout and stderr are never kept, logged or put into an error:
