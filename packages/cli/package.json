@@ -9,6 +9,7 @@
   "dependencies": {
     "@skill-scope/core": "workspace:*",
     "@skill-scope/grader": "workspace:*",
+    "@skill-scope/report": "workspace:*",
     "@skill-scope/session-reader": "workspace:*",
     "@skill-scope/store": "workspace:*"
   }

@@ -145,6 +145,8 @@ const HELP_INPUTS: string[][] = [
   ['grade', '-h'],
   ['--help', 'anything'],
   ['grade', '--days', '0', '--help'],
+  ['report', '--help'],
+  ['report', '-h'],
 ];
 
 describe('help', () => {
@@ -162,7 +164,7 @@ describe('help', () => {
     },
   );
 
-  it('ARGS-10 USAGE lists grade and its options, not report, and ends with a newline', () => {
+  it('ARGS-10 USAGE lists grade, report and their options, and ends with a newline', () => {
     expect(USAGE.endsWith('\n')).toBe(true);
     for (const text of [
       'skill-scope grade',
@@ -174,7 +176,7 @@ describe('help', () => {
     ]) {
       expect(USAGE).toContain(text);
     }
-    expect(USAGE).not.toContain('report');
+    expect(USAGE).toContain('skill-scope report [--db <path>]');
   });
 });
 
@@ -186,16 +188,6 @@ describe('rejected: command', () => {
   it('ARGS-12 an unknown command, whose name is not echoed', async () => {
     const output = await expectUsageError([VALUE_MARKER], 'unknown command');
     expect(output).not.toContain(VALUE_MARKER);
-  });
-
-  it.each([
-    ['report', () => ['report']],
-    ['report --db', (db: string) => ['report', '--db', db]],
-    ['report --help', () => ['report', '--help']],
-  ])('ARGS-13 %s is an unknown command until #44 and opens nothing', async (_name, args) => {
-    const db = join(dir, 'x.db');
-    await expectUsageError(args(db), 'unknown command');
-    expect(existsSync(db)).toBe(false);
   });
 
   it('ARGS-14 an option before the command is not a command', async () => {
@@ -337,5 +329,80 @@ describe('rejected: value checks', () => {
     [['grade', '--model', 'haiku', '--limit', '0', '--db='], '--limit must be an integer ≥ 1'],
   ])('ARGS-26 the first failing check wins: %j', async (args, problem) => {
     await expectUsageError(withDb(args), problem);
+  });
+});
+
+describe('report: parsed values', () => {
+  it('ARGS-27 report gives the default store path', () => {
+    expect(parseCliArgs(['report'])).toEqual({
+      kind: 'report',
+      options: { db: join(home, '.skill-scope', 'skill-scope.db') },
+    });
+  });
+
+  it.each([
+    [
+      'separate absolute',
+      (d: string) => ['report', '--db', join(d, 'r.db')],
+      (d: string) => join(d, 'r.db'),
+    ],
+    [
+      'inline absolute',
+      (d: string) => ['report', `--db=${join(d, 'r.db')}`],
+      (d: string) => join(d, 'r.db'),
+    ],
+    ['separate relative', () => ['report', '--db', 'rel/x.db'], () => 'rel/x.db'],
+    ['inline relative', () => ['report', '--db=rel/x.db'], () => 'rel/x.db'],
+  ])('ARGS-28 --db is passed as given (%s)', (_form, args, db) => {
+    expect(parseCliArgs(args(dir))).toEqual({ kind: 'report', options: { db: db(dir) } });
+  });
+});
+
+describe('report: rejected', () => {
+  /** A report usage error that opens nothing: no `<dir>/x.db` and no default store folder. */
+  async function expectReportUsageError(args: string[], problem: string): Promise<string> {
+    const output = await expectUsageError(args, problem);
+    expect(existsSync(join(dir, 'x.db'))).toBe(false);
+    expect(existsSync(join(home, '.skill-scope'))).toBe(false);
+    return output;
+  }
+
+  it.each([
+    ['grade option --model', () => ['report', '--db', join(dir, 'x.db'), '--model', 'haiku']],
+    ['grade option --limit', () => ['report', '--db', join(dir, 'x.db'), '--limit', '5']],
+    ['unknown long option', () => ['report', `--${VALUE_MARKER}`]],
+    ['short -m', () => ['report', '-m', 'haiku']],
+  ])(
+    'ARGS-29 an option report does not take, whose name is not echoed (%s)',
+    async (_name, args) => {
+      const output = await expectReportUsageError(args(), 'unknown option');
+      expect(output).not.toContain(VALUE_MARKER);
+    },
+  );
+
+  it.each([
+    [() => ['report', VALUE_MARKER]],
+    [() => ['report', '--db', join(dir, 'x.db'), VALUE_MARKER]],
+  ])('ARGS-30 a positional, which is not echoed (case %#)', async (args) => {
+    const output = await expectReportUsageError(args(), 'unexpected argument');
+    expect(output).not.toContain(VALUE_MARKER);
+  });
+
+  it.each([[['report', '--db']], [['report', '--help=x']]])(
+    'ARGS-31 a missing or invalid option value: %j',
+    async (args) => {
+      await expectReportUsageError(args, 'an option is missing its value or has an invalid one');
+    },
+  );
+
+  it.each([[['report', '--db', '']], [['report', '--db=']]])(
+    'ARGS-32 an empty --db: %j',
+    async (args) => {
+      await expectReportUsageError(args, '--db must not be empty');
+    },
+  );
+
+  it('ARGS-33 --help does not skip strict parsing', async () => {
+    await expectReportUsageError(['report', '--help', '--bogus'], 'unknown option');
   });
 });
