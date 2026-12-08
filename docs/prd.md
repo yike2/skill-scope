@@ -85,7 +85,6 @@ As a developer, I want to choose the model used for grading and cap the spending
 - Grading runs on the user's machine and raw sessions never leave it; the server receives only evaluation results and excerpts the user approved.
 - Grading is started by hand in both run modes, and starting it is the user's consent to grade the selected sessions. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
 - Each graded session's id is recorded so that it is never graded twice. That record and the evaluation results are kept through a storage interface (has this session been graded; save its evaluation results, which marks it graded).
-- Everything comes from the agent's session log; Skill Scope installs no hook into the agent. Versions are not recorded separately: the log already holds what the agent saw, namely the full content of each rule file when it loads, the offered skills and subagents with their descriptions, and the body of each skill used.
 - The tech stack is TypeScript throughout.
 - Multiple agents: the Session Reader interface is open. The first batch supports Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy; other agents plug in later through the same interface.
 - External dependencies: each agent's local log format and log location. These are not committed public interfaces and can change at any time.

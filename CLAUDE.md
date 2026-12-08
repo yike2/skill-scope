@@ -38,7 +38,6 @@ These come first. When another rule or a skill pulls toward more, they win.
   content, code or model keys.
 - **Grading is started by hand** in both run modes; starting it is the user's consent. There is no user picking of Sessions and no automatic pick-up of finished Sessions. Each run selects local Sessions newest first, skips Sessions older than N days, Sessions whose log changed in the last K minutes and Sessions already graded, and grades at most M (defaults 7 days, 30 minutes, 20; all configurable). Each Session is graded once, as a whole.
 - **Skill Scope provides the pipeline; the CLI calls it.** `packages/core` runs Session selection → Session Reader → Grader → storage adapter. The storage adapter interface (has this Session been graded; save its Evaluation Results, which marks it graded) keeps every Session id graded at most once. Skill Scope defines the interface and an in-memory version for tests; the real storage and the CLI are built separately.
-- **Everything comes from the Session log.** Skill Scope installs no hook into the agent and records no versions separately: the log holds the full Rule File content on each load, the offered Skills and Subagents with their descriptions, and the body of each used Skill.
 - **Agents:** Claude Code and Antigravity for now; the PRD lists the longer-term batch. Other
   agents plug in later as another plain Session Reader function returning the same `Session`
   shape (`docs/tech/session-reader.md`), so keep agent-specific parsing inside that agent's
