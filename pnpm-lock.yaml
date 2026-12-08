@@ -51,6 +51,21 @@ importers:
         specifier: workspace:*
         version: link:../session-reader
 
+  packages/cli:
+    dependencies:
+      '@skill-scope/core':
+        specifier: workspace:*
+        version: link:../core
+      '@skill-scope/grader':
+        specifier: workspace:*
+        version: link:../grader
+      '@skill-scope/session-reader':
+        specifier: workspace:*
+        version: link:../session-reader
+      '@skill-scope/store':
+        specifier: workspace:*
+        version: link:../store
+
   packages/core:
     dependencies:
       '@skill-scope/grader':
