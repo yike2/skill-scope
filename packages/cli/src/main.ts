@@ -3,6 +3,7 @@ import { openSqliteStorage } from '@skill-scope/store';
 
 import { parseCliArgs, USAGE } from './args.ts';
 import { runGradeCommand } from './grade.ts';
+import { runReportCommand } from './report.ts';
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -38,12 +39,14 @@ export async function main(args: string[], io: CliIo): Promise<number> {
   try {
     const storage = openSqliteStorage(parsed.options.db);
     try {
-      return await runGradeCommand(parsed.options, storage, io);
+      return parsed.kind === 'grade'
+        ? await runGradeCommand(parsed.options, storage, io)
+        : await runReportCommand(storage, io);
     } finally {
       storage.close();
     }
   } catch (error) {
-    io.stderr(`skill-scope: grade failed (${errorCode(error)})\n`);
+    io.stderr(`skill-scope: ${parsed.kind} failed (${errorCode(error)})\n`);
     return 1;
   }
 }
