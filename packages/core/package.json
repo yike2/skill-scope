@@ -8,5 +8,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@skill-scope/grader": "workspace:*",
+    "@skill-scope/session-reader": "workspace:*"
   }
 }
