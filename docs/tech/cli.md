@@ -18,19 +18,16 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 ### 1.2 Package and How It Is Run
 
 - Package `packages/cli`, name `@skill-scope/cli`, private, like the other packages (no build step, TypeScript source).
-- **Runner: Node itself, with the resolver hook from PR #35** (`packages/benchmark/ts-resolve.mjs`). Node 22.18 strips types from `.ts` files, but it does not resolve the `.js` import specifiers that `NodeNext` requires to the `.ts` files next to them. `ts-resolve.mjs`, loaded with `node --import`, maps a relative `*.js` import that is not found to the `*.ts` file next to it (`docs/tech/benchmark.md` 1.2 in PR #35).
-- The CLI reuses that file as it is: it is not moved or copied. There is one way to run TypeScript in this repo, and no new dependency.
+- **Runner: Node itself.** Node 22.18 strips types from `.ts` files, and relative imports name the `.ts` file (CLAUDE.md, Coding conventions), so `node` runs `bin.ts` directly: no build step, no loader and no new dependency. The root `benchmark` script runs the same way.
 - A root script runs the entry file:
 
   ```json
-  "skill-scope": "node --disable-warning=ExperimentalWarning --import ./packages/benchmark/ts-resolve.mjs packages/cli/src/bin.ts"
+  "skill-scope": "node --disable-warning=ExperimentalWarning packages/cli/src/bin.ts"
   ```
 
   The user runs `pnpm skill-scope grade --model sonnet` or `pnpm skill-scope report`.
 - `--disable-warning=ExperimentalWarning` hides the warning that `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), so stderr holds only the CLI's own output. Trade-off: it hides **every** `ExperimentalWarning` in the process, including those of any other experimental Node API the CLI would use. This is accepted for Sprint 1.
-- This doc relies on PR #39, which raises `engines` to `>=22.18` (type stripping, `--disable-warning` and unflagged `node:sqlite` are all available there).
-- The CLI depends on PR #35 being merged, since `ts-resolve.mjs` arrives with it.
-- On a Node older than 22.18, the resolver stops with `The benchmark needs Node 22.18 or later; found <version>.` and exit 1. The message names the benchmark, not the CLI. This is harmless, because `engines` already requires Node 22.18 or later.
+- `engines` in the root `package.json` requires Node `>=22.18`, where type stripping, `--disable-warning` and unflagged `node:sqlite` are all available. The CLI does not check the Node version itself; only `engines` covers older versions, as for the benchmark (`docs/tech/benchmark.md` 1.2).
 
 ### 1.3 Commands and Options
 
@@ -93,6 +90,7 @@ Warnings (2):
 ### 1.5 Output of `report`
 
 - A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, as it is. `renderMarkdown` already escapes model text (`docs/tech/report.md` 1.7).
+- The CLI calls `renderMarkdown` without options, so it prints the default text: no `cannot_judge` in any counts line, no "Grader failed: N." and no "Grader Failures" section (`docs/tech/report.md` 1.6). The CLI has no option for `{ dev: true }`.
 - An empty store: `No graded Sessions yet. Run "skill-scope grade" first.` to stdout, exit 0, instead of an empty report.
 - A missing database file is opened (and so created) like any other path, and gives the empty-store message.
 
@@ -105,7 +103,7 @@ Warnings (2):
 | `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number or an empty path. Nothing is opened, listed or graded |
 
 - A usage error prints one line `skill-scope: <problem>` (for example `skill-scope: --limit must be an integer ≥ 1`) and then the usage, to stderr. The problem text is fixed per check plus the option name; it never echoes the given value.
-- A fatal error prints `skill-scope: grade failed (<code>)` or `skill-scope: report failed (<code>)` to stderr, where `<code>` is the error's string `code` (such as `ENOENT` or `ERR_SQLITE_ERROR`) or `unknown`, the same rule as core's `errorCode`. The error message itself is not printed. For `grade`, the Sessions saved before the error stay saved.
+- A fatal error prints `skill-scope: grade failed (<code>)` or `skill-scope: report failed (<code>)` to stderr, where `<code>` is the error's string `code` (such as `ENOENT` or `ERR_SQLITE_ERROR`) or `unknown`, the same rule as core's selection warnings (`docs/tech/core.md` 1.3). The error message itself is not printed. For `grade`, the Sessions saved before the error stay saved.
 - The store is always closed before `main` returns, also after an error.
 - `bin.ts` sets `process.exitCode`; it does not call `process.exit`, so stdout is flushed.
 
@@ -118,8 +116,8 @@ Warnings (2):
 
 ### 1.8 Notes
 
-- CLAUDE.md is not changed by this doc. #43 adds `packages/cli` and the `pnpm skill-scope …` commands to it when it creates the package (PRs #31 and #39 also edit CLAUDE.md).
-- `grade` uses `runGrading` from PR #34 and `openSqliteStorage` from #42; `report` also uses `@skill-scope/report` on main. Running the CLI needs `ts-resolve.mjs` from PR #35 (1.2).
+- CLAUDE.md is not changed by this doc. When #43 creates the package, it moves `cli` from Planned to Current in CLAUDE.md's Tech stack and adds the `pnpm skill-scope …` commands to its Commands.
+- `grade` uses `runGrading` from `@skill-scope/core` (`packages/core/src/run-grading.ts`) and `openSqliteStorage` from `@skill-scope/store` (#42, `docs/tech/store.md`); `report` uses `buildReport` and `renderMarkdown` from `@skill-scope/report`.
 
 ## 2. Internal Flow
 
@@ -166,6 +164,8 @@ interface CliIo {
 
 ```ts
 // bin.ts, the whole file
+import { main } from './main.ts';
+
 process.exitCode = await main(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
@@ -213,7 +213,7 @@ packages/cli/
 | ---- | -------- | -------- |
 | Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`; the rejected value never appears in the output | `packages/cli/src/args.test.ts` |
 | Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a usage error calls no step and creates no database file; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr | `packages/cli/src/grade.test.ts` |
-| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`; a store with a corrupt row exits 1 with only the error code and no row text | `packages/cli/src/report.test.ts` |
+| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text | `packages/cli/src/report.test.ts` |
 | Unit | `main`: the store is closed after success, a failed Session and a fatal error; `main` never throws | `packages/cli/src/main.test.ts` |
 
 No test runs the real `claude` CLI or a model, or touches the real `~/.claude` or `~/.skill-scope` folders.

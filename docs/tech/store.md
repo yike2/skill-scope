@@ -18,7 +18,7 @@
 
 The store uses Node's built-in **`node:sqlite`** (`DatabaseSync`), not a dependency.
 
-- [Node 22 docs, SQLite](https://nodejs.org/docs/latest-v22.x/api/sqlite.html): "Stability: 1.1 - Active development". The History table says v22.13.0: "SQLite is no longer behind `--experimental-sqlite` but still experimental." No flag is needed on the Node versions the project supports. These docs rely on PR #39, which raises `engines` to `>=22.18`.
+- [Node 22 docs, SQLite](https://nodejs.org/docs/latest-v22.x/api/sqlite.html): "Stability: 1.1 - Active development". The History table says v22.13.0: "SQLite is no longer behind `--experimental-sqlite` but still experimental." No flag is needed on the Node versions the project supports. The root `package.json` requires Node `>=22.18` (`engines`).
 - [Node 24 docs, SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html) mark it "Stability: 1.2 - Release candidate", so the API is moving towards stable.
 - On Node v22.18.0, loading `node:sqlite` prints `ExperimentalWarning: SQLite is an experimental feature and might change at any time` to stderr. The CLI's run script hides that warning (`docs/tech/cli.md` 1.2).
 
@@ -33,7 +33,7 @@ Reason: no new dependency (KISS, and nothing for the supply chain to check, OWAS
 | Folder | Created with `mkdir(dirname(path), { recursive: true, mode: 0o700 })` when missing. The mode of an existing folder is not changed |
 | File | Created by SQLite when missing, then set to mode `0600` (owner read and write only) on each open |
 
-The file is `0600` and its folder `0700` because the stored output holds excerpts of the user's files (1.5).
+The file is `0600` and its folder `0700` because the stored output holds model-written text that can copy text from the Session (1.5).
 
 ### 1.4 Schema
 
@@ -61,11 +61,12 @@ CREATE TABLE IF NOT EXISTS grade_outputs (
 
 Only the Grader's output is stored: `save` writes exactly the `GradeOutput` it is given (`docs/tech/grader.md` 3) and nothing taken from the Session itself. A `GradeOutput` holds no events, log lines or prompts. It can contain:
 
-- `quote`s: exact substrings of a Rule File, a Skill's body or description, or a Subagent's description, at most 1,000 characters each;
+- `quote`s: model-written text of 1 to 1,000 characters, meant to copy the wording of a Rule File instruction or of a Skill's or Subagent's text. The Grader checks only their shape, not that they are found in the source, and stores them as the model gave them (`docs/tech/grader.md` 1.4, 1.5), so a quote can hold any text copied from the Session;
 - model-written `reason`, `cause` and `suggestion` text, which may echo text the model saw in the Session;
+- the `failure` of a `grader_failed` result, built only from fixed phrases and field names (`docs/tech/grader.md` 1.6);
 - Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version and token usage.
 
-This satisfies the rule that raw Sessions never leave the machine: the file stays local, with mode `0600`.
+Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. Any later upload (Runtime connected mode) must not send quotes or other model-written text as they are; only excerpts the user approved may leave the machine (CLAUDE.md), and that upload is designed in its own issue.
 
 ### 1.6 Errors
 
@@ -83,12 +84,12 @@ Error messages from the store never hold stored output text.
 
 - **Concurrent grading runs.** No `busy_timeout` is set and no lock is taken. If two `skill-scope grade` runs write at the same time, one `save` can fail with `SQLITE_BUSY`; that grading run then stops (`docs/tech/core.md` 1.4) and the CLI exits with 1. The Sessions that were not saved are graded again in a later run. This is accepted for now.
 - **Experimental API.** `node:sqlite` is Stability 1.1 on Node 22 (1.2), so a Node update can change it; the store's use of it is kept to one file.
-- **No migrations.** An output saved by an older Grader is returned as it was saved. `@skill-scope/report` already reads outputs without `quote`, `cause` or `suggestion` (`docs/tech/report.md` 1.6).
+- **No migrations.** An output saved by an older Grader is returned as it was saved. `@skill-scope/report` already reads outputs without `quote`, `cause` or `suggestion` (`docs/tech/report.md` 1.3, 1.6).
 
 ### 1.8 Notes
 
-- CLAUDE.md is not changed by this doc. #42 adds `packages/store` and "Local store: `node:sqlite`" to it when it creates the package (PRs #31 and #39 also edit CLAUDE.md).
-- The store implements the `StorageAdapter` from PR #34 (`packages/core/src/storage.ts`), so #42 starts after PR #34 is merged.
+- CLAUDE.md is not changed by this doc. When #42 creates the package, it adds `packages/store` to CLAUDE.md and moves the local store (`node:sqlite`) from Planned to Current in its Tech stack.
+- The store implements `StorageAdapter` from `packages/core/src/storage.ts` (`docs/tech/core.md` 1.5).
 
 ## 2. Internal Flow
 
