@@ -64,6 +64,10 @@ function parseProblem(error: unknown): string {
   return (typeof code === 'string' && PARSE_PROBLEMS[code]) || 'invalid arguments';
 }
 
+function usageError(problem: string): ParsedArgs {
+  return { kind: 'usage_error', problem };
+}
+
 /** A plain decimal integer within the safe range and at least `min`, else `undefined`. */
 function toInteger(value: string, min: number): number | undefined {
   if (!/^\d+$/.test(value)) return undefined;
@@ -74,7 +78,7 @@ function toInteger(value: string, min: number): number | undefined {
 /** Parses argv (without node and the script). Never throws; opens and reads nothing. */
 export function parseCliArgs(args: string[]): ParsedArgs {
   const command = args[0];
-  if (command === undefined) return { kind: 'usage_error', problem: 'missing command' };
+  if (command === undefined) return usageError('missing command');
   if (command === '--help' || command === '-h') return { kind: 'help' };
   if (command === 'report') {
     let reportValues;
@@ -86,13 +90,13 @@ export function parseCliArgs(args: string[]): ParsedArgs {
         options: REPORT_OPTIONS,
       }));
     } catch (error) {
-      return { kind: 'usage_error', problem: parseProblem(error) };
+      return usageError(parseProblem(error));
     }
     if (reportValues.help === true) return { kind: 'help' };
-    if (reportValues.db === '') return { kind: 'usage_error', problem: '--db must not be empty' };
+    if (reportValues.db === '') return usageError('--db must not be empty');
     return { kind: 'report', options: { db: reportValues.db ?? defaultStorePath() } };
   }
-  if (command !== 'grade') return { kind: 'usage_error', problem: 'unknown command' };
+  if (command !== 'grade') return usageError('unknown command');
 
   let values;
   try {
@@ -103,11 +107,10 @@ export function parseCliArgs(args: string[]): ParsedArgs {
       options: GRADE_OPTIONS,
     }));
   } catch (error) {
-    return { kind: 'usage_error', problem: parseProblem(error) };
+    return usageError(parseProblem(error));
   }
   if (values.help === true) return { kind: 'help' };
 
-  const usageError = (problem: string): ParsedArgs => ({ kind: 'usage_error', problem });
   if (values.model === undefined) return usageError('--model is required');
   if (values.model === '') return usageError('--model must not be empty');
   const days = toInteger(values.days ?? '7', 1);
