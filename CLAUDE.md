@@ -7,8 +7,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - @docs/prd.md: product requirements, user stories, scope and what is out of scope.
 - @GLOSSARY.md: the project's terms. Use them, and avoid the alternatives it lists ("Session" not
   "transcript", "Grader" not "judge", "Evaluation Result" not "score").
-- @docs/dev/workflow.md: feature workflow, branch names, commit format, staging, PR template,
-  merging.
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
@@ -30,24 +28,19 @@ These come first. When another rule or a skill pulls toward more, they win.
 ## Architecture decisions
 
 - **Two run modes.**
-  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the Session
-    Reader and the Grader directly; results stay in the local store; no background process.
-  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The CLI logs in
-    through the browser to get a token; the daemon registers with the team server, queues each
-    finished Session, runs Session Reader → Grader, enforces the spending cap and uploads results
-    read from the local store.
+  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the `packages/core` pipeline; results stay in the local store; no background process.
+  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The CLI logs in through the browser to get a token; the daemon registers with the team server and uploads results read from the local store. Grading is still started by hand; the daemon never starts grading itself.
 - **Grading is local.** The Grader runs on the user's machine with the user's own model key.
 - **Raw Sessions never leave the machine.** The server receives only Evaluation Results and
   excerpts the user explicitly approved. Never design a code path that uploads raw Session
   content, code or model keys.
-- **Versions are recorded at Session start** by a hook (Skill, Subagent and Rule File versions).
-  Sessions from before installation are not processed.
+- **Grading is started by hand** in both run modes; starting it is the user's consent. There is no user picking of Sessions and no automatic pick-up of finished Sessions. Each run selects local Sessions newest first, skips Sessions older than N days, Sessions whose log changed in the last K minutes and Sessions already graded, and grades at most M (defaults 7 days, 30 minutes, 20; all configurable). Each Session is graded once, as a whole.
+- **Skill Scope provides the pipeline; the CLI calls it.** `packages/core` runs Session selection → Session Reader → Grader → storage adapter. The storage adapter interface (has this Session been graded; save its Evaluation Results, which marks it graded) keeps every Session id graded at most once. Skill Scope defines the interface and an in-memory version for tests; the real storage and the CLI are built separately.
 - **Agents:** Claude Code and Antigravity for now; the PRD lists the longer-term batch. Other
   agents plug in later as another plain Session Reader function returning the same `Session`
   shape (`docs/tech/session-reader.md`), so keep agent-specific parsing inside that agent's
   Session Reader.
-- Agent log formats and hook mechanisms are not stable public interfaces; treat parsing as
-  fallible and test Session Readers against real logs.
+- Agent log formats are not stable public interfaces; treat parsing as fallible and test Session Readers against real logs.
 
 ## Tech stack
 
@@ -63,8 +56,8 @@ Planned (not created yet; don't scaffold unless the task asks):
 - Local store: SQLite
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
-  project, or Vercel with preview deploys as the course rubric expects. Don't pick one or add
-  deployment config without a decision.
+  project, or Vercel with preview deploys. Don't pick one or add deployment config without a
+  decision.
 
 ## Commands
 
@@ -76,9 +69,10 @@ pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
 pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
+pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 
-pnpm exec vitest run packages/core/src/index.test.ts   # single file
-pnpm exec vitest run -t "greets by name"               # single test by name
+pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
+pnpm exec vitest run -t "SEL-01"                                 # single test by name
 ```
 
 There is no build step: packages export their TypeScript source directly
@@ -109,13 +103,11 @@ There is no build step: packages export their TypeScript source directly
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
   commit with the reason in the message.
-- Test data must include items that should be filtered out, not only the happy path: e.g.
-  Sessions from before installation, Skills that were never relevant, instructions in a Rule File
-  that don't apply, malformed log lines, excerpts the user did not approve.
+- Test data must include items that should be filtered out, not only the happy path: e.g. Sessions that are too old, already graded or changed too recently, Skills that were never relevant, instructions in a Rule File that don't apply, malformed log lines, excerpts the user did not approve.
 
 ## Feature workflow
 
-Follow the subagent-driven Feature workflow in `docs/dev/workflow.md`.
+Load the `feature` skill (`.claude/skills/feature/SKILL.md`) before building a feature, fixing a bug, creating a branch, committing, opening a PR or merging. It is the only source for the workflow, branch names, commit format, staging, PR body and merging. Users start it with `/feature <issue#>`.
 
 ## Do's and don'ts
 
@@ -143,7 +135,7 @@ Don't:
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change
-- [ ] If the change can alter Evaluation Results, the user was told so and decided whether to run `pnpm benchmark` (`docs/dev/workflow.md`)
+- [ ] If the change can alter Evaluation Results, the user was told so and decided whether to run `pnpm benchmark` (`.claude/skills/feature/SKILL.md`)
 - [ ] Related docs are updated (this file, `docs/dev/`, PRD or glossary if the task covers them)
 - [ ] CI is green (`.github/workflows/ci.yml`)
 
@@ -156,4 +148,3 @@ Don't:
   `visual_preset: "editorial"`, run `default-light.py` after every finalize; `index.*.json`
   receipts are git-ignored).
 - `docs/tech/`: one design doc per module, written from `docs/tech/TEMPLATE.md`.
-- Git workflow (branches, commits, PRs): see `docs/dev/workflow.md`.

@@ -4,3 +4,5 @@ coverage/
 dist/
 .claude/settings.local.json
 packages/benchmark/results/
+.feature/
+.mcp-fixtures.db
