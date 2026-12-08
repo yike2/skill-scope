@@ -51,7 +51,8 @@ flowchart TD
   u1 --> s4[4 Test case list]
   s4 --> s5{5 Test case list review}
   s5 -- findings --> s4
-  s5 -- clean --> s6[6 Test files and stub, red]
+  s5 -- clean --> u2{{User approves test case list}}
+  u2 --> s6[6 Test files and stub, red]
   s6 --> s7{7 Test review}
   s7 -- findings --> s6
   s7 -- clean --> c1[commit test]
@@ -68,7 +69,7 @@ Diamonds are reviews by a new subagent that did not write the work, and hexagons
 2. **Plan**: a new `planner` writes `plan.md`, including every doc that must change, section by section.
 3. **Plan review**: a new `reviewer` reviews the plan; the planner applies the fixes; the user reviews and approves.
 4. **Test case list**: a new `test-writer` writes `test-cases.md`, one description per test case, including items that should be filtered out (see Testing strategy in `CLAUDE.md`).
-5. **Test case list review**: a new `reviewer` reviews the list; its author applies the fixes until the review is clean.
+5. **Test case list review**: a new `reviewer` reviews the list; its author applies the fixes until the review is clean; the user reviews and approves the test case descriptions.
 6. **Test files**: a new `test-writer` writes the test files from the list, plus a stub with the planned signature that throws `not implemented`, so `pnpm typecheck` passes. Red means every new test fails and none fails for another reason (import, syntax, helper).
 7. **Test review**: a new `reviewer` reviews the test files; the test author applies the fixes; commit `test(...)` with the tests and the stub.
 8. **Implement**: a new `implementer` implements; a new `reviewer` and a new `security-reviewer` review the code; the implementer applies the fixes until both reviews are clean and all Definition of Done checks in `CLAUDE.md` are green.
