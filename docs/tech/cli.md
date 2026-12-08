@@ -9,8 +9,8 @@
 | Does | Does not |
 | ---- | -------- |
 | Parse and check the command and its options (`node:util` `parseArgs`) | Select, read, grade or store Sessions itself (`@skill-scope/core`, `@skill-scope/store`) |
-| `grade`: open the SQLite store, call `runGrading` once, print a summary | Let the user pick Sessions, retry, run Sessions in parallel or show progress |
-| `report`: open the SQLite store, call `buildReport` and `renderMarkdown` from `@skill-scope/report`, print the Markdown | Compare versions or filter the report |
+| `grade`: open the SQLite store, take the grading lock, call `runGrading` once, release the lock, print a summary | Let the user pick Sessions, retry, run Sessions in parallel or show progress |
+| `report`: open the SQLite store (without the grading lock), call `buildReport` and `renderMarkdown` from `@skill-scope/report`, print the Markdown | Compare versions or filter the report |
 | Return an exit code (1.6) | Log in, run a daemon, upload results or enforce a spending cap (1.7) |
 
 Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
@@ -65,7 +65,10 @@ The first argument is the command. The rest goes to `parseArgs` with `strict: tr
 
 ### 1.4 Output of `grade`
 
-stdout, in this order:
+- `grade` takes the grading lock of the database (`docs/tech/store.md` 1.7) right after opening the store, before anything is listed, read or graded. When another grading run holds it, `grade` prints `skill-scope: another grading run is using this database` to stderr, exits with 3 and calls nothing else. The message is fixed: it names no pid and no path.
+- `report` does not take the lock, so it works while a grading run is going on.
+
+When the lock is taken, stdout holds, in this order:
 
 ```text
 Saved 3 Sessions (2 graded, 1 skipped).
@@ -99,11 +102,13 @@ Warnings (2):
 | Code | When |
 | ---- | ---- |
 | `0` | `grade` finished with no failed Session (also when nothing was selected); `report` printed the report or the empty-store message; `--help` |
-| `1` | `grade` finished with at least one failed Session; or the store could not be opened, or `runGrading`, `list` or the report threw |
+| `1` | `grade` finished with at least one failed Session; or the store could not be opened, or `acquireGradingLock` (including `SQLITE_BUSY`), `runGrading`, `list` or the report threw |
 | `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number or an empty path. Nothing is opened, listed or graded |
+| `3` | `grade` refused: another grading run holds the grading lock of this database (1.4). Nothing is listed, read or graded |
 
 - A usage error prints one line `skill-scope: <problem>` (for example `skill-scope: --limit must be an integer ≥ 1`) and then the usage, to stderr. The problem text is fixed per check plus the option name; it never echoes the given value.
 - A fatal error prints `skill-scope: grade failed (<code>)` or `skill-scope: report failed (<code>)` to stderr, where `<code>` is the error's string `code` (such as `ENOENT` or `ERR_SQLITE_ERROR`) or `unknown`, the same rule as core's selection warnings (`docs/tech/core.md` 1.3). The error message itself is not printed. For `grade`, the Sessions saved before the error stay saved.
+- `grade` releases the grading lock in a `finally` once it has taken it: after success, after failed Sessions and after a fatal error, before the store is closed.
 - The store is always closed before `main` returns, also after an error.
 - `bin.ts` sets `process.exitCode`; it does not call `process.exit`, so stdout is flushed.
 
@@ -113,6 +118,7 @@ Warnings (2):
 
 - **Spending cap** (PRD US6, §5). Not part of Sprint 1; it gets its own issue. For now `--limit` bounds the number of Sessions, and so the model calls, of each run.
 - Login, the Runtime daemon and upload (Runtime connected mode) are out of scope.
+- Waiting for a held grading lock, or a lock timeout: a second `grade` stops at once with exit 3 (1.6).
 
 ### 1.8 Notes
 
@@ -130,21 +136,24 @@ flowchart LR
   C --> D[Check values]
   D -->|invalid| U
   D --> E[openSqliteStorage]
-  E -->|grade| F[runGrading]
-  F --> G[Print summary and warnings]
+  E -->|grade| L{acquireGradingLock}
+  L -->|held| R[Refused: exit 3]
+  L -->|taken| F[runGrading]
+  F --> G[Print summary and warnings, release lock]
   E -->|report| H[list]
   H -->|empty| I[Empty-store message]
   H --> J[buildReport, renderMarkdown]
   G --> K[Close store, exit code]
+  R --> K
   I --> K
   J --> K
 ```
 
 1. Take the command from the first argument; parse and check the rest (1.3). Any problem is a usage error with exit 2, before anything is opened.
 2. Open the store at `--db` or the default path.
-3. `grade`: call `runGrading` with the model, the three limits and the store, print the summary (1.4), and return 1 if any Session failed, else 0.
+3. `grade`: take the grading lock, or print the refusal and return 3 (1.4). Call `runGrading` with the model, the three limits and the store, print the summary (1.4), release the lock in a `finally`, and return 1 if any Session failed, else 0.
 4. `report`: `list()` the store and print the empty-store message or the Markdown (1.5), and return 0.
-5. On an error in steps 2–4, print the fixed message (1.6) and return 1. Close the store in every case.
+5. On an error in steps 2–4, print the fixed message (1.6) and return 1. Release the lock if `grade` took it, and close the store, in every case.
 
 ## 3. External Interface
 
@@ -184,7 +193,7 @@ process.exitCode = await main(process.argv.slice(2), {
 | `bin.ts` | Calls `main` with `process.argv` and the process streams, sets `process.exitCode` |
 | `main.ts` | `main()`: picks the command, turns errors into exit codes, closes the store |
 | `args.ts` | `parseArgs` configs per command, value checks, usage text |
-| `grade.ts` | The `grade` command: `runGrading` and the summary text |
+| `grade.ts` | The `grade` command: the grading lock, `runGrading` and the summary text |
 | `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` |
 
 Plain functions only.
@@ -212,9 +221,9 @@ packages/cli/
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
 | Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`; the rejected value never appears in the output | `packages/cli/src/args.test.ts` |
-| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a usage error calls no step and creates no database file; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr | `packages/cli/src/grade.test.ts` |
-| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text | `packages/cli/src/report.test.ts` |
-| Unit | `main`: the store is closed after success, a failed Session and a fatal error; `main` never throws | `packages/cli/src/main.test.ts` |
+| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr | `packages/cli/src/grade.test.ts` |
+| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock | `packages/cli/src/report.test.ts` |
+| Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws | `packages/cli/src/main.test.ts` |
 
 No test runs the real `claude` CLI or a model, or touches the real `~/.claude` or `~/.skill-scope` folders.
 
