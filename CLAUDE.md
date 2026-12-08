@@ -12,7 +12,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
 them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
 those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`,
-`packages/session-reader`, `packages/grader`, `packages/report` and `packages/benchmark` exist.
+`packages/session-reader`, `packages/grader`, `packages/report`, `packages/store` and
+`packages/benchmark` exist.
 
 ## Core principles: KISS and YAGNI
 
@@ -49,11 +50,11 @@ Current:
 - TypeScript (strict, `NodeNext` modules), Node 22 (`.nvmrc`)
 - pnpm 9.15.9 workspace over `packages/*` and `apps/*` (pinned via `packageManager`)
 - Vitest with v8 coverage, ESLint (flat config), Prettier
+- Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
 
 Planned (not created yet; don't scaffold unless the task asks):
 
 - Packages: cli, daemon
-- Local store: SQLite
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
   project, or Vercel with preview deploys. Don't pick one or add deployment config without a
