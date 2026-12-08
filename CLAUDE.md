@@ -7,8 +7,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - @docs/prd.md: product requirements, user stories, scope and what is out of scope.
 - @GLOSSARY.md: the project's terms. Use them, and avoid the alternatives it lists ("Session" not
   "transcript", "Grader" not "judge", "Evaluation Result" not "score").
-- @docs/dev/workflow.md: feature workflow, branch names, commit format, staging, PR template,
-  merging.
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
@@ -58,8 +56,8 @@ Planned (not created yet; don't scaffold unless the task asks):
 - Local store: SQLite
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
-  project, or Vercel with preview deploys as the course rubric expects. Don't pick one or add
-  deployment config without a decision.
+  project, or Vercel with preview deploys. Don't pick one or add deployment config without a
+  decision.
 
 ## Commands
 
@@ -70,6 +68,7 @@ pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
+pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 
 pnpm exec vitest run packages/core/src/index.test.ts   # single file
 pnpm exec vitest run -t "greets by name"               # single test by name
@@ -107,7 +106,7 @@ There is no build step: packages export their TypeScript source directly
 
 ## Feature workflow
 
-Follow the subagent-driven Feature workflow in `docs/dev/workflow.md`.
+Load the `feature` skill (`.claude/skills/feature/SKILL.md`) before building a feature, fixing a bug, creating a branch, committing, opening a PR or merging. It is the only source for the workflow, branch names, commit format, staging, PR body and merging. Users start it with `/feature <issue#>`.
 
 ## Do's and don'ts
 
@@ -147,4 +146,3 @@ Don't:
   `visual_preset: "editorial"`, run `default-light.py` after every finalize; `index.*.json`
   receipts are git-ignored).
 - `docs/tech/`: one design doc per module, written from `docs/tech/TEMPLATE.md`.
-- Git workflow (branches, commits, PRs): see `docs/dev/workflow.md`.
