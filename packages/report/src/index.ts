@@ -1,4 +1,4 @@
-export { buildReport } from './build.js';
-export { renderMarkdown } from './markdown.js';
-export type * from './build.js';
-export type { MarkdownOptions } from './markdown.js';
+export { buildReport } from './build.ts';
+export { renderMarkdown } from './markdown.ts';
+export type * from './build.ts';
+export type { MarkdownOptions } from './markdown.ts';

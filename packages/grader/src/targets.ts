@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { OfferedItem, Session, SkillInvocation } from '@skill-scope/session-reader';
 
-import type { EventPath } from './result.js';
+import type { EventPath } from './result.ts';
 
 /** One use of a Skill (with its source) or one spawning call of a Subagent. */
 export interface Use {

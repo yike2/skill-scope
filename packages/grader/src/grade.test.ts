@@ -17,15 +17,15 @@ import {
 } from '@skill-scope/session-reader';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { grade } from './grade.js';
+import { grade } from './grade.ts';
 import {
   RULE_FILE_SCHEMA,
   UNUSED_SCHEMA,
   USED_SKILL_SCHEMA,
   USED_SUBAGENT_SCHEMA,
   promptVersion,
-} from './prompts.js';
-import { renderSession } from './render.js';
+} from './prompts.ts';
+import { renderSession } from './render.ts';
 import type {
   EvaluationResult,
   GradeOutput,
@@ -33,11 +33,11 @@ import type {
   ModelRequest,
   ModelResponse,
   ModelUsage,
-} from './result.js';
-import { GRADER_FAILED_REASON } from './validate.js';
+} from './result.ts';
+import { GRADER_FAILED_REASON } from './validate.ts';
 
 // No test may run the real claude CLI: grade() must only use the callModel it is given.
-vi.mock('./claude-cli.js', () => ({
+vi.mock('./claude-cli.ts', () => ({
   callClaudeCli: () => Promise.reject(new Error('real CLI called')),
 }));
 

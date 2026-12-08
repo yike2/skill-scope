@@ -1,6 +1,6 @@
 import type { Session } from '@skill-scope/session-reader';
 
-import { callClaudeCli } from './claude-cli.js';
+import { callClaudeCli } from './claude-cli.ts';
 import {
   RULE_FILE_SCHEMA,
   RULE_FILE_TEMPLATE,
@@ -13,16 +13,16 @@ import {
   USED_SUBAGENT_TEMPLATE,
   fill,
   promptVersion,
-} from './prompts.js';
-import { renderSession, toData, type Level } from './render.js';
+} from './prompts.ts';
+import { renderSession, toData, type Level } from './render.ts';
 import type {
   EvaluationResult,
   GradeOptions,
   GradeOutput,
   ModelResponse,
   ModelUsage,
-} from './result.js';
-import { pickTargets } from './targets.js';
+} from './result.ts';
+import { pickTargets } from './targets.ts';
 import {
   CALL_FAILED,
   failedObject,
@@ -30,7 +30,7 @@ import {
   validateRuleFile,
   validateUnused,
   validateUsed,
-} from './validate.js';
+} from './validate.ts';
 
 const LEVELS: Level[] = [0, 1, 2];
 

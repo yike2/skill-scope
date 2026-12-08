@@ -80,8 +80,8 @@ There is no build step: packages export their TypeScript source directly
 
 ## Coding conventions
 
-- Relative imports need the `.js` extension (`NodeNext`); type-only imports must use
-  `import type` (`verbatimModuleSyntax`).
+- Relative imports name the `.ts` file (`./x.ts`), so Node runs the source with no build step or
+  loader; type-only imports must use `import type` (`verbatimModuleSyntax`).
 - `noUncheckedIndexedAccess` is on: indexed reads are `T | undefined`, so handle the undefined case.
 - New packages: name `@skill-scope/<name>`, `"type": "module"`, `"private": true`, a
   `tsconfig.json` extending `../../tsconfig.base.json`, and a `typecheck` script so

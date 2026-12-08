@@ -1,4 +1,4 @@
-import type { Occurrence, Problem, Report } from './build.js';
+import type { Occurrence, Problem, Report } from './build.ts';
 
 export interface MarkdownOptions {
   /** Show cannot_judge counts, Grader failed and failure details (docs/tech/report.md 1.6). */

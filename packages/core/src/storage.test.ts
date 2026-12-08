@@ -1,7 +1,7 @@
 import type { GradedSession, SkippedSession } from '@skill-scope/grader';
 import { describe, expect, it } from 'vitest';
 
-import { createMemoryStorage } from './storage.js';
+import { createMemoryStorage } from './storage.ts';
 
 function graded(sessionId: string): GradedSession {
   return {

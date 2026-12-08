@@ -8,13 +8,13 @@ import { readClaudeCodeSession } from '@skill-scope/session-reader';
 import type { Session } from '@skill-scope/session-reader';
 import { describe, expect, it } from 'vitest';
 
-import { compareSession } from './compare.js';
+import { compareSession } from './compare.ts';
 import type {
   ExpectedInstruction,
   ExpectedLabels,
   ExpectedSession,
   ExpectedUse,
-} from './compare.js';
+} from './compare.ts';
 
 // Guard and offline label checks over the committed benchmark set (docs/tech/benchmark.md 5).
 // No model is called. Every sample below that looks like an identity or a key is built by

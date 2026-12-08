@@ -6,8 +6,8 @@ import { inspect } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { callClaudeCli } from './claude-cli.js';
-import type { ModelRequest, ModelResponse } from './result.js';
+import { callClaudeCli } from './claude-cli.ts';
+import type { ModelRequest, ModelResponse } from './result.ts';
 
 // fixtures/fake-claude.mjs stands in for the claude CLI; FAKE_CLAUDE_MODE picks its behaviour.
 const FAKE = fileURLToPath(new URL('../fixtures/fake-claude.mjs', import.meta.url));

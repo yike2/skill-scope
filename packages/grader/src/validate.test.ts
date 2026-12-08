@@ -3,14 +3,14 @@ import { createHash } from 'node:crypto';
 import type { Session, SessionEvent, ToolCallEvent } from '@skill-scope/session-reader';
 import { describe, expect, it } from 'vitest';
 
-import type { RuleFileResult, SkillResult, SubagentResult } from './result.js';
-import type { UnusedTarget, UsedTarget } from './targets.js';
+import type { RuleFileResult, SkillResult, SubagentResult } from './result.ts';
+import type { UnusedTarget, UsedTarget } from './targets.ts';
 import {
   GRADER_FAILED_REASON,
   validateRuleFile,
   validateUnused,
   validateUsed,
-} from './validate.js';
+} from './validate.ts';
 
 const TS = '2026-01-01T00:00:00.000Z';
 

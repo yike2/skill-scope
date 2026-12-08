@@ -3,9 +3,9 @@ import type { GradeOptions, GradeOutput } from '@skill-scope/grader';
 import { listClaudeCodeSessions, readClaudeCodeSession } from '@skill-scope/session-reader';
 import type { Session, Warning } from '@skill-scope/session-reader';
 
-import { selectSessions } from './select-sessions.js';
-import type { SelectOptions, SelectionWarning } from './select-sessions.js';
-import type { StorageAdapter } from './storage.js';
+import { selectSessions } from './select-sessions.ts';
+import type { SelectOptions, SelectionWarning } from './select-sessions.ts';
+import type { StorageAdapter } from './storage.ts';
 
 /** `now`, `days`, `skipChangedWithinMinutes` and `limit` are passed to `selectSessions` as is. */
 export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
