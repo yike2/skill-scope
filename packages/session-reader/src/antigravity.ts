@@ -1,8 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { readJsonl } from './jsonl.js';
-import type { JsonlRecord } from './jsonl.js';
+import { readJsonl } from './jsonl.ts';
+import type { JsonlRecord } from './jsonl.ts';
 import type {
   AssistantEvent,
   Compaction,
@@ -12,7 +12,7 @@ import type {
   SubagentSession,
   ToolCallEvent,
   Warning,
-} from './session.js';
+} from './session.ts';
 
 type Rec = Record<string, unknown>;
 

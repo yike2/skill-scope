@@ -37,9 +37,9 @@ _Avoid_: judge, evaluator
 The user starts grading manually through the CLI; results stay on the machine and no background process is needed.
 
 **Runtime connected mode**:
-The CLI connects to the team server; after each session a background process grades automatically and uploads the results.
+The CLI connects to the team server; the user still starts grading by hand, and a background process uploads the results.
 
 ## Relationships
 
-- A **Session** records the versions of the skills, subagents and rule files in effect when it started
+- A **Session** log holds what the agent saw of the **Skills**, **Subagents** and **Rule Files**: the full content of each loaded Rule File, the offered Skills and Subagents with their descriptions, and the body of each used Skill
 - The **Grader** produces **Evaluation Results** for **Skills**, **Subagents** and **Rule Files** from **Sessions**

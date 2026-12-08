@@ -12,8 +12,8 @@ import type {
 } from '@skill-scope/grader';
 import { describe, expect, it } from 'vitest';
 
-import { buildReport } from './build.js';
-import type { ObjectSummary, Occurrence, Report, RuleFileSummary } from './build.js';
+import { buildReport } from './build.ts';
+import type { ObjectSummary, Occurrence, Report, RuleFileSummary } from './build.ts';
 
 // All data is made up: no real Session text or Grader output.
 
@@ -735,6 +735,88 @@ describe('counts and ordering', () => {
       's-1',
       's-2',
     ]);
+  });
+});
+
+describe('failure details', () => {
+  /** A grader_failed Skill result; with a failure detail when one is given. */
+  function failedSkill(name: string, failure?: string): SkillResult {
+    return skill(name, 'cannot_judge', 'cannot_judge', {
+      reason: GRADER_FAILED_REASON,
+      evidence: [],
+      cannotJudgeCause: 'grader_failed',
+      ...(failure === undefined ? {} : { failure }),
+    });
+  }
+
+  it('T7.29 lists the failure of each grader_failed result with its Session ID, in input order', () => {
+    const report = buildReport([
+      graded('s-1', [
+        failedSkill('alpha', 'model call failed'),
+        subagent('helper', 'cannot_judge', 'cannot_judge', {
+          reason: GRADER_FAILED_REASON,
+          evidence: [],
+          cannotJudgeCause: 'grader_failed',
+          failure: 'execution: not an allowed label',
+        }),
+        ruleFile(CLAUDE_MD, [], {
+          reason: GRADER_FAILED_REASON,
+          cannotJudgeCause: 'grader_failed',
+          failure: 'instructions[0].quote: whitespace only',
+        }),
+      ]),
+      graded('s-2', [failedSkill('alpha', 'evidence: empty')]),
+    ]);
+
+    expect(skillOf(report, 'alpha')).toEqual(
+      summary('alpha', {
+        sessions: 2,
+        invocation: { cannot_judge: 2 },
+        execution: { cannot_judge: 2 },
+        graderFailed: 2,
+        failures: [
+          { sessionId: 's-1', failure: 'model call failed' },
+          { sessionId: 's-2', failure: 'evidence: empty' },
+        ],
+      }),
+    );
+    expect(subagentOf(report, 'helper')?.failures).toEqual([
+      { sessionId: 's-1', failure: 'execution: not an allowed label' },
+    ]);
+    expect(ruleFileOf(report, CLAUDE_MD)).toEqual({
+      path: CLAUDE_MD,
+      sessions: 1,
+      adherence: {},
+      graderFailed: 1,
+      failures: [{ sessionId: 's-1', failure: 'instructions[0].quote: whitespace only' }],
+      problems: [],
+    });
+    expect(JSON.parse(JSON.stringify(report))).toStrictEqual(report);
+  });
+
+  it('T7.30 counts a grader_failed result without a failure but lists only those with one', () => {
+    const report = buildReport([
+      graded('s-1', [
+        failedSkill('alpha'),
+        failedSkill('beta'),
+        skill('gamma', 'cannot_judge', 'cannot_judge', {
+          evidence: [],
+          cannotJudgeCause: 'insufficient_evidence',
+        }),
+        skill('delta', 'used_as_needed', 'followed'),
+      ]),
+      graded('s-2', [failedSkill('beta', 'model call failed')]),
+    ]);
+
+    expect(skillOf(report, 'alpha')?.graderFailed).toBe(1);
+    expect(skillOf(report, 'beta')?.graderFailed).toBe(2);
+    expect(skillOf(report, 'beta')?.failures).toEqual([
+      { sessionId: 's-2', failure: 'model call failed' },
+    ]);
+    for (const name of ['alpha', 'gamma', 'delta']) {
+      const found = skillOf(report, name);
+      expect(found && 'failures' in found, name).toBe(false);
+    }
   });
 });
 

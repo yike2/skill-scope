@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import type { Warning } from './session.js';
+import type { Warning } from './session.ts';
 
 export interface JsonlRecord {
   line: number;

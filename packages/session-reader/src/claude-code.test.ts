@@ -1,12 +1,12 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readClaudeCodeSession } from './claude-code.js';
-import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.js';
+import { listClaudeCodeSessions, readClaudeCodeSession } from './claude-code.ts';
+import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.ts';
 
 // Temp dirs the tests create; removed after each test.
 const roots: string[] = [];
@@ -1283,5 +1283,193 @@ describe('readClaudeCodeSession', () => {
         expect('toolCallId' in e).toBe(false);
       }
     });
+
+    it('CC-86 keeps a Rule File whose non-blank lines are all @ imports, like any other', async () => {
+      const file = (path: string, type: string, content: string) => ({ path, type, content });
+      const files = [
+        // Only an import, as a ~/.claude/CLAUDE.md that holds @AGENTS.md.
+        file('/home/user/.claude/CLAUDE.md', 'User', '@AGENTS.md'),
+        // The imported file, logged as its own entry.
+        file('/home/user/.claude/AGENTS.md', 'User', '# Agents\n\n- Placeholder user rule.'),
+        // Imports mixed with other text.
+        file('/home/user/example/CLAUDE.md', 'Project', '- @GLOSSARY.md: placeholder terms.'),
+        // Only imports, with blank lines, padding and a CRLF line ending.
+        file('/home/user/example/e/CLAUDE.md', 'Project', '\n@docs/a.md\n\n  @~/b.md \n'),
+        file('/home/user/example/f/CLAUDE.md', 'Project', '@AGENTS.md\r\n'),
+        file('/home/user/example/a/CLAUDE.md', 'Project', '@docs/prd.md\n- Placeholder rule.'),
+        file('/home/user/example/b/CLAUDE.md', 'Project', 'Ask @teammate-1 first.'),
+        file('/home/user/example/c/CLAUDE.md', 'Project', '@docs/prd.md for the product'),
+        // A blank file.
+        file('/home/user/example/d/CLAUDE.md', 'Project', ' \n'),
+      ];
+      const { path } = await tempSession([
+        prompt(1),
+        envelope(2, { type: 'attachment', attachment: { type: 'instructions', files } }),
+      ]);
+
+      const s = await readClaudeCodeSession(path);
+
+      expect(s.warnings).toEqual([]);
+      expect(s.ruleFiles).toEqual(
+        files.map(({ path: p, type, content }) => ({
+          path: p,
+          kind: type,
+          content,
+          timestamp: ts(2),
+          eventIndex: 1,
+        })),
+      );
+    });
+  });
+});
+
+describe('listClaudeCodeSessions', () => {
+  const asRoot = process.getuid?.() === 0;
+  const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const S2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const S3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  // Written into every log; must never appear in a warning.
+  const MARKER = 'LIST-SESSION-CONTENT-MARKER';
+
+  // Writes a file under root, creating its folders.
+  async function put(root: string, rel: string): Promise<string> {
+    const path = join(root, rel);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify({ type: 'user', message: { content: MARKER } }) + '\n');
+    return path;
+  }
+
+  it('CC-86 returns every main log across several project folders', async () => {
+    const projects = join(await tempDir('cc-list-'), 'projects');
+    const a1 = await put(projects, `-home-user-alpha/${S1}.jsonl`);
+    const a2 = await put(projects, `-home-user-alpha/${S2}.jsonl`);
+    const b3 = await put(projects, `-home-user-beta/${S3}.jsonl`);
+
+    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [a1, a2, b3], warnings: [] });
+  });
+
+  it('CC-87 leaves out Subagent logs, meta files and other files inside a Session folder', async () => {
+    const projects = join(await tempDir('cc-list-'), 'projects');
+    const main = await put(projects, `-home-user-alpha/${S1}.jsonl`);
+    await put(projects, `-home-user-alpha/${S1}/subagents/agent-a0123456789abcdef.jsonl`);
+    await put(projects, `-home-user-alpha/${S1}/subagents/agent-a0123456789abcdef.meta.json`);
+    await put(projects, `-home-user-alpha/${S1}/tool-results/toolu_01X.txt`);
+    await put(projects, `-home-user-alpha/${S1}/${S2}.jsonl`);
+    // Unreadable Session folder and log: listing them must not need to open either. Root ignores
+    // the mode, so as root this only checks what is left out.
+    const sessionFolder = join(projects, `-home-user-alpha/${S1}`);
+    await chmod(sessionFolder, 0o000);
+    await chmod(main, 0o000);
+
+    try {
+      expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+    } finally {
+      await chmod(sessionFolder, 0o755);
+      await chmod(main, 0o644);
+    }
+  });
+
+  it('CC-95 leaves out a symlinked project folder and a symlinked log, with no warning', async () => {
+    const root = await tempDir('cc-list-');
+    const projects = join(root, 'projects');
+    const main = await put(projects, `-home-user-alpha/${S1}.jsonl`);
+    const outsideLog = await put(root, `elsewhere/-home-user-beta/${S2}.jsonl`);
+    await symlink(join(root, 'elsewhere/-home-user-beta'), join(projects, '-home-user-beta'));
+    await symlink(outsideLog, join(projects, `-home-user-alpha/${S3}.jsonl`));
+
+    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+  });
+
+  it('CC-88 leaves out non-.jsonl files, a folder named *.jsonl and files in the projects folder', async () => {
+    const projects = join(await tempDir('cc-list-'), 'projects');
+    const main = await put(projects, `-home-user-alpha/${S1}.jsonl`);
+    await put(projects, '-home-user-alpha/notes.txt');
+    await put(projects, `-home-user-alpha/${S2}.json`);
+    await put(projects, `-home-user-alpha/${S2}.jsonl.bak`);
+    await put(projects, '-home-user-alpha/agent-a0123456789abcdef.meta.json');
+    await put(projects, `-home-user-alpha/${S3}.jsonl/inner.jsonl`);
+    await put(projects, `${S2}.jsonl`);
+    await put(projects, 'README');
+
+    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+  });
+
+  it('CC-89 adds nothing and no warning for an empty project folder', async () => {
+    const projects = join(await tempDir('cc-list-'), 'projects');
+    await mkdir(join(projects, '-home-user-empty'), { recursive: true });
+    const main = await put(projects, `-home-user-alpha/${S1}.jsonl`);
+
+    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+  });
+
+  it('CC-90 gives an empty list and no warning for a missing projects folder', async () => {
+    const projects = join(await tempDir('cc-list-'), 'missing');
+
+    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [], warnings: [] });
+  });
+
+  it.skipIf(asRoot)(
+    'CC-91 skips an unreadable project folder with a warning holding only a fixed reason and the code',
+    async () => {
+      const projects = join(await tempDir('cc-list-'), 'projects');
+      await put(projects, `-home-user-locked/${S1}.jsonl`);
+      const open = await put(projects, `-home-user-open/${S2}.jsonl`);
+      const locked = join(projects, '-home-user-locked');
+      await chmod(locked, 0o000);
+
+      try {
+        const result = await listClaudeCodeSessions(projects);
+
+        expect(result).toEqual({
+          paths: [open],
+          warnings: [{ reason: 'cannot read project folder: EACCES' }],
+        });
+        expect(JSON.stringify(result.warnings)).not.toContain(MARKER);
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
+
+  it('CC-92 returns paths sorted, independent of creation order', async () => {
+    const projects = join(await tempDir('cc-list-'), 'projects');
+    for (const rel of [
+      'zeta/b.jsonl',
+      'zeta/a.jsonl',
+      'beta/B.jsonl',
+      'beta/a.jsonl',
+      'Alpha/c.jsonl',
+    ]) {
+      await put(projects, rel);
+    }
+
+    expect((await listClaudeCodeSessions(projects)).paths).toEqual([
+      join(projects, 'Alpha/c.jsonl'),
+      join(projects, 'beta/B.jsonl'),
+      join(projects, 'beta/a.jsonl'),
+      join(projects, 'zeta/a.jsonl'),
+      join(projects, 'zeta/b.jsonl'),
+    ]);
+  });
+
+  it('CC-93 reads $HOME/.claude/projects by default', async () => {
+    const home = await tempDir('cc-list-home-');
+    const main = await put(home, `.claude/projects/-home-user-alpha/${S1}.jsonl`);
+    // POSIX only: os.homedir() reads HOME there; Windows uses USERPROFILE.
+    vi.stubEnv('HOME', home);
+
+    try {
+      expect(await listClaudeCodeSessions()).toEqual({ paths: [main], warnings: [] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('CC-94 rejects with the path and error code when the projects folder is a file', async () => {
+    const projects = await put(await tempDir('cc-list-'), 'projects');
+
+    await expect(listClaudeCodeSessions(projects)).rejects.toThrow(
+      `cannot read projects folder ${projects}: ENOTDIR`,
+    );
   });
 });

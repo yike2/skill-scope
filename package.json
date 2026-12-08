@@ -4,14 +4,16 @@
   "type": "module",
   "packageManager": "pnpm@9.15.9",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
-    "test:unit": "vitest run --coverage"
+    "test:unit": "vitest run --coverage",
+    "benchmark": "node packages/benchmark/src/run.ts",
+    "fixtures-db": "node --no-warnings scripts/fixtures-db/build.mjs .mcp-fixtures.db"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

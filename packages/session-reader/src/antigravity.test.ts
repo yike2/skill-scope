@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readAntigravitySession } from './antigravity.js';
-import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.js';
+import { readAntigravitySession } from './antigravity.ts';
+import type { AssistantEvent, Session, SessionEvent, ToolCallEvent, UserEvent } from './session.ts';
 
 // Temp dirs the tests create; removed after each test.
 const roots: string[] = [];

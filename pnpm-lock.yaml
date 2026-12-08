@@ -42,7 +42,23 @@ importers:
         specifier: 5.1.0
         version: 5.1.0(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(vite@8.3.5(@types/node@22.20.5))
 
-  packages/core: {}
+  packages/benchmark:
+    dependencies:
+      '@skill-scope/grader':
+        specifier: workspace:*
+        version: link:../grader
+      '@skill-scope/session-reader':
+        specifier: workspace:*
+        version: link:../session-reader
+
+  packages/core:
+    dependencies:
+      '@skill-scope/grader':
+        specifier: workspace:*
+        version: link:../grader
+      '@skill-scope/session-reader':
+        specifier: workspace:*
+        version: link:../session-reader
 
   packages/grader:
     dependencies:

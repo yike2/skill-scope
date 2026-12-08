@@ -1,3 +1,3 @@
-export { callClaudeCli } from './claude-cli.js';
-export { grade } from './grade.js';
-export type * from './result.js';
+export { callClaudeCli } from './claude-cli.ts';
+export { grade } from './grade.ts';
+export type * from './result.ts';

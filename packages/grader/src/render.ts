@@ -1,6 +1,6 @@
 import type { Session, SessionEvent } from '@skill-scope/session-reader';
 
-import type { EventPath } from './result.js';
+import type { EventPath } from './result.ts';
 
 /** Shortening level (docs/tech/grader.md 1.7). */
 export type Level = 0 | 1 | 2;

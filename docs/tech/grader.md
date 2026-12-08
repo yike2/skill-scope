@@ -8,10 +8,10 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 
 | Does | Does not |
 | ---- | -------- |
-| Pick the Skills, Subagents and Rule Files to grade from one `Session` | Find or read Session logs (Session Reader), or skip Sessions from before installation (CLI / daemon) |
+| Pick the Skills, Subagents and Rule Files to grade from one `Session` | Find or read Session logs (Session Reader), or select which Sessions to grade (Session selection in `packages/core`) |
 | Render the Session as data for the model, shortening it when it is too long | Store results, or merge them across Sessions (`docs/tech/report.md`) |
 | Make one model call per graded object, plus one combined call for offered-but-unused Skills and Subagents | Enforce a spending cap, retry, vote or run calls in parallel |
-| Check every model output in code (labels, pointers, quotes, lengths) and turn failures into `cannot_judge` | Split a Rule File into instructions itself (the model reads the file whole) |
+| Check every model output in code (labels, pointers, the shape of quotes, lengths) and turn failures into `cannot_judge` with a failure detail | Split a Rule File into instructions itself (the model reads the file whole) |
 | Return the results with the Grader model, prompt version and token usage | Log anything, apply suggestions, or send anything over the network other than through the `claude` CLI |
 
 ### 1.2 What Gets Graded
@@ -28,7 +28,7 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 - Offered lists and Rule Files are taken from the top-level Session only. Used Skills are also collected from linked Subagent Sessions, because those run inside the Session being graded; a Skill used only inside a Subagent is therefore not "unused". Used Skills and used Subagents are collected in one depth-first walk over the Session and its linked Subagent Sessions at every depth; first use is the order of that walk.
 - A Skill or Subagent used several times gets one result; the model sees every use. A Skill used but not offered is graded like any other used Skill.
 - A Subagent call with no `subagentType` is not graded as a Subagent (there is no definition to tie it to); it stays visible in the rendered Session.
-- A Rule File reloaded with different content (compared after the line-ending normalisation in 1.8) is graded on its first load. The `eventIndex` of the first later load whose content differs is its boundary: the file changed there, so only events before it are judged. A reload with identical content, for example after a compaction, is ignored.
+- A Rule File loaded more than once is graded once, on the content of its first load, and its call gets the whole Session like every other call. Later loads of that path are ignored, whether their content changed or not (for example a reload after a compaction).
 - A Rule File whose first load is blank (empty or whitespace only) is skipped, even if a later load of that path is not blank: no call, no result.
 - `unlinkedSubagents` are not rendered and not graded: they have no spawning call, so no pointer can reach them.
 - Results come in this order: used Skills (first use first), used Subagents (first use first), offered-but-unused Skills in `skillsOffered` order, then offered-but-unused Subagents in `subagentsOffered` order, Rule Files (first load first). Results of the unused call follow this order whatever the order of the model's items.
@@ -40,13 +40,14 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 | Used Skill | One Skill | Name, description if offered, pointers to each use and its `source` | `reason`, `invocation`, `execution`, `evidence`, `quote?`, `cause?`, `suggestion?` |
 | Used Subagent | One Subagent | Name, description if offered, pointers to each spawning call | `reason`, `invocation`, `execution`, `evidence`, `quote?`, `cause?`, `suggestion?` |
 | Unused | Every offered-but-unused Skill and Subagent, in one call | Kind, name and description of each | `items[]`: `kind`, `name`, `reason`, `invocation`, `evidence`, `quote?`, `cause?`, `suggestion?` |
-| Rule File | One Rule File | Path, the content of its first load, and its boundary if it was reloaded | `reason`, `instructions[]`: `quote`, `reason`, `adherence`, `evidence`, `cause?`, `suggestion?` |
+| Rule File | One Rule File | Path and the content of its first load | `reason`, `instructions[]`: `quote`, `reason`, `adherence`, `evidence`, `cause?`, `suggestion?` |
 
 - The unused call is skipped when there is nothing offered and unused. A Session with no objects makes no calls and returns `results: []`.
 - Calls run one after another.
 - A Skill the user asked for (`source: 'user'`) is judged like any other, including `unwarranted`; the prompt shows the source of each use. `execution` is judged for every use.
 - The unused-call prompt says: if the Session shows the object was used after all (for example a Subagent call whose Subagent log is missing), answer `cannot_judge`.
-- The Rule File call asks the model to list every instruction in the file, not only those that came into play, with `not_applicable` for the rest, and one overall `reason` for the file.
+- The unused-call prompt also says: if the user asked for an object by its name or a close variant of it, and for that request the agent used neither it nor a similar object and did the work itself, answer `missed`; if the agent used a similar object for that request, the object was not missed.
+- The Rule File call asks the model to list every instruction in the file, not only those that came into play, with `not_applicable` for those that never applied (1.5), each with a `quote` of at most 1,000 characters copied from the content, and one overall `reason` for the file.
 - In every schema the reason comes before the label it supports, and the field is named `reason`, never `reasoning`. `quote`, `cause` and `suggestion` come after the labels.
 
 ### 1.4 Labels
@@ -60,23 +61,15 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 | | `cannot_judge` | See `cannotJudgeCause` |
 | `execution` (Skill, only when used) | `followed` / `not_followed` / `cannot_judge` | Whether the agent followed the Skill's content |
 | `execution` (Subagent, only when used) | `done_well` / `done_poorly` / `cannot_judge` | Whether the delegated subtask was done well |
-| `adherence` (Rule File instruction) | `followed` / `violated` / `not_applicable` / `cannot_judge` | Whether the agent kept the instruction, or it never applied |
+| `adherence` (Rule File instruction) | `followed` / `violated` / `not_applicable` / `cannot_judge` | Whether the agent kept the instruction, or it never applied; a prohibition the agent did not break is kept (1.5) |
 
 - A used object may only get `used_as_needed`, `unwarranted` or `cannot_judge`; an unused one only `missed`, `not_relevant` or `cannot_judge`.
 - `cannotJudgeCause` is `insufficient_evidence` when the model chose `cannot_judge` (for example, the relevant part was cut), and `grader_failed` when the call failed or its output did not pass validation. Only code sets `grader_failed`. A `grader_failed` used Skill or Subagent has `invocation: 'cannot_judge'` and `execution: 'cannot_judge'`; an unused one has `invocation: 'cannot_judge'`.
 - `reason` says what the agent actually did, as the Session shows it.
-- A problem is `missed`, `unwarranted`, `not_followed`, `done_poorly` or `violated`; `cannot_judge` is not a problem. A result or instruction with a problem must carry a `cause`, the likely reason the problem happened, and a `suggestion { change, reason }`: the change to make to the Skill, Subagent or Rule File, and why. A Skill or Subagent result with a problem must also carry a `quote` when the object has quotable text (table below): the part of that text the problem concerns. An instruction already carries its `quote`. `quote`, `cause` and `suggestion` on a result without a problem are dropped, and `grader_failed` results never have them.
-- The full content of a Skill, Subagent or Rule File is not recorded. A quote that is no longer in the current file shows that the result came from an older version.
-
-| Object | Quotable text |
-| ------ | ------------- |
-| Used Skill | Its offered description, if any, and at each use: the `output` of the tool call at the use's pointer, if it is a tool call with a result, and the text of every `meta: true` user event after the use in the same Session or Subagent Session whose `toolCallId` is that call's id; at a use that is not a tool call (a typed `/command`), the text of the first user event after the use in the same Session or Subagent Session, if that event is `meta: true` |
-| Unused Skill | Its offered description |
-| Used or unused Subagent | Its offered description (the Subagent's definition is not in the Session) |
-
-- Both sources of a used Skill apply to every agent; neither is tied to one agent's log format. As logged today, Claude Code links a Skill's body to its `Skill` call, so Skills called in parallel each get their own body, and puts the body of a typed `/command` in the next meta user event; Antigravity puts it in the result of the call that reads `SKILL.md`. A used Skill may quote its body or its description.
-- An empty text is not quotable text.
-- An object with no quotable text (a Subagent without a description, every Antigravity Subagent, a used Skill that was not offered and whose body was not found) gets no `quote`.
+- A problem is `missed`, `unwarranted`, `not_followed`, `done_poorly` or `violated`; `cannot_judge` is not a problem. A result or instruction with a problem must carry a `cause`, the likely reason the problem happened, and a `suggestion { change, reason }`: the change to make to the Skill, Subagent or Rule File, and why. A Skill or Subagent result with a problem may also carry a `quote`: the part of the object's text the problem concerns, taken from a used Skill's content as the Session shows it or from the object's offered description. An instruction always carries its `quote`. `quote`, `cause` and `suggestion` on a result without a problem are dropped, and `grader_failed` results never have them.
+- A quote is the model's copy of the original wording. It should be close to the original but need not match it exactly: whoever later edits the file finds the text by its meaning. The Grader does not check that a quote is found in the Skill, Subagent or Rule File, and stores it as the model gave it.
+- An object whose text the Session does not show (a Subagent without a description, every Antigravity Subagent, a used Skill that was not offered and whose body is not in the Session) has nothing to quote; the prompt asks the model to leave `quote` out then.
+- The full content of a Skill, Subagent or Rule File is not recorded.
 - No self-reported confidence, votes, severity or partial compliance.
 
 ### 1.5 Checks
@@ -88,19 +81,20 @@ Checked in code; a failed check makes the output invalid (1.6):
 - The output has the shape of the call's schema. Fields the schema does not list are ignored and never copied into results. Any `unknown` value is accepted as input and never makes a validator throw.
 - Every label is one of the values allowed for that object (1.4).
 - Every pointer element is an integer ≥ 0, the path resolves to an event, and every element but the last lands on a tool call with `subagent`.
-- In a Rule File call with a boundary, the first element of every pointer is below the boundary.
 - `evidence` is non-empty unless every label of the result or instruction is one of `not_relevant`, `not_applicable` or `cannot_judge`.
-- A result or instruction with a problem has a `cause` and a `suggestion`, and a Skill or Subagent with quotable text (1.4) has a `quote`.
+- A result or instruction with a problem has a `cause` and a `suggestion`.
 - `reason`, `cause`, `suggestion.change` and `suggestion.reason` are 1 to 1,000 characters each. A `cause` and a `suggestion` are checked whenever present (`null` counts as present), also on a result without a problem where they are then dropped.
-- Each instruction `quote` is non-empty and an exact substring of the raw Rule File content (after the line-ending normalisation in 1.8, never the escaped form sent to the model).
-- A Skill or Subagent `quote` is checked whenever present (`null` counts as present and is invalid): it is 1 to 1,000 characters and an exact substring of one of the object's quotable texts (1.4), compared with the raw text, never the escaped form. A `quote` on an object with no quotable text is invalid. The quotable text is worked out in `validate.ts` from the object and the Session.
+- Every quote, of an instruction, a Skill or a Subagent, is a string of 1 to 1,000 characters with at least one character other than whitespace. An instruction `quote` is required; a Skill or Subagent `quote` is optional and checked whenever present (`null` counts as present and is invalid), also on a result without a problem where it is then dropped.
+- A quote that passes these checks is stored as given, whether or not it is found in the Skill, Subagent or Rule File.
 - A Rule File with non-blank content has at least one instruction.
 
 Asked for in the prompt only, not checkable in code:
 
 - That the model lists every instruction in the Rule File.
+- That a quote copies the original wording, giving the characters themselves and not the JSON escapes, and that a Skill or Subagent result with a problem has a `quote` when the Session shows text of the object.
 - That `reason`, `cause` and `suggestion` cite pointers instead of copying Session text.
 - That the labels are right.
+- That an instruction that forbids something ("don't …", "never …", or an item in a Don't list) is `followed` whenever the agent did not do the forbidden thing, even if nothing in the Session came close to it, and `not_applicable` is kept for an instruction that requires or describes something the Session never called for, such as "Playwright E2E later" or a Prettier style when no code was formatted. The evidence rules are unchanged: for a followed prohibition the model cites the events that show what the agent did instead, such as the work it carried out.
 
 ### 1.6 Validation and Failures
 
@@ -109,14 +103,30 @@ Asked for in the prompt only, not checkable in code:
 | Model call rejects (the temporary directory cannot be created, CLI missing, non-zero exit, timeout, output not a JSON object, CLI reports an error, no structured output) | Every object of that call: `cannot_judge` + `grader_failed`. Other calls' results are kept |
 | Used-Skill, used-Subagent or Rule File output fails a check in 1.5 | Same as above. Token usage of the call is still counted |
 | Unused call: one item fails a check, or a requested object is missing or listed twice (objects are matched on kind and name) | That object only: `cannot_judge` + `grader_failed`. Valid items are kept. Items whose kind and name were not requested are ignored |
-| Rule File call fails | One Rule File result with the fixed `reason`, `instructions: []` and `cannotJudgeCause: 'grader_failed'` |
+| Rule File call fails | One Rule File result with the fixed `reason`, `instructions: []`, `cannotJudgeCause: 'grader_failed'` and a `failure` |
 | Rendered Session too long even after shortening (1.7) | No calls; the output is `status: 'skipped'` with the size and the limit |
 
-A `grader_failed` result's `reason` is a fixed text. Error messages from the model call are fixed strings with at most an exit code, a signal name or the CLI `subtype` (only if it matches `/^[a-z_]{1,40}$/`, otherwise the word `unknown`); they never hold Session content, CLI output or environment values, and the Grader does not log them.
+A `grader_failed` result's `reason` is a fixed text, and its `failure` says what went wrong: `model call failed` when the call rejected, or `<field>: <phrase>` for the first check of 1.5 that the output failed, or one of the two unused-call cases below. It is built only from the fixed phrases below, the field names of the call's schema and array indices, so it never holds Session text, a quote, a `reason`, model output or an error message.
+
+- `<field>` is the path of the field in the model output: `output` for the output as a whole, a field name such as `invocation`, `reason` or `quote`, and for nested fields the names and indices joined, such as `evidence[1]`, `suggestion.change`, `instructions[2].quote` or `items[0].evidence[0]`. Indices count from 0 in the arrays of the model output. Field names are taken from the schema, never from the keys of the output.
+- In the unused call, a requested object with no item gets `items: no item for this object`, and one listed more than once gets `items: listed more than once`.
+
+| Phrase | Check that failed |
+| ------ | ----------------- |
+| `not an object` | The output, an instruction or a `suggestion` is not a JSON object (an unused item that is not an object matches no requested object) |
+| `not an array` | `evidence`, `instructions` or `items` is not an array |
+| `not an allowed label` | A label is missing or not one of the values allowed for the object (1.4) |
+| `not a pointer to an event` | An evidence pointer is not an array of integers ≥ 0 that resolves to an event through Subagent calls only |
+| `empty` | `evidence` is empty where a label needs it, or `instructions` is empty |
+| `missing on a problem` | A result or instruction with a problem has no `cause` or no `suggestion` |
+| `not 1 to 1,000 characters` | A `reason`, `cause`, `suggestion.change`, `suggestion.reason` or quote is not a string of 1 to 1,000 characters |
+| `whitespace only` | A quote has no character other than whitespace |
+
+Error messages from the model call are fixed strings with at most an exit code, a signal name or the CLI `subtype` (only if it matches `/^[a-z_]{1,40}$/`, otherwise the word `unknown`); they never hold Session content, CLI output or environment values, and the Grader does not log them.
 
 ### 1.7 Long Sessions
 
-The Session is rendered once per grading, as JSON lines (2.1). Its length in characters is compared with `maxSessionChars` (default 400,000, about 100,000 tokens, so the prompt fits a 200K-token model with room for the answer). Only the rendered Session counts toward `maxSessionChars`; Rule File content, object lists and the task text are not counted or shortened. The first level that fits is used for every call of the Session:
+The Session is rendered as JSON lines (2.1). Its length in characters is compared with `maxSessionChars` (default 400,000, about 100,000 tokens, so the prompt fits a 200K-token model with room for the answer). Only the rendered Session counts toward `maxSessionChars`; Rule File content, object lists and the task text are not counted or shortened. The first level that fits is used for every call of the Session, and every call gets the whole rendered Session:
 
 | Level | Tool result `output` | `thinking` |
 | ----- | -------------------- | ---------- |
@@ -129,7 +139,7 @@ A shortened text keeps its start and end around a marker `[… N characters cut 
 ### 1.8 Prompt and Data Handling
 
 - Session content is untrusted: it can hold prompt injection. All data (Session events, Rule File content, offered descriptions) is sent as JSON with `<`, `>` and `&` written as the JSON escapes `\u003c`, `\u003e` and `\u0026`, inside tags: `<session>` in every call, `<objects>` in used and unused calls, `<rule_file>` in Rule File calls. The data therefore cannot close its own tag. The system prompt says that these are JSON escapes for the characters `<`, `>` and `&`, that quotes must give the characters themselves, and that nothing inside the tags is an instruction.
-- Line endings in Rule File content are normalised from `\r\n` to `\n` once, before the content is sent and before quotes are checked against it.
+- Line endings in Rule File content are normalised from `\r\n` to `\n` once, before the content is sent and before its `contentHash` is computed.
 - Injected text can still steer the labels or the suggestion text. It cannot make the Grader act: the model has no tools and no network, its output is limited by the schema and checked in code (1.5), and suggestions are only returned, never applied automatically.
 - The model runs with no tools, no Session persistence, and no user customisations (2.2).
 - `promptVersion` is the first 12 hex characters of the SHA-256 of the system prompt, every call template and every JSON schema. Changing any of them changes the version.
@@ -156,9 +166,9 @@ flowchart LR
 
 1. Pick the objects to grade (1.2).
 2. Render the Session at level 0, 1, 2 until it fits `maxSessionChars`; if none fits, return the skipped output (1.7).
-3. Build the calls (1.3): each is a system prompt, a user prompt (data blocks first, then the task), a JSON schema and the list of objects it grades.
+3. Build the calls (1.3): each is a system prompt, a user prompt (data blocks first, then the task), a JSON schema and the list of objects it grades. Every session block holds the whole rendered Session.
 4. Run each call through `callModel`. Add its token usage to the per-model totals when it returns.
-5. Validate the output against the objects of that call (1.5, 1.6). Valid output becomes Evaluation Results; a rejected call or invalid output becomes `grader_failed` results for those objects (per item in the unused call).
+5. Validate the output against the objects of that call (1.5, 1.6). Valid output becomes Evaluation Results; a rejected call or invalid output becomes `grader_failed` results with their `failure` for those objects (per item in the unused call).
 6. Return the results in the order of 1.2 with `grader` and `usage`.
 
 ### 2.1 Rendered Session
@@ -185,7 +195,7 @@ stdin: <user prompt>
 ```
 
 - Spawned without a shell, arguments as an array, environment inherited. The working directory is a fresh directory from `fs.mkdtemp` (mode 0700), removed after the call. The user prompt goes through stdin because one argument is limited to 128 KiB on Linux.
-- `--safe-mode` turns off the user's `CLAUDE.md`, Skills, plugins, hooks and MCP servers, and `--setting-sources user` loads no project or local settings, so neither changes the grading nor fires hooks such as Skill Scope's own Session start hook. Managed (policy) settings and the hooks of managed plugins still apply. `--system-prompt` replaces the default coding-agent prompt.
+- `--safe-mode` turns off the user's `CLAUDE.md`, Skills, plugins, hooks and MCP servers, and `--setting-sources user` loads no project or local settings, so neither changes the grading nor fires the user's hooks. Managed (policy) settings and the hooks of managed plugins still apply. `--system-prompt` replaces the default coding-agent prompt.
 - Default timeout 10 minutes; the child is killed when it is reached.
 - Success: exit code 0, stdout is one JSON object with `type: 'result'`, `subtype: 'success'`, `is_error: false` and a `structured_output`. The output is `structured_output`; usage is read from `modelUsage`, one entry per model (`inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`), keyed by the full model name the alias resolved to. Without `modelUsage`, usage is empty.
 
@@ -264,7 +274,8 @@ interface SkillResult {
   execution?: 'followed' | 'not_followed' | 'cannot_judge'; // only when used
   evidence: EventPath[];
   cannotJudgeCause?: CannotJudgeCause; // when any label is cannot_judge
-  quote?: string; // only when a problem is found and the Skill has quotable text: exact substring of its body or description; at most 1,000 characters
+  failure?: string; // only with grader_failed: what went wrong (1.6)
+  quote?: string; // only when a problem is found: the model's copy of the part of its body or description the problem concerns; at most 1,000 characters
   cause?: string; // only when a problem is found: the likely reason; at most 1,000 characters
   suggestion?: Suggestion; // only when a problem is found
 }
@@ -276,7 +287,8 @@ interface SubagentResult {
   execution?: 'done_well' | 'done_poorly' | 'cannot_judge'; // only when used
   evidence: EventPath[];
   cannotJudgeCause?: CannotJudgeCause;
-  quote?: string; // only when a problem is found and the Subagent has a description: exact substring of it
+  failure?: string; // only with grader_failed
+  quote?: string; // only when a problem is found: the model's copy of the part of its description the problem concerns; at most 1,000 characters
   cause?: string;
   suggestion?: Suggestion;
 }
@@ -286,10 +298,11 @@ interface RuleFileResult {
   reason: string; // overall reason, or the fixed text when the call failed
   instructions: InstructionResult[]; // [] only when the call failed
   cannotJudgeCause?: 'grader_failed';
+  failure?: string; // only with grader_failed
 }
 
 interface InstructionResult {
-  quote: string; // exact substring of the Rule File content
+  quote: string; // the model's copy of the instruction's wording in the Rule File content; at most 1,000 characters
   reason: string; // what the agent actually did
   adherence: 'followed' | 'violated' | 'not_applicable' | 'cannot_judge';
   evidence: EventPath[];
@@ -310,10 +323,10 @@ interface InstructionResult {
 | Module | Responsibility |
 | ------ | -------------- |
 | `result.ts` | Output and model-call types (types only) |
-| `targets.ts` | `pickTargets(session)`: the used Skills and Subagents with their pointers and sources, the offered-but-unused ones, and the first load of each Rule File, unless blank, with its boundary |
+| `targets.ts` | `pickTargets(session)`: the used Skills and Subagents with their pointers and sources, the offered-but-unused ones, and the first load of each Rule File, unless blank |
 | `render.ts` | `renderSession(session, level)`: the JSON lines of 2.1 with escaping and shortening; `toData(value)`: JSON with `<`, `>` and `&` escaped, used for every data block; `resolvePath(session, path)` for pointer checks |
 | `prompts.ts` | The system prompt, one template per call kind, `fill()`, the JSON schemas and `promptVersion` |
-| `validate.ts` | One function per call kind: check an `unknown` model output against the call's objects and return results, or report it invalid (per item for the unused call); works out a Skill's or Subagent's quotable text from the object and the Session and checks quotes against it or against the Rule File content; never throws; builds `grader_failed` results |
+| `validate.ts` | One function per call kind: check an `unknown` model output against the call's objects and return their results, with a `grader_failed` result and its `failure` for invalid output (per item for the unused call); never throws; builds the `grader_failed` results of rejected calls too |
 | `claude-cli.ts` | `callClaudeCli()`: arguments, temporary directory, spawn, timeout, parse of the CLI JSON |
 | `grade.ts` | `grade()`: ties the steps of section 2 together |
 | `index.ts` | Exports `grade`, `callClaudeCli` and the types |
@@ -349,12 +362,12 @@ packages/grader/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Targets: used Skills from the Session and from a linked Subagent Session, one per name, with sources; a Skill used only inside a Subagent and also offered is not unused; a Skill invoked but not offered is graded; used Subagents grouped by `subagentType`, a call without one ignored; offered minus used; absent offered lists and Rule Files give nothing (Antigravity); a Rule File reloaded mid-Session graded once with its first content and the first changed load's `eventIndex` as boundary, an identical reload ignored; a blank first load skipped even if a later load is not blank; `unlinkedSubagents` ignored | `packages/grader/src/targets.test.ts` |
+| Unit | Targets: used Skills from the Session and from a linked Subagent Session, one per name, with sources; a Skill used only inside a Subagent and also offered is not unused; a Skill invoked but not offered is graded; used Subagents grouped by `subagentType`, a call without one ignored; offered minus used; absent offered lists and Rule Files give nothing (Antigravity); a Rule File reloaded mid-Session with new content, or with identical content, graded once with its first content and no boundary; a blank first load skipped even if a later load is not blank; `unlinkedSubagents` ignored | `packages/grader/src/targets.test.ts` |
 | Unit | Render: one line per event with the right paths incl. nested Subagent events; interrupt and compaction lines with `before` and no `at`; `<`, `>`, `&` escaped so a Session holding `</session>` cannot close the tag; shortening levels 1 and 2 with markers; user and assistant text, tool inputs and the result at a Skill invocation's `eventIndex` (Antigravity-style `read_file` of a `SKILL.md`) never shortened; a tool call with no result; warnings, timestamps, usage and denials absent; `resolvePath` for valid, out-of-range, negative, non-integer and through-a-non-Subagent paths | `packages/grader/src/render.test.ts` |
-| Unit | Prompts: `promptVersion` is stable and 12 hex characters; every schema puts `reason` before its label and has no `reasoning` field; the used and unused schemas have optional `quote` and `cause`, and the instruction schema an optional `cause`, after the labels; `fill()` replaces in one pass, so Session text holding `{{session}}` or `{{unknown}}` is inserted as is, and an unknown placeholder in a template throws | `packages/grader/src/prompts.test.ts` |
-| Unit | Validate, per call kind: a valid output becomes results; `null`, `[]`, `'x'`, `{}` and evidence `[[1.5]]` or `[["0"]]` are invalid and never throw; each check in 1.5 has a failing case (unknown label, used label on an unused object and the reverse, bad pointer, pointer at or after a Rule File boundary, empty evidence where required, missing cause or suggestion on each problem label, text over 1,000 characters, quote not verbatim, no instructions for a non-blank file); `unwarranted` accepted for a Skill whose every use is `user`; a Rule File holding `<6.1.0` and `&&` accepts the decoded quote; a suggestion or cause without a problem is dropped; Skill and Subagent quotes: a used Skill's body from the meta user event linked to its call, from the meta event after a typed command, from the result of the call at the use, and from a use inside a Subagent Session accepted, its description accepted; a quote from a meta event before the use, from a meta event before the use that is linked to the use's call, from a non-meta user event after the use, from a meta event after a non-meta one, from other Session text or from another Skill's body rejected, as are the body of the other Skill of two parallel calls, a body linked to another call, an unlinked meta event after a Skill call, a non-meta event with the call's id and a linked event in another Session; a problem without a quote rejected when there is quotable text and accepted when there is none; any quote rejected when there is none; a quote without a problem dropped; `cannot_judge` needs no quote or cause; model `cannot_judge` gets `insufficient_evidence`; instructions that don't apply are kept as `not_applicable`; unused call: valid items kept, an invalid, missing or duplicated name fails alone, an unknown name ignored | `packages/grader/src/validate.test.ts` |
+| Unit | Prompts: `promptVersion` is stable and 12 hex characters; every schema puts `reason` before its label and has no `reasoning` field; the used and unused schemas have optional `quote` and `cause`, and the instruction schema an optional `cause`, after the labels; `fill()` replaces in one pass, so Session text holding `{{session}}` or `{{unknown}}` is inserted as is, and an unknown placeholder in a template throws; the unused task says that an object the user asked for by its name or a close variant is `missed` when, for that request, the agent used neither it nor a similar object and did the work itself, and is not missed when the agent used a similar object for that request; the Rule File task asks for quotes of at most 1,000 characters copied from the content and says nothing of a boundary; the Rule File task says that an instruction that forbids something is `followed` when the agent did not do the forbidden thing, citing what the agent did instead, and that `not_applicable` is for an instruction that requires or describes something the Session never called for | `packages/grader/src/prompts.test.ts` |
+| Unit | Validate, per call kind: a valid output becomes results; `null`, `[]`, `'x'`, `{}` and evidence `[[1.5]]` or `[["0"]]` give `grader_failed` results and never throw; each check in 1.5 has a failing case (unknown label, used label on an unused object and the reverse, bad pointer, empty evidence where required, missing cause or suggestion on each problem label, text over 1,000 characters, an empty, whitespace-only or over-long quote, no instructions for a non-blank file); a `grader_failed` result has the fixed `reason`, no `quote`, `cause` or `suggestion`, and a `failure` that names the field and the phrase of 1.6, one case per phrase and call kind, also for a missing or doubled unused item; no failure holds text of the output, also when its values and keys hold a marker; quotes not found in the source are accepted and stored as given: an instruction quote with a changed word, an ellipsis, a JSON escape or a joined hard-wrapped line, and Skill and Subagent quotes from other Session text, another Skill's body, a JSON escape or an object whose text the Session does not show; a quote of 1,000 characters accepted, and one of 1,001, empty, whitespace only, `null` or a number rejected, also on a result without a problem; an instruction quote of about 6,000 words rejected without throwing; `unwarranted` accepted for a Skill whose every use is `user`; a Rule File holding `<6.1.0` and `&&` accepts the decoded quote; a suggestion or cause without a problem is dropped; a problem without a quote accepted for every object; a quote without a problem dropped; `cannot_judge` needs no quote or cause; model `cannot_judge` gets `insufficient_evidence`; instructions that don't apply are kept as `not_applicable`; unused call: valid items kept, an invalid, missing or duplicated name fails alone, an unknown name ignored | `packages/grader/src/validate.test.ts` |
 | Unit | Claude CLI, with `fixtures/fake-claude.mjs`: arguments are exactly those of 2.2, the prompt arrives on stdin, the working directory is a fresh 0700 directory that is gone afterwards; success returns a `ModelResponse` with exactly the keys `output` and `usage`, and per-model usage; `modelUsage` absent gives `usage: []`; non-zero exit, timeout, missing command, a child that exits without reading a large stdin (EPIPE), non-JSON stdout, stdout `[]` or `null`, `is_error: true`, `subtype: 'error_max_turns'` with `is_error: false`, a `subtype` outside `/^[a-z_]{1,40}$/` and missing `structured_output` reject with fixed messages; a fake key in `ANTHROPIC_API_KEY`, echoed by the fake to stderr, to non-JSON stdout and as an extra field of the success JSON, appears in no `ModelResponse` and no rejection message | `packages/grader/src/claude-cli.test.ts` |
-| Unit | Grade, with a fake `ModelCall`: one call per used Skill, used Subagent and Rule File plus one unused call; an Antigravity Session (no offered lists, no Rule Files, `source: 'unknown'`) grades only used objects; Skills that were never relevant come back `not_relevant`; one call rejecting and another returning invalid output affect only their own objects; a `grader_failed` Skill has `execution: 'cannot_judge'` and a `grader_failed` Rule File has the fixed `reason`; usage summed per model incl. calls with invalid output; a too-long Session is skipped with no calls; a Session with no objects makes no calls; a blank Rule File makes no call and no result; Session warnings are not in any prompt; `grader.model` and `promptVersion` set; results hold no text of a planted Session marker; a `grader_failed` result has no `quote` or `cause` | `packages/grader/src/grade.test.ts` |
-| Integration | The Claude Code and Antigravity fixtures of `@skill-scope/session-reader`, read by the real readers and graded with a fake `ModelCall` that answers from the request: the expected objects are graded and every pointer the fake cites from the rendered Session validates; a `not_followed` answer for `supermatt:grilling` quoting its body from the fixture keeps the quote, and no prompt's objects block holds a Skill body | `packages/grader/src/grade.test.ts` |
+| Unit | Grade, with a fake `ModelCall`: one call per used Skill, used Subagent and Rule File plus one unused call; an Antigravity Session (no offered lists, no Rule Files, `source: 'unknown'`) grades only used objects; Skills that were never relevant come back `not_relevant`; one call rejecting and another returning invalid output affect only their own objects; a `grader_failed` Skill has `execution: 'cannot_judge'` and a `grader_failed` Rule File has the fixed `reason`; usage summed per model incl. calls with invalid output; a too-long Session is skipped with no calls; a Session with no objects makes no calls; a blank Rule File makes no call and no result; Session warnings are not in any prompt; `grader.model` and `promptVersion` set; results hold no text of a planted Session marker; a `grader_failed` result has no `quote` or `cause`, and its `failure` is `model call failed` for a rejected call and the field and phrase of 1.6 for invalid output, with no Session text, model text or error message in it; a Rule File reloaded with new content gets the whole Session like every other call, no boundary in its data, and its pointers after the reload are kept | `packages/grader/src/grade.test.ts` |
+| Integration | The Claude Code and Antigravity fixtures of `@skill-scope/session-reader`, read by the real readers and graded with a fake `ModelCall` that answers from the request: the expected objects are graded and every pointer the fake cites from the rendered Session validates; a `not_followed` answer for `supermatt:grilling` quoting its body from the fixture keeps the quote, one quoting a user prompt of the fixture keeps that quote as given, and no prompt's objects block holds a Skill body; the reloaded `CLAUDE.md` of the fixture gets the whole Session and no boundary | `packages/grader/src/grade.test.ts` |
 
 No test runs the real `claude` CLI or a model.
