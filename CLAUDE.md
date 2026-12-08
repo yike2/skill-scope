@@ -30,24 +30,19 @@ These come first. When another rule or a skill pulls toward more, they win.
 ## Architecture decisions
 
 - **Two run modes.**
-  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the Session
-    Reader and the Grader directly; results stay in the local store; no background process.
-  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The CLI logs in
-    through the browser to get a token; the daemon registers with the team server, queues each
-    finished Session, runs Session Reader → Grader, enforces the spending cap and uploads results
-    read from the local store.
+  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the `packages/core` pipeline; results stay in the local store; no background process.
+  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The CLI logs in through the browser to get a token; the daemon registers with the team server and uploads results read from the local store. Grading is still started by hand; the daemon never starts grading itself.
 - **Grading is local.** The Grader runs on the user's machine with the user's own model key.
 - **Raw Sessions never leave the machine.** The server receives only Evaluation Results and
   excerpts the user explicitly approved. Never design a code path that uploads raw Session
   content, code or model keys.
-- **Versions are recorded at Session start** by a hook (Skill, Subagent and Rule File versions).
-  Sessions from before installation are not processed.
+- **Grading is started by hand** in both run modes; starting it is the user's consent. There is no user picking of Sessions and no automatic pick-up of finished Sessions. Each run selects local Sessions newest first, skips Sessions older than N days, Sessions whose log changed in the last K minutes and Sessions already graded, and grades at most M (defaults 7 days, 30 minutes, 20; all configurable). Each Session is graded once, as a whole.
+- **Skill Scope provides the pipeline; the CLI calls it.** `packages/core` runs Session selection → Session Reader → Grader → storage adapter. The storage adapter interface (has this Session been graded; save its Evaluation Results, which marks it graded) keeps every Session id graded at most once. Skill Scope defines the interface and an in-memory version for tests; the real storage and the CLI are built separately.
 - **Agents:** Claude Code and Antigravity for now; the PRD lists the longer-term batch. Other
   agents plug in later as another plain Session Reader function returning the same `Session`
   shape (`docs/tech/session-reader.md`), so keep agent-specific parsing inside that agent's
   Session Reader.
-- Agent log formats and hook mechanisms are not stable public interfaces; treat parsing as
-  fallible and test Session Readers against real logs.
+- Agent log formats are not stable public interfaces; treat parsing as fallible and test Session Readers against real logs.
 
 ## Tech stack
 
@@ -108,9 +103,7 @@ There is no build step: packages export their TypeScript source directly
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
   commit with the reason in the message.
-- Test data must include items that should be filtered out, not only the happy path: e.g.
-  Sessions from before installation, Skills that were never relevant, instructions in a Rule File
-  that don't apply, malformed log lines, excerpts the user did not approve.
+- Test data must include items that should be filtered out, not only the happy path: e.g. Sessions that are too old, already graded or changed too recently, Skills that were never relevant, instructions in a Rule File that don't apply, malformed log lines, excerpts the user did not approve.
 
 ## Feature workflow
 

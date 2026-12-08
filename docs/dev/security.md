@@ -23,7 +23,7 @@ with `0600` permissions. Model keys are never uploaded.
 
 **A05 Injection**
 Parameterized SQL only, in both the local SQLite store and server Postgres. No shell
-interpolation of Session paths in hooks or Session Readers. Session content passed to the Grader is
+interpolation of Session paths in Session Readers or the CLI. Session content passed to the Grader is
 untrusted input (prompt injection) and must not drive tool calls or uploads.
 
 **A06 Insecure Design**
@@ -35,8 +35,7 @@ Browser-based CLI login issues scoped, expiring, revocable tokens. Daemon regist
 to a user and team.
 
 **A08 Software or Data Integrity Failures**
-Hooks installed into agent config are minimal, idempotent and fully removable, and never
-overwrite the user's existing hooks. The server validates the shape of every uploaded payload.
+The server validates the shape of every uploaded payload.
 
 **A09 Security Logging and Alerting Failures**
 Log events (login, registration, upload, failures), never Session content, prompts, code, tokens
@@ -44,8 +43,7 @@ or keys. Log auth failures and cross-team access attempts on the server.
 
 **A10 Mishandling of Exceptional Conditions**
 Session Reader parse failures: malformed lines are skipped with warnings; the whole Session is
-skipped only when its main log cannot be read; partial raw data is never uploaded. Hooks must
-never block, slow down or crash the agent; errors are caught and logged locally.
+skipped only when its main log cannot be read; partial raw data is never uploaded.
 
 ## Review checklist (Definition of Done)
 
@@ -53,5 +51,4 @@ never block, slow down or crash the agent; errors are caught and logged locally.
 - [ ] Server queries are scoped by team; new endpoints check authorization
 - [ ] All SQL is parameterized; no shell string interpolation of external input
 - [ ] No secrets or Session content in logs, errors, tests or fixtures
-- [ ] Hook changes are idempotent, removable and fail without affecting the agent
 - [ ] New or bumped dependencies are pinned, at least two weeks old, and `pnpm audit` is clean
