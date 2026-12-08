@@ -121,7 +121,7 @@ A warning holds a 1-based line number (absent for file-level warnings) and a sho
 | An empty `<slug>/` folder | Nothing returned, no warning |
 | Projects folder missing | Empty list, no warning |
 | Projects folder cannot be read for another reason (e.g. it is a file) | The function rejects. The message names the path and error code only |
-| A `<slug>/` folder that cannot be read | Skipped, warning naming the folder path and error code only |
+| A `<slug>/` folder that cannot be read | Skipped, warning with a short fixed reason and the error code (`cannot read project folder: EACCES`), never the path |
 
 Paths come back sorted, so the result is stable. The listing never opens a Session log, so no warning can hold Session content.
 
