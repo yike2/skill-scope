@@ -24,8 +24,19 @@ function errorCode(error: unknown): string {
   return 'unknown';
 }
 
+/** Removes terminal control characters except `\n` and `\t`: other C0 (incl. ESC and `\r`), DEL and C1. */
+function stripControlChars(text: string): string {
+  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f
+  return text.replace(/[^\P{Cc}\t\n]/gu, '');
+}
+
 /** Runs one command and returns its exit code. Never throws. */
-export async function main(args: string[], io: CliIo): Promise<number> {
+export async function main(args: string[], rawIo: CliIo): Promise<number> {
+  const io: CliIo = {
+    ...rawIo,
+    stdout: (text) => rawIo.stdout(stripControlChars(text)),
+    stderr: (text) => rawIo.stderr(stripControlChars(text)),
+  };
   const parsed = parseCliArgs(args);
   if (parsed.kind === 'help') {
     io.stdout(USAGE);
