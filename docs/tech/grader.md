@@ -8,7 +8,7 @@ The Grader takes one `Session` from a Session Reader and returns the Evaluation 
 
 | Does | Does not |
 | ---- | -------- |
-| Pick the Skills, Subagents and Rule Files to grade from one `Session` | Find or read Session logs (Session Reader), or skip Sessions from before installation (CLI / daemon) |
+| Pick the Skills, Subagents and Rule Files to grade from one `Session` | Find or read Session logs (Session Reader), or select which Sessions to grade (Session selection in `packages/core`) |
 | Render the Session as data for the model, shortening it when it is too long | Store results, or merge them across Sessions (`docs/tech/report.md`) |
 | Make one model call per graded object, plus one combined call for offered-but-unused Skills and Subagents | Enforce a spending cap, retry, vote or run calls in parallel |
 | Check every model output in code (labels, pointers, quotes, lengths) and turn failures into `cannot_judge` | Split a Rule File into instructions itself (the model reads the file whole) |
@@ -185,7 +185,7 @@ stdin: <user prompt>
 ```
 
 - Spawned without a shell, arguments as an array, environment inherited. The working directory is a fresh directory from `fs.mkdtemp` (mode 0700), removed after the call. The user prompt goes through stdin because one argument is limited to 128 KiB on Linux.
-- `--safe-mode` turns off the user's `CLAUDE.md`, Skills, plugins, hooks and MCP servers, and `--setting-sources user` loads no project or local settings, so neither changes the grading nor fires hooks such as Skill Scope's own Session start hook. Managed (policy) settings and the hooks of managed plugins still apply. `--system-prompt` replaces the default coding-agent prompt.
+- `--safe-mode` turns off the user's `CLAUDE.md`, Skills, plugins, hooks and MCP servers, and `--setting-sources user` loads no project or local settings, so neither changes the grading nor fires the user's hooks. Managed (policy) settings and the hooks of managed plugins still apply. `--system-prompt` replaces the default coding-agent prompt.
 - Default timeout 10 minutes; the child is killed when it is reached.
 - Success: exit code 0, stdout is one JSON object with `type: 'result'`, `subtype: 'success'`, `is_error: false` and a `structured_output`. The output is `structured_output`; usage is read from `modelUsage`, one entry per model (`inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`), keyed by the full model name the alias resolved to. Without `modelUsage`, usage is empty.
 

@@ -1372,7 +1372,7 @@ describe('listClaudeCodeSessions', () => {
   });
 
   it.skipIf(asRoot)(
-    'CC-91 skips an unreadable project folder with a warning naming only the folder and code',
+    'CC-91 skips an unreadable project folder with a warning holding only a fixed reason and the code',
     async () => {
       const projects = join(await tempDir('cc-list-'), 'projects');
       await put(projects, `-home-user-locked/${S1}.jsonl`);
@@ -1385,7 +1385,7 @@ describe('listClaudeCodeSessions', () => {
 
         expect(result).toEqual({
           paths: [open],
-          warnings: [{ reason: `cannot read project folder ${locked}: EACCES` }],
+          warnings: [{ reason: 'cannot read project folder: EACCES' }],
         });
         expect(JSON.stringify(result.warnings)).not.toContain(MARKER);
       } finally {

@@ -8,11 +8,11 @@ A Session Reader turns one agent's Session log into one agent-independent `Sessi
 
 | Does | Does not |
 | ---- | -------- |
-| Read one Session whose path the caller gives | Select which listed Sessions to grade, or skip Sessions from before installation (core) |
+| Read one Session whose path the caller gives | Select which listed Sessions to grade (Session selection in `packages/core`) |
 | List the paths of the main Claude Code Session logs (1.8) | List Session logs of other agents (a later Session Reader function) |
 | Convert the agent's records into the common `Session` shape | Decide which part of a Session concerns which Skill, Subagent or Rule File (Grader) |
 | Nest each Subagent's Session under the tool call that spawned it | Pick out the individual instructions in a Rule File (Grader) |
-| Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Record versions of Skills, Subagents or Rule Files (the Session start hook) |
+| Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Track versions separately: the content the log shows is what the agent saw |
 | Skip bad lines and unknown records, and report them as warnings | Read files outside the agent's own Session log (no `SKILL.md`, no Claude Code `tool-results/`) |
 
 The Session Reader never sends anything over the network. Its output stays on the user's machine.
@@ -121,7 +121,7 @@ A warning holds a 1-based line number (absent for file-level warnings) and a sho
 | An empty `<slug>/` folder | Nothing returned, no warning |
 | Projects folder missing | Empty list, no warning |
 | Projects folder cannot be read for another reason (e.g. it is a file) | The function rejects. The message names the path and error code only |
-| A `<slug>/` folder that cannot be read | Skipped, warning naming the folder path and error code only |
+| A `<slug>/` folder that cannot be read | Skipped, warning with a short fixed reason and the error code (`cannot read project folder: EACCES`), never the path |
 
 Paths come back sorted, so the result is stable. The listing never opens a Session log, so no warning can hold Session content.
 
@@ -371,7 +371,7 @@ packages/session-reader/
 | ---- | -------- | -------- |
 | Unit | `readJsonl`: 1-based line numbers with blank lines counted, CRLF, trailing newline, whitespace-only lines skipped silently, invalid JSON and non-object lines become warnings, missing file rejects | `packages/session-reader/src/jsonl.test.ts` |
 | Unit | Claude Code: required fields and event order; one `AssistantEvent` and usage taken once per `message.id`, also when tool results sit between its records; tool results and denials matched by id; interrupts; compaction with summary; Rule File loads incl. a changed Rule File reloaded mid-Session; offered Skills and Subagents incl. removals; every Skill invocation source and every non-invocation in 1.4; a user event keeps the id of the tool call that injected it, also for parallel calls and in a Subagent Session, and unlinked events have none; Subagent linking and the unlinked cases; every record in 2.3 skipped without a warning; optional fields are empty arrays, not absent, in a minimal Session; each malformed case gives one warning with the right line and the rest still parses | `packages/session-reader/src/claude-code.test.ts` |
-| Unit | Claude Code listing, in temporary folders built by the test: main logs across several project folders; Subagent logs, meta files, `tool-results/` files, non-`.jsonl` files, a folder named `*.jsonl`, files directly in the projects folder and symlinked folders and logs left out; nothing inside a Session folder is opened; empty project folder; missing projects folder; projects folder that is a file rejects; unreadable project folder skipped with a warning that names only the folder and error code; sorted output; default folder under `HOME` | `packages/session-reader/src/claude-code.test.ts` |
+| Unit | Claude Code listing, in temporary folders built by the test: main logs across several project folders; Subagent logs, meta files, `tool-results/` files, non-`.jsonl` files, a folder named `*.jsonl`, files directly in the projects folder and symlinked folders and logs left out; nothing inside a Session folder is opened; empty project folder; missing projects folder; projects folder that is a file rejects; unreadable project folder skipped with a warning that holds a fixed reason and the error code, no path; sorted output; default folder under `HOME` | `packages/session-reader/src/claude-code.test.ts` |
 | Unit | Antigravity: `transcript_full.jsonl` is read, not `transcript.jsonl`; `USER_REQUEST` extraction; tool call ids unique when `step_index` repeats; positional results incl. `ERROR` and `RUNNING`; `CHECKPOINT` compaction; Skill reads by `read_file`, `cat` and `Get-Content`, slash command as `user`, and the non-invocations (`references/` files, `ls`, `grep`, `/<name>` with no read); Subagent linked only through `invoke_subagent`; missing child; optional fields other than `skillInvocations` and `compactions` absent | `packages/session-reader/src/antigravity.test.ts` |
 | Unit | Privacy, both readers: warnings and rejection messages hold no Session text; decoy markers never appear in the output; `session_context` is not copied | both reader test files |
 

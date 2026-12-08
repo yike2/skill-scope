@@ -3,3 +3,5 @@ node_modules/
 coverage/
 dist/
 .claude/settings.local.json
+.feature/
+.mcp-fixtures.db

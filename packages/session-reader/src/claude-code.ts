@@ -445,7 +445,7 @@ export async function listClaudeCodeSessions(
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch (error) {
-      warnings.push({ reason: `cannot read project folder ${dir}: ${errorCode(error)}` });
+      warnings.push({ reason: `cannot read project folder: ${errorCode(error)}` });
       continue;
     }
     for (const entry of entries) {
