@@ -70,8 +70,8 @@ pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 
-pnpm exec vitest run packages/core/src/index.test.ts   # single file
-pnpm exec vitest run -t "greets by name"               # single test by name
+pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
+pnpm exec vitest run -t "SEL-01"                                 # single test by name
 ```
 
 There is no build step: packages export their TypeScript source directly
