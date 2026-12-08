@@ -1283,6 +1283,43 @@ describe('readClaudeCodeSession', () => {
         expect('toolCallId' in e).toBe(false);
       }
     });
+
+    it('CC-86 keeps a Rule File whose non-blank lines are all @ imports, like any other', async () => {
+      const file = (path: string, type: string, content: string) => ({ path, type, content });
+      const files = [
+        // Only an import, as a ~/.claude/CLAUDE.md that holds @AGENTS.md.
+        file('/home/user/.claude/CLAUDE.md', 'User', '@AGENTS.md'),
+        // The imported file, logged as its own entry.
+        file('/home/user/.claude/AGENTS.md', 'User', '# Agents\n\n- Placeholder user rule.'),
+        // Imports mixed with other text.
+        file('/home/user/example/CLAUDE.md', 'Project', '- @GLOSSARY.md: placeholder terms.'),
+        // Only imports, with blank lines, padding and a CRLF line ending.
+        file('/home/user/example/e/CLAUDE.md', 'Project', '\n@docs/a.md\n\n  @~/b.md \n'),
+        file('/home/user/example/f/CLAUDE.md', 'Project', '@AGENTS.md\r\n'),
+        file('/home/user/example/a/CLAUDE.md', 'Project', '@docs/prd.md\n- Placeholder rule.'),
+        file('/home/user/example/b/CLAUDE.md', 'Project', 'Ask @teammate-1 first.'),
+        file('/home/user/example/c/CLAUDE.md', 'Project', '@docs/prd.md for the product'),
+        // A blank file.
+        file('/home/user/example/d/CLAUDE.md', 'Project', ' \n'),
+      ];
+      const { path } = await tempSession([
+        prompt(1),
+        envelope(2, { type: 'attachment', attachment: { type: 'instructions', files } }),
+      ]);
+
+      const s = await readClaudeCodeSession(path);
+
+      expect(s.warnings).toEqual([]);
+      expect(s.ruleFiles).toEqual(
+        files.map(({ path: p, type, content }) => ({
+          path: p,
+          kind: type,
+          content,
+          timestamp: ts(2),
+          eventIndex: 1,
+        })),
+      );
+    });
   });
 });
 

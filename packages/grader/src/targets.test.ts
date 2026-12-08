@@ -295,20 +295,19 @@ describe('Rule Files', () => {
         contentHash: sha256('- Prefer small commits.\n- Keep it short.\n'),
       },
     ]);
-    expect(targets.ruleFiles.every((r) => r.boundary === undefined)).toBe(true);
+    expect(targets.ruleFiles.every((r) => !('boundary' in r))).toBe(true);
   });
 
-  it('T1.12 grades a Rule File reloaded with new content on its first load, with a boundary', () => {
+  it('T1.12 grades a Rule File reloaded with new content once, on its first load, with no boundary', () => {
     const s = session(events(14), {
       ruleFiles: [load('/repo/CLAUDE.md', 'v1 rules', 0), load('/repo/CLAUDE.md', 'v2 rules', 12)],
     });
 
-    expect(pickTargets(s).ruleFiles).toEqual([
+    expect(pickTargets(s).ruleFiles).toStrictEqual([
       {
         path: '/repo/CLAUDE.md',
         content: 'v1 rules',
         contentHash: sha256('v1 rules'),
-        boundary: 12,
       },
     ]);
   });
@@ -329,10 +328,9 @@ describe('Rule Files', () => {
 
     expect(claude?.path).toBe('/repo/CLAUDE.md');
     expect(claude?.content).toBe(v1);
-    expect(claude?.boundary).toBe(12);
     expect(memory?.path).toBe('/repo/MEMORY.md');
-    expect(memory?.boundary).toBeUndefined();
     expect(rest).toEqual([]);
+    for (const target of [claude, memory]) expect(target && 'boundary' in target).toBe(false);
   });
 
   it('T1.14 skips a Rule File whose first load is blank, even if a later load is not', () => {

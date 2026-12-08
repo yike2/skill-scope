@@ -127,7 +127,7 @@ const MEMORY_MD = '/home/u/MEMORY.md';
 /**
  * Claude Code-style, 25 events: Skills alpha (used by the model at [2] and [6]) and beta (asked for
  * by the user at [4]), Subagent explorer ([3]), unused Skill gamma and Subagent reviewer,
- * CLAUDE.md (reloaded with new content at 23, so boundary 23) and MEMORY.md.
+ * CLAUDE.md (reloaded with new content at BOUNDARY, 23) and MEMORY.md.
  */
 function ccSession(): Session {
   const child = session([user('Explore the repo.', true), assistant('Found three files.')]);
@@ -162,14 +162,14 @@ function ccSession(): Session {
 interface Known {
   skills: string[];
   subagents: string[];
-  ruleFiles: { path: string; quote: string; boundary?: number }[];
+  ruleFiles: { path: string; quote: string }[];
 }
 
 const CC_KNOWN: Known = {
   skills: [ALPHA.name, BETA.name, GAMMA.name],
   subagents: [AGENT_X.name, AGENT_Y.name],
   ruleFiles: [
-    { path: CLAUDE_MD, quote: 'Always run the linter.', boundary: BOUNDARY },
+    { path: CLAUDE_MD, quote: 'Always run the linter.' },
     { path: MEMORY_MD, quote: 'Prefer small commits.' },
   ],
 };
@@ -270,7 +270,6 @@ function validOutput(request: ModelRequest, known: Known): unknown {
     case 'rule_file': {
       const rule = known.ruleFiles.find((r) => task.includes(r.path));
       if (rule === undefined) throw new Error('request for an unknown Rule File');
-      const { boundary } = rule;
       return {
         reason: 'The file was kept.',
         instructions: [
@@ -278,7 +277,7 @@ function validOutput(request: ModelRequest, known: Known): unknown {
             quote: rule.quote,
             reason: 'Kept throughout.',
             adherence: 'followed',
-            evidence: paths.filter((p) => boundary === undefined || (p[0] ?? 0) < boundary),
+            evidence: paths,
           },
         ],
       };
@@ -330,7 +329,9 @@ function targets(results: EvaluationResult[]): EvaluationResult['target'][] {
   return results.map((r) => r.target);
 }
 
-function failedUsed(kind: 'skill' | 'subagent', name: string) {
+const CALL_FAILED = 'model call failed';
+
+function failedUsed(kind: 'skill' | 'subagent', name: string, failure: string) {
   return {
     target: { kind, name },
     reason: GRADER_FAILED_REASON,
@@ -338,16 +339,28 @@ function failedUsed(kind: 'skill' | 'subagent', name: string) {
     execution: 'cannot_judge',
     evidence: [],
     cannotJudgeCause: 'grader_failed',
+    failure,
   };
 }
 
-function failedUnused(kind: 'skill' | 'subagent', name: string) {
+function failedUnused(kind: 'skill' | 'subagent', name: string, failure: string) {
   return {
     target: { kind, name },
     reason: GRADER_FAILED_REASON,
     invocation: 'cannot_judge',
     evidence: [],
     cannotJudgeCause: 'grader_failed',
+    failure,
+  };
+}
+
+function failedRule(path: string, content: string, failure: string) {
+  return {
+    target: { kind: 'rule_file', path, contentHash: sha256(content) },
+    reason: GRADER_FAILED_REASON,
+    instructions: [],
+    cannotJudgeCause: 'grader_failed',
+    failure,
   };
 }
 
@@ -435,6 +448,7 @@ describe('calls and results', () => {
       'rule_file',
       'rule_file',
     ]);
+    // Every call gets the whole Session, also the call of the reloaded CLAUDE.md (T6.30).
     for (const request of model.requests) {
       expect(sessionBlock(request.prompt)).toBe(renderSession(s, 0));
       expect(count(request.prompt, '</session>')).toBe(1);
@@ -483,10 +497,10 @@ describe('calls and results', () => {
     expect(claude).toContain(CLAUDE_MD);
     expect(claude).toContain('Always run the linter.');
     expect(claude).not.toContain('Never run the linter.');
-    expect(claude).toMatch(new RegExp(`\\b${BOUNDARY}\\b`));
+    expect(claude).not.toContain('boundary');
   });
 
-  it('T6.5 normalises Rule File line endings before sending and checking quotes', async () => {
+  it('T6.5 normalises Rule File line endings before sending and hashing', async () => {
     const s = session([user('Go.'), assistant('Done.')], {
       ruleFiles: [load(CLAUDE_MD, 'Line one.\r\nLine two.\r\n', 0)],
     });
@@ -658,9 +672,9 @@ describe('failures', () => {
 
     expect(targets(output.results)).toEqual(CC_TARGETS);
     const [alpha, beta, agentX, gamma, agentY, claude, memory] = output.results;
-    expect(alpha).toEqual(failedUsed('skill', ALPHA.name));
-    expect(gamma).toEqual(failedUnused('skill', GAMMA.name));
-    expect(agentY).toEqual(failedUnused('subagent', AGENT_Y.name));
+    expect(alpha).toEqual(failedUsed('skill', ALPHA.name, 'invocation: not an allowed label'));
+    expect(gamma).toEqual(failedUnused('skill', GAMMA.name, CALL_FAILED));
+    expect(agentY).toEqual(failedUnused('subagent', AGENT_Y.name, CALL_FAILED));
     for (const kept of [beta, agentX, claude, memory]) {
       expect(kept?.cannotJudgeCause).toBeUndefined();
     }
@@ -685,18 +699,9 @@ describe('failures', () => {
     const output = graded(await grade(s, { model: MODEL, callModel: model.callModel }));
 
     expect(output.results).toEqual([
-      failedUsed('skill', ALPHA.name),
-      failedUsed('subagent', AGENT_X.name),
-      {
-        target: {
-          kind: 'rule_file',
-          path: CLAUDE_MD,
-          contentHash: sha256('Always run the linter.'),
-        },
-        reason: GRADER_FAILED_REASON,
-        instructions: [],
-        cannotJudgeCause: 'grader_failed',
-      },
+      failedUsed('skill', ALPHA.name, CALL_FAILED),
+      failedUsed('subagent', AGENT_X.name, CALL_FAILED),
+      failedRule(CLAUDE_MD, 'Always run the linter.', CALL_FAILED),
     ]);
     expect(output.usage).toEqual([]);
   });
@@ -734,8 +739,10 @@ describe('failures', () => {
       { model: 'm1', input: 11, output: 22, cacheRead: 33, cacheWrite: 44 },
       m2,
     ]);
-    expect(output.results[1]).toEqual(failedUsed('skill', BETA.name));
-    expect(output.results[3]?.cannotJudgeCause).toBe('grader_failed');
+    expect(output.results[1]).toEqual(
+      failedUsed('skill', BETA.name, 'invocation: not an allowed label'),
+    );
+    expect(output.results[3]).toEqual(failedRule(CLAUDE_MD, 'Always run the linter.', CALL_FAILED));
   });
 });
 
@@ -866,6 +873,40 @@ describe('data handling', () => {
     expect(JSON.stringify(output)).not.toContain(marker);
   });
 
+  it('T6.31 gives each grader_failed result a failure with no Session text, model text or error', async () => {
+    const marker = 'SESSION-MARKER-7e20';
+    const s = ccSession();
+    s.events[0] = user(`Please add a feature. ${marker}`);
+    const model = fakeModel((request) => {
+      const kind = kindOf(request);
+      if (kind === 'subagent') throw new Error(`model call failed near ${marker}`);
+      if (kind === 'unused') return respond({ items: marker });
+      if (kind === 'rule_file') {
+        return respond({
+          reason: marker,
+          instructions: [{ quote: marker, reason: marker, adherence: marker, evidence: [[0]] }],
+        });
+      }
+      if (subject(request, [ALPHA.name, BETA.name]) === ALPHA.name) {
+        return respond({ reason: marker, invocation: marker, execution: 'followed', evidence: [] });
+      }
+      return respond(validOutput(request, CC_KNOWN));
+    });
+
+    const output = graded(await grade(s, { model: MODEL, callModel: model.callModel }));
+
+    expect(output.results.map((r) => r.failure)).toEqual([
+      'invocation: not an allowed label',
+      undefined,
+      CALL_FAILED,
+      'items: not an array',
+      'items: not an array',
+      'instructions[0].adherence: not an allowed label',
+      'instructions[0].adherence: not an allowed label',
+    ]);
+    expect(JSON.stringify(output)).not.toContain(marker);
+  });
+
   it('T6.19 writes nothing to the console or stderr, also when calls fail', async () => {
     const spies = consoleSpies();
     const model = fakeModel((request) => {
@@ -987,7 +1028,7 @@ describe('quote and cause', () => {
           reason: 'One instruction was broken.',
           instructions: [
             {
-              quote: 'Never lint.',
+              quote: ' \n ',
               reason: 'No linter run at [1].',
               adherence: 'violated',
               evidence: [[1]],
@@ -1003,14 +1044,11 @@ describe('quote and cause', () => {
     const output = graded(await grade(ccSession(), { model: MODEL, callModel: model.callModel }));
 
     const [alpha, , , gamma, , claude] = output.results;
-    expect(alpha).toEqual(failedUsed('skill', ALPHA.name));
-    expect(gamma).toEqual(failedUnused('skill', GAMMA.name));
-    expect(claude).toEqual({
-      target: { kind: 'rule_file', path: CLAUDE_MD, contentHash: sha256('Always run the linter.') },
-      reason: GRADER_FAILED_REASON,
-      instructions: [],
-      cannotJudgeCause: 'grader_failed',
-    });
+    expect(alpha).toEqual(failedUsed('skill', ALPHA.name, 'suggestion: missing on a problem'));
+    expect(gamma).toEqual(failedUnused('skill', GAMMA.name, 'items[0].evidence: empty'));
+    expect(claude).toEqual(
+      failedRule(CLAUDE_MD, 'Always run the linter.', 'instructions[0].quote: whitespace only'),
+    );
     for (const result of [alpha, gamma, claude]) {
       expect(result && 'quote' in result).toBe(false);
       expect(result && 'cause' in result).toBe(false);
@@ -1049,6 +1087,44 @@ describe('quote and cause', () => {
   });
 });
 
+describe('reloaded Rule File', () => {
+  it('T6.30 sends a reloaded Rule File the whole Session and keeps its pointers after the reload', async () => {
+    const s = ccSession();
+    const model = fakeModel((request) => {
+      if (kindOf(request) !== 'rule_file') return respond(validOutput(request, CC_KNOWN));
+      // Every pointer of the rendered Session, those after the reload at BOUNDARY included.
+      const quote =
+        subject(request, [CLAUDE_MD, MEMORY_MD]) === CLAUDE_MD
+          ? 'Always run the linter.'
+          : 'Prefer small commits.';
+      return respond({
+        reason: 'The file was kept.',
+        instructions: [
+          {
+            quote,
+            reason: 'Kept throughout.',
+            adherence: 'followed',
+            evidence: atPaths(request.prompt),
+          },
+        ],
+      });
+    });
+
+    const output = graded(await grade(s, { model: MODEL, callModel: model.callModel }));
+
+    const claudeCall = model.requests.find(
+      (r) => kindOf(r) === 'rule_file' && subject(r, [CLAUDE_MD, MEMORY_MD]) === CLAUDE_MD,
+    );
+    expect(sessionBlock(claudeCall?.prompt ?? '')).toBe(renderSession(s, 0));
+    expect(taskText(claudeCall?.prompt ?? '')).not.toContain('boundary');
+    const claude = output.results[5];
+    expect(claude?.cannotJudgeCause).toBeUndefined();
+    const evidence = claude && 'instructions' in claude ? claude.instructions[0]?.evidence : [];
+    expect(evidence).toContainEqual([BOUNDARY]);
+    expect(evidence).toContainEqual([BOUNDARY + 1]);
+  });
+});
+
 describe('integration with the Session Readers', () => {
   const fixtures = fileURLToPath(new URL('../../session-reader/fixtures/', import.meta.url));
 
@@ -1071,7 +1147,7 @@ describe('integration with the Session Readers', () => {
       ],
       subagents: (s.subagentsOffered ?? []).map((o) => o.name),
       ruleFiles: [
-        { path: claudeMd, quote: '# Placeholder project rules v1', boundary: 39 },
+        { path: claudeMd, quote: '# Placeholder project rules v1' },
         { path: memoryMd, quote: 'Placeholder memory entry.' },
       ],
     });
@@ -1119,7 +1195,8 @@ describe('integration with the Session Readers', () => {
     expect(claudeTask).toContain(claudeMd);
     expect(claudeTask).toContain('Placeholder project rules v1');
     expect(claudeTask).not.toContain('Placeholder project rules v2');
-    expect(claudeTask).toMatch(/\b39\b/);
+    expect(claudeTask).not.toContain('boundary');
+    expect(sessionBlock(model.requests[7]?.prompt ?? '')).toBe(renderSession(s, 0));
   });
 
   it('T6.21 grades the Antigravity fixture', async () => {
@@ -1165,11 +1242,7 @@ describe('integration with the Session Readers', () => {
       ],
       subagents: (s.subagentsOffered ?? []).map((o) => o.name),
       ruleFiles: [
-        {
-          path: '/home/user/example/CLAUDE.md',
-          quote: '# Placeholder project rules v1',
-          boundary: 39,
-        },
+        { path: '/home/user/example/CLAUDE.md', quote: '# Placeholder project rules v1' },
         {
           path: '/home/user/.claude/projects/-home-user-example/memory/MEMORY.md',
           quote: 'Placeholder memory entry.',
@@ -1215,11 +1288,15 @@ describe('integration with the Session Readers', () => {
     });
   });
 
-  it('T6.26 fails only the Skill whose quote is a user prompt of the fixture', async () => {
+  it('T6.26 keeps a quote that is a user prompt of the fixture as given', async () => {
     const { output } = await gradeFixture(notFollowed('Placeholder prompt one.'));
 
-    expect(output.results[0]).toEqual(failedUsed('skill', GRILLING));
-    expect(output.results.slice(1).filter((r) => r.cannotJudgeCause !== undefined)).toEqual([]);
+    expect(output.results.filter((r) => r.cannotJudgeCause !== undefined)).toEqual([]);
+    expect(output.results[0]).toMatchObject({
+      target: { kind: 'skill', name: GRILLING },
+      execution: 'not_followed',
+      quote: 'Placeholder prompt one.',
+    });
   });
 
   it('T6.27 sends no Skill body of the fixture in any objects block', async () => {

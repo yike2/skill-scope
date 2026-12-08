@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   RULE_FILE_SCHEMA,
+  RULE_FILE_TEMPLATE,
+  SYSTEM_PROMPT,
   UNUSED_SCHEMA,
+  UNUSED_TEMPLATE,
   USED_SKILL_SCHEMA,
   USED_SUBAGENT_SCHEMA,
   fill,
@@ -128,6 +131,49 @@ describe('quote and cause', () => {
   it('T3.8 changes promptVersion from the version before quote and cause', () => {
     expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
     expect(promptVersion).not.toBe('cc1b5928d514');
+  });
+});
+
+describe('unused call', () => {
+  it('T3.9 says a named object is missed only when, for that request, the agent did the work itself', () => {
+    expect(UNUSED_TEMPLATE).toContain(
+      '- If the user asked for an object by its name or a close variant of it, and for that request the agent used neither it nor a similar object and did the work itself, answer missed. If the agent used a similar object for that request, this object was not missed.',
+    );
+    expect(UNUSED_TEMPLATE).not.toContain('at another point');
+    // The bullet sits in the task, after the data blocks.
+    expect(UNUSED_TEMPLATE.indexOf('close variant')).toBeGreaterThan(
+      UNUSED_TEMPLATE.indexOf('</objects>'),
+    );
+  });
+
+  it('T3.10 changes promptVersion from the version before that bullet', () => {
+    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
+    expect(promptVersion).not.toBe('c12a7d9c3606');
+  });
+});
+
+describe('quotes and reloaded Rule Files', () => {
+  it('T3.11 asks for Rule File quotes of at most 1,000 characters copied from the content', () => {
+    expect(RULE_FILE_TEMPLATE).toContain(
+      '- List every instruction in the file, not only those that came into play. Give each one as a "quote" copied exactly from the content, at most 1,000 characters, with adherence not_applicable when it never applied.',
+    );
+    // Skill and Subagent quotes are still asked to copy the original wording.
+    expect(SYSTEM_PROMPT).toContain('copied exactly');
+  });
+
+  it('T3.14 says a kept prohibition is followed, and not_applicable is for what was never called for', () => {
+    expect(RULE_FILE_TEMPLATE).toContain(
+      `- An instruction that forbids something, such as "don't", "never" or an item in a Don't list, is followed whenever the agent did not do the forbidden thing, even if nothing in the Session came close to it; cite the events that show what the agent did instead, such as the work it carried out. not_applicable is only for an instruction that requires or describes something the Session never called for.`,
+    );
+    // The bullet sits in the task, after the data blocks.
+    expect(RULE_FILE_TEMPLATE.indexOf('forbids something')).toBeGreaterThan(
+      RULE_FILE_TEMPLATE.indexOf('</rule_file>'),
+    );
+  });
+
+  it('T3.12 says nothing of a boundary in the Rule File call', () => {
+    expect(RULE_FILE_TEMPLATE).not.toContain('boundary');
+    expect(RULE_FILE_TEMPLATE).not.toContain('judge only the events before');
   });
 });
 

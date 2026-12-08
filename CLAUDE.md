@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
 them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
 those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`,
-`packages/session-reader`, `packages/grader` and `packages/report` exist.
+`packages/session-reader`, `packages/grader`, `packages/report` and `packages/benchmark` exist.
 
 ## Core principles: KISS and YAGNI
 
@@ -68,6 +68,7 @@ pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
+pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
@@ -134,6 +135,7 @@ Don't:
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change
+- [ ] If the change can alter Evaluation Results, the user was told so and decided whether to run `pnpm benchmark` (`.claude/skills/feature/SKILL.md`)
 - [ ] Related docs are updated (this file, `docs/dev/`, PRD or glossary if the task covers them)
 - [ ] CI is green (`.github/workflows/ci.yml`)
 

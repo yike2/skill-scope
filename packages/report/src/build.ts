@@ -42,6 +42,8 @@ export interface ObjectSummary {
   execution: Partial<Record<Execution, number>>;
   /** Results with cannotJudgeCause 'grader_failed'. */
   graderFailed: number;
+  /** The failure of each grader_failed result that has one; left out when empty. */
+  failures?: GraderFailure[];
   problems: Problem[];
 }
 
@@ -53,7 +55,14 @@ export interface RuleFileSummary {
   adherence: Partial<Record<Adherence, number>>;
   /** Rule File results with cannotJudgeCause 'grader_failed' (no instructions). */
   graderFailed: number;
+  failures?: GraderFailure[];
   problems: Problem[];
+}
+
+export interface GraderFailure {
+  sessionId: string;
+  /** The result's failure (docs/tech/grader.md 1.6). */
+  failure: string;
 }
 
 export interface Problem {
@@ -183,7 +192,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
     conditions.gradedSessionIds.push(sessionId);
 
     for (const result of output.results) {
-      const failed = result.cannotJudgeCause === 'grader_failed' ? 1 : 0;
+      const failed = result.cannotJudgeCause === 'grader_failed';
       if ('instructions' in result) {
         const { path } = result.target;
         const summary = ruleFiles.get(path) ?? {
@@ -195,7 +204,10 @@ export function buildReport(outputs: GradeOutput[]): Report {
         };
         ruleFiles.set(path, summary);
         summary.sessions += 1;
-        summary.graderFailed += failed;
+        summary.graderFailed += failed ? 1 : 0;
+        if (failed && result.failure !== undefined) {
+          (summary.failures ??= []).push({ sessionId, failure: result.failure });
+        }
         for (const instruction of result.instructions) {
           add(summary.adherence, instruction.adherence);
           addProblem(summary.problems, sessionId, [instruction.adherence], instruction);
@@ -214,7 +226,10 @@ export function buildReport(outputs: GradeOutput[]): Report {
       };
       map.set(name, summary);
       summary.sessions += 1;
-      summary.graderFailed += failed;
+      summary.graderFailed += failed ? 1 : 0;
+      if (failed && result.failure !== undefined) {
+        (summary.failures ??= []).push({ sessionId, failure: result.failure });
+      }
       add(summary.invocation, result.invocation);
       const labels: Occurrence['labels'] = [result.invocation];
       if (result.execution !== undefined) {

@@ -51,5 +51,5 @@ skipped only when its main log cannot be read; partial raw data is never uploade
 - [ ] No code path uploads raw Session content, code, tokens or model keys
 - [ ] Server queries are scoped by team; new endpoints check authorization
 - [ ] All SQL is parameterized; no shell string interpolation of external input
-- [ ] No secrets or Session content in logs, errors, tests or fixtures
+- [ ] No secrets or Session content in logs, errors, tests or fixtures, except the anonymized benchmark set in `packages/benchmark/set`
 - [ ] New or bumped dependencies are pinned, at least two weeks old, and `pnpm audit` is clean

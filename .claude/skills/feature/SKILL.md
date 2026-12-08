@@ -98,6 +98,14 @@ Format: `type(scope): summary (#issue)`
 - Stage files by name. Never `git add -A` or `git add .`.
 - Check what's staged before committing: `git diff --cached --stat`.
 
+## Benchmark
+
+- `pnpm benchmark` runs only when the user asks for it. Neither CI nor an agent starts it on its own: it calls the model, and a full run costs about 13% of a 5-hour limit.
+- When a change can alter Evaluation Results (the Session Reader, the Grader code, the Grader prompts or schemas, or the Grader model), tell the user and let them decide whether to run it.
+- After a run, put its summary in the PR's Checks section and compare its per-label table with the last PR summary that has one. A gap of a few labels is noise; do not repeat runs to average it out.
+- Never change a label in `packages/benchmark/set/expected.json` to match a run. A wrong label is fixed in its own `test(benchmark)` commit that gives the reason.
+- Details: `docs/tech/benchmark.md`.
+
 ## Pull requests
 
 PRs target `main`. The body uses these sections:
@@ -113,7 +121,7 @@ One line per commit.
 
 ## Checks
 
-format:check, lint, typecheck, test:unit (coverage), pnpm audit, security checklist.
+format:check, lint, typecheck, test:unit (coverage), pnpm audit, security checklist, benchmark (when the user ran it).
 
 ## Out of scope
 
