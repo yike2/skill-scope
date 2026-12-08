@@ -12,8 +12,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
 them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
 those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`,
-`packages/session-reader`, `packages/grader`, `packages/report`, `packages/store` and
-`packages/benchmark` exist.
+`packages/session-reader`, `packages/grader`, `packages/report`, `packages/store`, `packages/cli`
+and `packages/benchmark` exist.
 
 ## Core principles: KISS and YAGNI
 
@@ -51,10 +51,11 @@ Current:
 - pnpm 9.15.9 workspace over `packages/*` and `apps/*` (pinned via `packageManager`)
 - Vitest with v8 coverage, ESLint (flat config), Prettier
 - Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
+- CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
 
 Planned (not created yet; don't scaffold unless the task asks):
 
-- Packages: cli, daemon
+- Packages: daemon
 - `apps/web`: Next.js + Postgres + auth (team server and web UI)
 - Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
   project, or Vercel with preview deploys. Don't pick one or add deployment config without a
@@ -71,6 +72,8 @@ pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
 pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
+pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
+pnpm skill-scope --help                 # usage of the skill-scope command
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
 pnpm exec vitest run -t "SEL-01"                                 # single test by name
