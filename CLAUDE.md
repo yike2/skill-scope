@@ -141,8 +141,16 @@ Don't:
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change
 - [ ] If the change can alter Evaluation Results, the user was told so and decided whether to run `pnpm benchmark` (`.claude/skills/feature/SKILL.md`)
-- [ ] Related docs are updated (this file, `docs/dev/`, PRD or glossary if the task covers them)
+- [ ] Every doc that describes the change is updated and matches the code (Keeping docs in sync)
 - [ ] CI is green (`.github/workflows/ci.yml`)
+
+## Keeping docs in sync
+
+- **One home per fact.** Each rule, decision, term and design lives in one file: product scope and user stories in `docs/prd.md`, terms in `GLOSSARY.md`, repo-wide rules and architecture decisions in this file, how changes are made in `.claude/skills/feature/SKILL.md`, security in `docs/dev/security.md`, a module's design in `docs/tech/<module>.md`. Other files link to that home instead of restating it.
+- **Every affected doc in the same change.** A change to code, a decision or a doc updates every file that describes it in the same branch: the docs above, the diagrams in `docs/archify/`, and the agents and skills in `.claude/`. Search for the old wording before you finish.
+- **Design docs match the code.** `docs/tech/<module>.md` describes the code as it is on the branch: its functions, types, rules and test plan. When the two disagree, fix whichever is wrong in the same change; never leave a known gap for later.
+- **Edit in place.** Rewrite the text that is out of date. No errata, changelog or "was X, now Y" notes.
+- The Stop hook `.claude/hooks/docs-sync-check.mjs` asks for this check once whenever the working tree has changes it has not seen yet. Answer it by checking the docs, not by restating the rule.
 
 ## Docs
 
