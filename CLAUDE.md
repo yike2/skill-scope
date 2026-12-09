@@ -73,6 +73,7 @@ pnpm audit --audit-level high
 pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
+pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
 pnpm skill-scope --help                 # usage of the skill-scope command
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file

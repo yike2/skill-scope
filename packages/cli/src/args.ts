@@ -10,14 +10,20 @@ export interface GradeArgs {
   db: string;
 }
 
+export interface ReportArgs {
+  db: string;
+}
+
 export type ParsedArgs =
   | { kind: 'help' }
   | { kind: 'grade'; options: GradeArgs }
+  | { kind: 'report'; options: ReportArgs }
   | { kind: 'usage_error'; problem: string };
 
-/** Text printed for --help and after a usage error; ends with a newline. Lists only `grade`. */
+/** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
   skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--db <path>]
+  skill-scope report [--db <path>]
   skill-scope <command> --help
 
 Options for grade:
@@ -25,6 +31,9 @@ Options for grade:
   --days <n>                       Skip Sessions older than n days (default 7)
   --skip-changed-within <minutes>  Skip Sessions changed in the last n minutes (default 30)
   --limit <n>                      Grade at most n Sessions (default 20)
+  --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
+
+Options for report:
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
 `;
 
@@ -37,12 +46,27 @@ const GRADE_OPTIONS = {
   help: { type: 'boolean', short: 'h' },
 } as const;
 
+const REPORT_OPTIONS = {
+  db: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
 // Fixed problems per parseArgs error code; the error message echoes the given text, so it is never used.
 const PARSE_PROBLEMS: Record<string, string> = {
   ERR_PARSE_ARGS_UNKNOWN_OPTION: 'unknown option',
   ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL: 'unexpected argument',
   ERR_PARSE_ARGS_INVALID_OPTION_VALUE: 'an option is missing its value or has an invalid one',
 };
+
+/** The fixed problem for an error thrown by parseArgs. */
+function parseProblem(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return (typeof code === 'string' && PARSE_PROBLEMS[code]) || 'invalid arguments';
+}
+
+function usageError(problem: string): ParsedArgs {
+  return { kind: 'usage_error', problem };
+}
 
 /** A plain decimal integer within the safe range and at least `min`, else `undefined`. */
 function toInteger(value: string, min: number): number | undefined {
@@ -54,9 +78,25 @@ function toInteger(value: string, min: number): number | undefined {
 /** Parses argv (without node and the script). Never throws; opens and reads nothing. */
 export function parseCliArgs(args: string[]): ParsedArgs {
   const command = args[0];
-  if (command === undefined) return { kind: 'usage_error', problem: 'missing command' };
+  if (command === undefined) return usageError('missing command');
   if (command === '--help' || command === '-h') return { kind: 'help' };
-  if (command !== 'grade') return { kind: 'usage_error', problem: 'unknown command' };
+  if (command === 'report') {
+    let reportValues;
+    try {
+      ({ values: reportValues } = parseArgs({
+        args: args.slice(1),
+        strict: true,
+        allowPositionals: false,
+        options: REPORT_OPTIONS,
+      }));
+    } catch (error) {
+      return usageError(parseProblem(error));
+    }
+    if (reportValues.help === true) return { kind: 'help' };
+    if (reportValues.db === '') return usageError('--db must not be empty');
+    return { kind: 'report', options: { db: reportValues.db ?? defaultStorePath() } };
+  }
+  if (command !== 'grade') return usageError('unknown command');
 
   let values;
   try {
@@ -67,13 +107,10 @@ export function parseCliArgs(args: string[]): ParsedArgs {
       options: GRADE_OPTIONS,
     }));
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    const problem = (typeof code === 'string' && PARSE_PROBLEMS[code]) || 'invalid arguments';
-    return { kind: 'usage_error', problem };
+    return usageError(parseProblem(error));
   }
   if (values.help === true) return { kind: 'help' };
 
-  const usageError = (problem: string): ParsedArgs => ({ kind: 'usage_error', problem });
   if (values.model === undefined) return usageError('--model is required');
   if (values.model === '') return usageError('--model must not be empty');
   const days = toInteger(values.days ?? '7', 1);

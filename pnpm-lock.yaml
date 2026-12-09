@@ -59,6 +59,9 @@ importers:
       '@skill-scope/grader':
         specifier: workspace:*
         version: link:../grader
+      '@skill-scope/report':
+        specifier: workspace:*
+        version: link:../report
       '@skill-scope/session-reader':
         specifier: workspace:*
         version: link:../session-reader
