@@ -32,6 +32,13 @@ const MODEL_MARKER = 'MODEL-OUTPUT-MARKER';
 const ERROR_MARKER = 'ERROR-MESSAGE-MARKER';
 const MARKERS = [LOG_MARKER, MODEL_MARKER, ERROR_MARKER];
 
+// Escape sequences that must not reach the terminal: erase screen, and an OSC 52 clipboard write
+// ended by BEL.
+const CSI = '\x1b[2J';
+const OSC = '\x1b]52;c;aGk=\x07';
+// Any control character other than \n and \t.
+const CONTROL = /[^\P{Cc}\t\n]/u;
+
 // Temp folders and extra stores the tests create; closed and removed after each test.
 const roots: string[] = [];
 const stores: SqliteStorage[] = [];
@@ -578,5 +585,46 @@ describe('grading lock', () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n');
     expect(fake.readPaths).toEqual([a]);
+  });
+});
+
+describe('control characters', () => {
+  it('GRADE-22 a failed Session id holding escape sequences prints without control characters (stdout)', async () => {
+    const id = `${CSI}${OSC}`;
+    const path = await log(id, 1 * HOUR);
+    const fake = fakes({ paths: [path], behaviour: { [id]: 'read_rejects' } });
+
+    const result = await run(gradeArgs(), fake);
+
+    // Fixture guard: the raw id reached the pipeline and was rejected by the read.
+    expect(path).toContain('\x1b');
+    expect(path).toContain('\x07');
+    expect(fake.readPaths).toEqual([path]);
+    expect(fake.gradeCalls).toEqual([]);
+
+    expect(result).toEqual({
+      code: 1,
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- [2J]52;c;aGk= read_failed\n',
+      stderr: '',
+    });
+    expect(result.stdout).not.toMatch(CONTROL);
+  });
+
+  it('GRADE-23 a selection warning path holding escape sequences prints without control characters (stderr)', async () => {
+    const raw = join(root, 'project-a', `${CSI}${OSC}.jsonl`);
+
+    // Fixture guard: the only control characters in the warning come from the listed name.
+    expect(raw).toContain('\x1b');
+    expect(raw).toContain('\x07');
+    expect(root).not.toMatch(CONTROL);
+
+    const result = await run(gradeArgs(), fakes({ paths: [raw] }));
+
+    expect(result).toEqual({
+      code: 0,
+      stdout: 'Saved 0 Sessions.\n',
+      stderr: `Warnings (1):\n- ${join(root, 'project-a', '[2J]52;c;aGk=.jsonl')}: cannot read last-modified time (ENOENT)\n`,
+    });
+    expect(result.stderr).not.toMatch(CONTROL);
   });
 });

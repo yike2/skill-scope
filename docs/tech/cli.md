@@ -92,7 +92,7 @@ Warnings (2):
 
 ### 1.5 Output of `report`
 
-- A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, as it is. `renderMarkdown` already escapes model text (`docs/tech/report.md` 1.7).
+- A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, with control characters stripped (1.6). `renderMarkdown` escapes only Markdown (`docs/tech/report.md` 1.7).
 - The CLI calls `renderMarkdown` without options, so it prints the default text: no `cannot_judge` in any counts line, no "Grader failed: N." and no "Grader Failures" section (`docs/tech/report.md` 1.6). The CLI has no option for `{ dev: true }`.
 - An empty store: `No graded Sessions yet. Run "skill-scope grade" first.` to stdout, exit 0, instead of an empty report.
 - A missing database file is opened (and so created) like any other path, and gives the empty-store message.
@@ -112,7 +112,9 @@ Warnings (2):
 - The store is always closed before `main` returns, also after an error.
 - `bin.ts` sets `process.exitCode`; it does not call `process.exit`, so stdout is flushed.
 
-**Never printed**: Session content (events, user or assistant text, tool input or output), prompts, raw model output, error messages from reading, grading or the store, environment values and model keys. The only model-written text the CLI prints is the Evaluation Results in the `report` Markdown, escaped by `@skill-scope/report`.
+**Never printed**: Session content (events, user or assistant text, tool input or output), prompts, raw model output, error messages from reading, grading or the store, environment values and model keys. The only model-written text the CLI prints is the Evaluation Results in the `report` Markdown.
+
+**Control characters**: `main` wraps `io.stdout` and `io.stderr`, so everything the CLI prints keeps `\n` and `\t` and has every other C0 control character (`\x00-\x08`, `\x0b-\x1f`, including `\r` and ESC), DEL `\x7f` and every C1 control character (`\x80-\x9f`) removed. This keeps text from a Session or the Grader from running escape sequences in the terminal.
 
 ### 1.7 Not Implemented Yet
 
@@ -191,7 +193,7 @@ process.exitCode = await main(process.argv.slice(2), {
 | Module | Responsibility |
 | ------ | -------------- |
 | `bin.ts` | Calls `main` with `process.argv` and the process streams, sets `process.exitCode` |
-| `main.ts` | `main()`: picks the command, turns errors into exit codes, closes the store |
+| `main.ts` | `main()`: strips control characters from all output (1.6), picks the command, turns errors into exit codes, closes the store |
 | `args.ts` | `parseArgs` configs per command, value checks, usage text |
 | `grade.ts` | The `grade` command: the grading lock, `runGrading` and the summary text |
 | `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` |
@@ -222,8 +224,8 @@ packages/cli/
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
 | Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`; the rejected value never appears in the output | `packages/cli/src/args.test.ts` |
-| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr | `packages/cli/src/grade.test.ts` |
-| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock | `packages/cli/src/report.test.ts` |
+| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr; a failed Session id and a warning path holding escape sequences print without control characters | `packages/cli/src/grade.test.ts` |
+| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock; a `reason`, `quote` and Session id holding escape sequences print without control characters, Markdown escaping unchanged | `packages/cli/src/report.test.ts` |
 | Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws | `packages/cli/src/main.test.ts` |
 | Integration | bin.ts: spawns `pnpm skill-scope --help` from the repo root; exit 0 and the usage on stdout. The spawned process is not counted by coverage | `packages/cli/src/bin.test.ts` |
 

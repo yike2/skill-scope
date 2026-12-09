@@ -24,6 +24,15 @@ const ROW_MARKER = 'CORRUPT-ROW-MARKER';
 const GRADER = { model: 'haiku', promptVersion: '1' };
 const HASH = 'a'.repeat(64);
 
+// Escape sequences that must not reach the terminal: erase screen, and an OSC 52 clipboard write
+// ended by BEL. Their forms with the control characters removed by hand.
+const CSI = '\x1b[2J';
+const OSC = '\x1b]52;c;aGk=\x07';
+const CSI_CLEAN = '[2J';
+const OSC_CLEAN = ']52;c;aGk=';
+// Any control character other than \n and \t.
+const CONTROL = /[^\P{Cc}\t\n]/u;
+
 // Temp folders and extra stores the tests create; closed and removed after each test.
 const roots: string[] = [];
 const stores: SqliteStorage[] = [];
@@ -282,5 +291,95 @@ describe('report: fatal errors', () => {
     expect(code).toBe(1);
     expect(stdout).toBe('');
     expect(stderr).toBe('skill-scope: report failed (EISDIR)\n');
+  });
+});
+
+describe('report: control characters', () => {
+  /** A graded output shaped like `withProblem`'s `tdd` result only. */
+  function tddOnly(sessionId: string, reason: string, quote: string): GradedSession {
+    return {
+      status: 'graded',
+      sessionId,
+      grader: GRADER,
+      usage: [],
+      results: [
+        {
+          target: { kind: 'skill', name: 'tdd' },
+          reason,
+          invocation: 'missed',
+          evidence: [[2]],
+          quote,
+          cause: 'The description does not say when to use it.',
+          suggestion: { change: 'Say when to use it.', reason: 'So the agent loads it.' },
+        },
+      ],
+    };
+  }
+
+  it('REP-09 escape sequences in a reason, a quote and a Session id are stripped; plain text and Markdown escaping unchanged', async () => {
+    await seed([
+      tddOnly(
+        `s-${CSI}${OSC}`,
+        `Wrote code ${CSI}before${OSC} a test.`,
+        `Write ${OSC}the failing${CSI} test first.`,
+      ),
+    ]);
+    const clean = tddOnly(
+      `s-${CSI_CLEAN}${OSC_CLEAN}`,
+      `Wrote code ${CSI_CLEAN}before${OSC_CLEAN} a test.`,
+      `Write ${OSC_CLEAN}the failing${CSI_CLEAN} test first.`,
+    );
+
+    // Fixture guard: the report package itself prints the control characters as given.
+    const raw = await expected();
+    expect(raw).toMatch(CONTROL);
+    expect(raw).toContain('\x1b');
+    expect(raw).toContain('\x07');
+
+    const { code, stdout, stderr } = await run(['report', '--db', dbPath]);
+    expect(code).toBe(0);
+    expect(stderr).toBe('');
+    expect(stdout).toBe(renderMarkdown(buildReport([clean])));
+    expect(stdout).not.toMatch(CONTROL);
+    expect(stdout).toContain('\n');
+    for (const text of [
+      '`s-[2J]52;c;aGk=`',
+      'Wrote code \\[2Jbefore\\]52;c;aGk= a test.',
+      '```text\nWrite ]52;c;aGk=the failing[2J test first.\n```',
+    ]) {
+      expect(stdout).toContain(text);
+    }
+  });
+
+  it('REP-10 range edges in a quote: which characters are removed and which are kept', async () => {
+    const quote =
+      'A\x00B\x08C\x0bD\x0cE\x0dF\x0eG\x1bH\x1fI\x7fJ\x80K\x9fL' + // removed
+      '\tM\nN O~P\xa0Qé R\u{10348}S'; // kept: \t, \n, space, ~, \xa0, é, a non-BMP character
+    await seed([tddOnly('s-edges', 'Edges.', quote)]);
+
+    // Fixture guard: the store round-trip keeps every edge character, \x00 included.
+    const [output] = await stored();
+    expect(output).toMatchObject({ status: 'graded', results: [{ quote }] });
+
+    const { code, stdout, stderr } = await run(['report', '--db', dbPath]);
+    expect(code).toBe(0);
+    expect(stderr).toBe('');
+    expect(stdout).toContain('```text\nABCDEFGHIJKL\tM\nN O~P\xa0Qé R\u{10348}S\n```');
+    expect(stdout).not.toMatch(CONTROL);
+    for (const char of [
+      '\x00',
+      '\x08',
+      '\x0b',
+      '\x0c',
+      '\x0d',
+      '\x0e',
+      '\x1b',
+      '\x1f',
+      '\x7f',
+      '\x80',
+      '\x9f',
+    ]) {
+      expect(stdout).not.toContain(char);
+    }
   });
 });

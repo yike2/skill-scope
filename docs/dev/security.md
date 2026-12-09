@@ -25,7 +25,8 @@ with `0600` permissions. Model keys are never uploaded.
 **A05 Injection**
 Parameterized SQL only, in both the local SQLite store and server Postgres. No shell
 interpolation of Session paths in Session Readers or the CLI. Session content passed to the Grader is
-untrusted input (prompt injection) and must not drive tool calls or uploads.
+untrusted input (prompt injection) and must not drive tool calls or uploads. The CLI strips terminal
+control characters (other than `\n` and `\t`) from everything it prints.
 
 **A06 Insecure Design**
 Raw Sessions stay local by design. Uploads go through an explicit allowlist of fields
