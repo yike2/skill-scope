@@ -1,0 +1,302 @@
+# Web
+
+`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, creates a Runtime token for each machine, starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (PRD §5); #47 decides which fields of a Grader output may be uploaded (1.5).
+
+## 1. Functional Definition
+
+### 1.1 Responsibilities
+
+| Does | Does not |
+| ---- | -------- |
+| Register and log in Skill authors with an email and a password | Teams, roles, sharing, password reset or email verification |
+| Create, list and revoke Runtime tokens; show whether each Runtime is online | Install, start or update the CLI or the daemon |
+| Start a grading run on an online Runtime and show its status | Grade, read Sessions or call a model: the Runtime does that on the user's machine |
+| Accept uploads of Grader outputs from a Runtime, at most once per Session | Accept uploads from the browser; take raw Session content |
+| Show the Evaluation Results built by `buildReport` from `@skill-scope/report` | Compare versions, filter, rank, or show live per-Session progress |
+| Show every uploaded Grader output (Upload history) | Edit or delete uploaded outputs |
+
+### 1.2 Accounts
+
+- A user registers with an email and a password of 8 to 72 bytes in UTF-8 (bcrypt reads only the first 72 bytes). Emails are compared in lower case and are unique. Passwords are hashed with bcrypt (cost 12) and never logged or returned.
+- Register and login set a login JWT (HS256, signed with `AUTH_SECRET`, `sub` = user id, expires after 30 days) in the `skill_scope_login` cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`. Logout clears the cookie. Changing `AUTH_SECRET` logs everyone out.
+- A failed login answers `401` with one message whether or not the email is registered.
+- Every page except `/login` and `/register`, and every API route except register and login, needs a valid login cookie. A page without one redirects to `/login`; an API route answers `401`.
+- Every query is scoped to the logged-in user. Another user's Runtime or grading request answers `404`, never `403`, so its id is not revealed.
+
+### 1.3 Runtimes and Tokens
+
+- A Runtime is created on the web page with a name of 1–100 characters after trimming. The API answers its token once, in that response only.
+- A token is `ssr_` followed by 32 random bytes in base64url. The server stores only its SHA-256 hash.
+- The daemon sends the token as `Authorization: Bearer <token>` on the upload request and on the WebSocket upgrade. An unknown or revoked token answers `401`.
+- Revoking deletes the Runtime row: its token stops working, a grading request still `waiting` or `running` on it becomes `failed` with `Runtime revoked`, and then its open WebSocket is closed with code `4401`. Outputs it uploaded are kept.
+- A Runtime is online while its WebSocket is open. A second connection with the same token closes the first with code `4409`.
+
+### 1.4 Grading Requests
+
+A grading request is one grading run the user started on the web page. It is the user's consent to grade the Sessions that run selects.
+
+The options are the CLI's `grade` options with the same defaults and rules (`docs/tech/cli.md` 1.3), as JSON fields: `model` (`--model`), `days`, `skipChangedWithinMinutes` and `limit`. A number must be a safe integer in range; a string where a number belongs is rejected. Because `model` now comes over the network and is passed to the model CLI, the web adds one rule: it must match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`. The server checks the options, and the daemon checks them again before it grades.
+
+| Status | Meaning |
+| ------ | ------- |
+| `waiting` | Stored and sent to the Runtime, which has not started it yet |
+| `running` | The Runtime took the grading lock of its local store and is grading or uploading |
+| `done` | The Runtime graded, uploaded and reported counts |
+| `failed` | The Runtime reported an error, disconnected or was revoked before `done`, or the server restarted |
+
+- Starting answers `409` with code `runtime_offline` when the Runtime has no open WebSocket, and `run_in_progress` when the Runtime already has a request that is `waiting` or `running`.
+- What the daemon does for a request: open the local store at its default path (`defaultStorePath`, `docs/tech/store.md` 1.3), take its grading lock (`docs/tech/store.md` 1.7), run `runGrading` with the options, then upload every Grader output in the local store that it has not uploaded yet, including outputs of CLI runs, and report the counts. How the daemon remembers which outputs it uploaded belongs to the daemon's own design; the server's at-most-once rule (1.5) makes a repeated upload harmless. If a CLI run holds the lock, the request fails with `Another grading run is using this database`. Outputs of CLI runs made with `--db <other path>` are never uploaded.
+- `counts` on a `done` request: `graded` and `skipped` are the saved outputs with status `graded` and `skipped`, `failed` the Sessions that could not be read or graded, `uploaded` the outputs the server stored for this request (`docs/tech/core.md` for `runGrading`).
+- `error` on a `failed` request is a short message from the daemon or the server. It never holds Session content, paths, keys or tokens.
+- When the WebSocket closes while a request is `waiting` or `running`, the request becomes `failed` with `Runtime disconnected`. At start-up the server marks every `waiting` or `running` request `failed` with `Server restarted`.
+
+### 1.5 Uploads
+
+- `POST /api/uploads` takes 1–100 Grader outputs (`GradeOutput` from `@skill-scope/grader`) in a body of at most 5 MB.
+- The server checks the shape of every output and rejects the whole body with `400` when one fails.
+- A Grader output's free text (`quote`, `reason`, `cause`, `suggestion`) can hold text copied from the Session (`docs/tech/store.md` 1.5). Which of these fields may be uploaded is decided in #47. Until then no real Grader output is uploaded: the server is built and tested with made-up outputs only (#59).
+- A Session id is stored at most once per user. An output whose Session id the user already has is skipped, so the daemon can resend after a failure. The answer lists both.
+- Each stored output keeps the Runtime that sent it and the upload time. The Runtime's `lastUploadAt` is set when at least one output is stored.
+
+### 1.6 Evaluation Results
+
+`GET /api/report` runs `buildReport` over all of the user's stored outputs in upload order and answers the `Report` as it is (`docs/tech/report.md`). The list page and the three detail pages read the same `Report`, leave `cannot_judge` out of the counts and hide Grader failures, as the default Markdown does (`docs/tech/report.md` 1.6), so their counts and problems match `skill-scope report` for the same outputs.
+
+### 1.7 Pages
+
+| Path | Shows |
+| ---- | ----- |
+| `/register`, `/login` | The forms; on success, go to `/` |
+| `/` | Skills, Subagents and Rule Files from the `Report` with their counts and number of problems; when there are none yet, a note that results appear after the first grading run |
+| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: counts, each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion) |
+| `/rule-files?path=<path>` | One Rule File, as above. The path is a query parameter because it holds `/` |
+| `/runtimes` | The Runtimes with online status, created time and last upload; create one (its token shown once, with the command to connect); revoke one; start grading on an online one with the model and the limits; the latest grading requests with their status, refreshed every 3 seconds while one is `waiting` or `running` |
+| `/history` | Upload history: every stored output, newest first, with its Session id, status, Runtime name and upload time; each opens to show the stored output in full (PRD US2) |
+
+The web UI has no upload form: only a Runtime uploads. Every field of a Grader output, a Rule File path and a Runtime name is rendered as plain text: no HTML or Markdown rendering, because it is model-written or local text that may carry injected markup.
+
+### 1.8 Errors
+
+Every error answers `{ "error": { "code": string, "message": string } }`.
+
+| Status | Code | When |
+| ------ | ---- | ---- |
+| 400 | `bad_request` | A body or query that fails its checks; the message names the field |
+| 401 | `unauthorized` | No valid login cookie, Runtime token or password |
+| 404 | `not_found` | An id that does not exist or belongs to another user |
+| 409 | `email_taken` | Register with an email that is already registered |
+| 409 | `runtime_offline`, `run_in_progress` | Starting a grading request (1.4) |
+| 413 | `payload_too_large` | An upload over 5 MB, or any other body over 1 MB |
+| 500 | `internal` | Anything else; the message is `Internal error` and the details go to the server log only |
+
+WebSocket close codes: `4400` a message that is not valid JSON or has an unknown `type`; `4401` the Runtime was revoked; `4409` a newer connection with the same token took over.
+
+### 1.9 Data
+
+```sql
+CREATE TABLE users (
+  id            uuid PRIMARY KEY,
+  email         text NOT NULL UNIQUE,        -- lower case
+  password_hash text NOT NULL,
+  created_at    timestamptz NOT NULL
+);
+
+CREATE TABLE runtimes (
+  id             uuid PRIMARY KEY,
+  user_id        uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  name           text NOT NULL,
+  token_hash     text NOT NULL UNIQUE,       -- SHA-256 hex of the token
+  created_at     timestamptz NOT NULL,
+  last_upload_at timestamptz
+);
+
+CREATE TABLE grading_requests (
+  id          uuid PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  runtime_id  uuid REFERENCES runtimes ON DELETE SET NULL,
+  status      text NOT NULL,               -- waiting | running | done | failed
+  options     jsonb NOT NULL,
+  counts      jsonb,
+  error       text,
+  created_at  timestamptz NOT NULL,
+  finished_at timestamptz
+);
+
+CREATE UNIQUE INDEX one_open_request_per_runtime
+  ON grading_requests (runtime_id) WHERE status IN ('waiting', 'running');
+
+CREATE TABLE grade_outputs (
+  user_id     uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  session_id  text NOT NULL,
+  runtime_id  uuid REFERENCES runtimes ON DELETE SET NULL,
+  output      jsonb NOT NULL,              -- the GradeOutput as uploaded
+  uploaded_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, session_id)
+);
+```
+
+The partial unique index backs `run_in_progress` (1.4), so two starts at once cannot both succeed. The Postgres client library and the migration tool are chosen in #58.
+
+## 2. Internal Flow
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server (apps/web)
+  participant D as Runtime daemon
+  B->>S: POST /api/runtimes/:id/grading-requests
+  S->>D: { type: "grade", requestId, options } over WebSocket
+  S-->>B: 202 { request: waiting }
+  D->>S: { type: "started", requestId }
+  Note over D: grading lock, runGrading, read not-yet-uploaded outputs
+  D->>S: POST /api/uploads (Bearer token)
+  S-->>D: { stored, alreadyStored }
+  D->>S: { type: "done", requestId, counts }
+  B->>S: GET /api/grading-requests (every 3 s)
+  S-->>B: { requests: [done, counts] }
+```
+
+1. The browser starts a grading request; the server checks the options and the Runtime, stores the request as `waiting` and sends it over the Runtime's WebSocket.
+2. The daemon answers `started` once it holds the grading lock; the request becomes `running`.
+3. The daemon grades with `runGrading`, then uploads the outputs it has not uploaded yet, in batches of at most 100.
+4. The daemon answers `done` with the counts, or `failed` with an error; the request takes that status.
+5. The page polls the list of grading requests while one is `waiting` or `running`, then reloads the `Report`.
+
+## 3. External Interface
+
+### 3.1 HTTP API
+
+All bodies are JSON. Times are ISO 8601 strings in UTC.
+
+| Method and path | Auth | Body | Answer |
+| --------------- | ---- | ---- | ------ |
+| `POST /api/auth/register` | none | `Credentials` | `201 { user: User }`, sets the cookie |
+| `POST /api/auth/login` | none | `Credentials` | `200 { user: User }`, sets the cookie |
+| `POST /api/auth/logout` | cookie | none | `204`, clears the cookie |
+| `GET /api/auth/me` | cookie | none | `200 { user: User }` |
+| `GET /api/runtimes` | cookie | none | `200 { runtimes: Runtime[] }`, newest first |
+| `POST /api/runtimes` | cookie | `{ name: string }` | `201 { runtime: Runtime, token: string }` |
+| `DELETE /api/runtimes/:id` | cookie | none | `204` |
+| `POST /api/runtimes/:id/grading-requests` | cookie | `GradingOptions` | `202 { request: GradingRequest }` |
+| `GET /api/grading-requests` | cookie | none | `200 { requests: GradingRequest[] }`, the 20 newest |
+| `GET /api/report` | cookie | none | `200 { report: Report }` |
+| `GET /api/uploads` | cookie | none | `200 { uploads: Upload[] }`, newest first |
+| `POST /api/uploads` | Runtime token | `{ outputs: GradeOutput[] }` | `200 UploadResult` |
+
+```ts
+import type { GradeOutput } from '@skill-scope/grader';
+import type { Report } from '@skill-scope/report';
+
+interface Credentials {
+  email: string;
+  password: string;
+}
+
+interface User {
+  id: string;
+  email: string;
+  createdAt: string;
+}
+
+interface Runtime {
+  id: string;
+  name: string;
+  online: boolean;
+  createdAt: string;
+  lastUploadAt: string | null;
+}
+
+interface GradingOptions {
+  model: string;
+  days?: number; // default 7
+  skipChangedWithinMinutes?: number; // default 30
+  limit?: number; // default 20
+}
+
+interface GradingRequest {
+  id: string;
+  runtimeId: string | null; // null once the Runtime is revoked
+  status: 'waiting' | 'running' | 'done' | 'failed';
+  options: Required<GradingOptions>;
+  createdAt: string;
+  finishedAt: string | null;
+  counts?: { graded: number; skipped: number; failed: number; uploaded: number }; // when done
+  error?: string; // when failed
+}
+
+interface Upload {
+  sessionId: string;
+  runtimeName: string | null; // null once the Runtime is revoked
+  uploadedAt: string;
+  output: GradeOutput;
+}
+
+interface UploadResult {
+  stored: string[]; // Session ids stored now
+  alreadyStored: string[]; // Session ids the user already had
+}
+```
+
+These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. Where the daemon keeps its copy of the messages belongs to the daemon's design.
+
+### 3.2 Runtime WebSocket
+
+The daemon connects to `GET /api/runtime/socket` with `Authorization: Bearer <token>` and keeps it open. The server pings every 30 seconds; a connection that misses two pongs is closed. Every message is one JSON object.
+
+```ts
+// Server to daemon
+type ServerMessage = { type: 'grade'; requestId: string; options: Required<GradingOptions> };
+
+// Daemon to server
+type DaemonMessage =
+  | { type: 'started'; requestId: string }
+  | { type: 'done'; requestId: string; counts: { graded: number; skipped: number; failed: number } }
+  | { type: 'failed'; requestId: string; error: string };
+```
+
+- `grade` is the only message the server sends. It never names a path, a command or a file (`docs/dev/security.md`, A06).
+- The server adds `uploaded` to the counts from the uploads of that Runtime between `started` and `done`.
+- A message for a request that is not this Runtime's, or not in the right status, is ignored and logged. A message that is not valid JSON or has an unknown `type` closes the connection with code `4400` (1.8).
+
+## 4. Class Architecture
+
+### 4.1 Modules
+
+| Module | Responsibility |
+| ------ | -------------- |
+| `server.ts` | Custom Node server: Next.js request handler plus the WebSocket upgrade at `/api/runtime/socket` (the `/api` route handlers cannot accept WebSockets) |
+| `src/api.ts` | The request and answer types of 3.1 and 3.2 |
+| `src/server/db.ts` | The Postgres connection and parameterized queries |
+| `src/server/auth.ts` | Password hashing, login JWT, cookie, `requireUser` |
+| `src/server/runtimes.ts` | Runtime tokens, hashing, `requireRuntime`, revoke |
+| `src/server/grading-requests.ts` | Option checks, status changes, start-up cleanup |
+| `src/server/uploads.ts` | Shape check of `GradeOutput`, at-most-once store, Upload history |
+| `src/server/socket.ts` | Online Runtimes, sending `grade`, handling daemon messages |
+| `app/api/**/route.ts` | One thin route handler per row of 3.1 |
+| `app/**/page.tsx` | The pages of 1.7 |
+
+### 4.2 Directory Layout
+
+```text
+apps/web/
+├── server.ts
+├── migrations/
+├── app/
+│   ├── login/  register/  runtimes/  history/  skills/[name]/  subagents/[name]/  rule-files/
+│   ├── page.tsx
+│   └── api/
+│       ├── auth/  runtimes/  grading-requests/  report/  uploads/
+└── src/
+    ├── api.ts
+    └── server/
+        ├── db.ts  auth.ts  runtimes.ts  grading-requests.ts  uploads.ts  socket.ts
+        └── *.test.ts
+```
+
+## 5. Test Plan
+
+| Type | Coverage | Location |
+| ---- | -------- | -------- |
+| Unit | Option checks and defaults, including a `model` that starts with `-` or is over 100 characters and a string where a number belongs; token format and hashing; password rules, including one over 72 bytes; status changes of a grading request, including messages in the wrong status; the `GradeOutput` shape check with outputs that must be rejected | `apps/web/src/server/*.test.ts` |
+| Integration | Each route of 3.1 against a test Postgres: logged out, another user's ids answering `404`, a repeated upload skipped, a revoked token refused; the WebSocket with a fake daemon: online status, `grade` sent, `started` / `done` / `failed`, disconnect and reconnect, a second connection, a bad message; two starts at once, one refused by the unique index; revoke turning a `running` request into `failed` with `Runtime revoked` | `apps/web/src/server/*.test.ts` |
+| E2E | Playwright: register, log in, open the list page and a detail page, where a seed output field holding HTML shows as plain text, over seed data: made-up Grader outputs a seed script inserts into `grade_outputs` (#59) | `apps/web/e2e/` |

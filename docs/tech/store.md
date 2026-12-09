@@ -12,7 +12,7 @@
 | Keep each saved `GradeOutput` as it is, one per Session id, in one SQLite file | Store raw Session content, log lines, prompts, Session paths or model keys |
 | Create the database file and its folder when missing | Validate the shape of a `GradeOutput`, or migrate older outputs |
 | Give the default database path (`defaultStorePath`) | Read options, print anything or exit (the CLI does, `docs/tech/cli.md`) |
-| Hold the grading lock: one grading run per database at a time (`acquireGradingLock`, `releaseGradingLock`) | Wait for a held lock, time a lock out, or lock for the Runtime daemon |
+| Hold the grading lock: one grading run per database at a time (`acquireGradingLock`, `releaseGradingLock`) | Wait for a held lock or time a lock out |
 | Close the database (`close`) | Upload anything or run in the background |
 
 ### 1.2 SQLite Library
@@ -74,7 +74,7 @@ Only the Grader's output is stored: `save` writes exactly the `GradeOutput` it i
 - the `failure` of a `grader_failed` result, built only from fixed phrases and field names (`docs/tech/grader.md` 1.6);
 - Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version and token usage.
 
-Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. Any later upload (Runtime connected mode) must not send quotes or other model-written text as they are; only excerpts the user approved may leave the machine (CLAUDE.md), and that upload is designed in its own issue.
+Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. Any later upload (Runtime connected mode) must not send quotes or other model-written text as they are; only excerpts the user approved may leave the machine (PRD §5), and that upload is designed in its own issue.
 
 ### 1.6 Errors
 
@@ -110,7 +110,6 @@ Two grading runs on the same database at the same time would both see a Session 
 
 ### 1.9 Notes
 
-- CLAUDE.md is not changed by this doc. When #42 creates the package, it adds `packages/store` to CLAUDE.md and moves the local store (`node:sqlite`) from Planned to Current in its Tech stack.
 - The store implements `StorageAdapter` from `packages/core/src/storage.ts` (`docs/tech/core.md` 1.5).
 
 ## 2. Internal Flow

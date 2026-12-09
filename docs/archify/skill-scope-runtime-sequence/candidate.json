@@ -10,23 +10,29 @@
   },
   "participants": [
     {
-      "id": "dev",
+      "id": "author",
       "type": "external",
-      "label": "Developer",
+      "label": "Skill author",
       "sublabel": "user",
       "icon": "person"
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web page",
+      "sublabel": "browser"
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "Server",
+      "sublabel": "self-hosted"
     },
     {
       "id": "cli",
       "type": "frontend",
       "label": "CLI",
-      "sublabel": "skillscope"
-    },
-    {
-      "id": "agent",
-      "type": "external",
-      "label": "Coding agent",
-      "sublabel": "logs + hooks"
+      "sublabel": "skill-scope"
     },
     {
       "id": "daemon",
@@ -35,88 +41,81 @@
       "sublabel": "local process"
     },
     {
+      "id": "lstore",
+      "type": "database",
+      "label": "Local store",
+      "sublabel": "SQLite"
+    },
+    {
       "id": "session-reader",
       "type": "backend",
       "label": "Session Reader",
-      "sublabel": "unified session"
+      "sublabel": "logs → Session"
     },
     {
       "id": "grader",
       "type": "backend",
       "label": "Grader",
-      "sublabel": "evaluation"
+      "sublabel": "Evaluation Results"
     },
     {
       "id": "model",
       "type": "external",
       "label": "Model",
       "sublabel": "user's key"
-    },
-    {
-      "id": "lstore",
-      "type": "database",
-      "label": "Local store",
-      "sublabel": "e.g. SQLite"
-    },
-    {
-      "id": "server",
-      "type": "backend",
-      "label": "Team server",
-      "sublabel": "self-host / cloud"
     }
   ],
   "segments": [
     {
       "from": 150,
-      "to": 380,
+      "to": 340,
       "label": "Connect"
     },
     {
-      "from": 392,
-      "to": 490,
-      "label": "Session"
+      "from": 360,
+      "to": 448,
+      "label": "Start from the web page"
     },
     {
-      "from": 500,
-      "to": 735,
-      "label": "Grade after the session"
+      "from": 466,
+      "to": 674,
+      "label": "Grade locally"
     },
     {
-      "from": 742,
-      "to": 870,
+      "from": 694,
+      "to": 940,
       "label": "Upload"
     }
   ],
   "messages": [
     {
-      "id": "login",
-      "from": "dev",
-      "to": "cli",
+      "id": "create",
+      "from": "author",
+      "to": "web",
       "y": 160,
-      "label": "login"
+      "label": "create Runtime token"
     },
     {
-      "id": "oauth",
-      "from": "cli",
+      "id": "post-runtime",
+      "from": "web",
       "to": "server",
       "y": 188,
-      "label": "browser OAuth",
-      "variant": "security"
+      "label": "new Runtime"
     },
     {
       "id": "token",
       "from": "server",
-      "to": "cli",
+      "to": "web",
       "y": 216,
-      "label": "access token",
+      "label": "token, shown once",
       "variant": "return"
     },
     {
-      "id": "start",
-      "from": "dev",
+      "id": "connect",
+      "from": "author",
       "to": "cli",
       "y": 244,
-      "label": "start runtime"
+      "label": "give token to CLI"
     },
     {
       "id": "spawn",
@@ -126,237 +125,253 @@
       "label": "start daemon"
     },
     {
-      "id": "detect",
-      "from": "daemon",
-      "to": "agent",
-      "y": 300,
-      "label": "detect agents, install hooks"
-    },
-    {
-      "id": "register",
+      "id": "ws",
       "from": "daemon",
       "to": "server",
-      "y": 328,
-      "label": "register runtime",
+      "y": 300,
+      "label": "WebSocket + token",
       "variant": "security"
     },
     {
-      "id": "ws",
+      "id": "online",
       "from": "server",
       "to": "daemon",
-      "y": 356,
-      "label": "WebSocket + heartbeat",
+      "y": 328,
+      "label": "connected",
       "variant": "return",
-      "note": "keeps the runtime online"
+      "note": "Runtime shows online"
     },
     {
-      "id": "work",
-      "from": "dev",
-      "to": "agent",
-      "y": 404,
-      "label": "work as usual",
+      "id": "start",
+      "from": "author",
+      "to": "web",
+      "y": 376,
+      "label": "pick Runtime, model, limits · start",
       "variant": "emphasis"
     },
     {
-      "id": "sstart",
-      "from": "agent",
+      "id": "post-run",
+      "from": "web",
+      "to": "server",
+      "y": 404,
+      "label": "start run"
+    },
+    {
+      "id": "run",
+      "from": "server",
       "to": "daemon",
       "y": 432,
-      "label": "session start + file versions",
-      "note": "SessionStart hook"
+      "label": "grade (model, limits)",
+      "variant": "security",
+      "note": "over the WebSocket"
     },
     {
-      "id": "versions",
+      "id": "lock",
       "from": "daemon",
       "to": "lstore",
-      "y": 478,
-      "label": "save versions"
+      "y": 480,
+      "label": "take grading lock"
     },
     {
-      "id": "send",
-      "from": "agent",
-      "to": "daemon",
-      "y": 510,
-      "label": "session ended",
-      "variant": "dashed",
-      "note": "SessionEnd hook"
+      "id": "started",
+      "from": "daemon",
+      "to": "server",
+      "y": 508,
+      "label": "started"
     },
     {
-      "id": "parse",
+      "id": "select",
       "from": "daemon",
       "to": "session-reader",
-      "y": 556,
-      "label": "parse session",
-      "variant": "emphasis"
+      "y": 536,
+      "label": "select + read Sessions",
+      "variant": "emphasis",
+      "note": "from agent logs on disk"
     },
     {
-      "id": "read",
-      "from": "session-reader",
-      "to": "agent",
-      "y": 584,
-      "label": "read transcript"
-    },
-    {
-      "id": "transcript",
-      "from": "agent",
-      "to": "session-reader",
-      "y": 612,
-      "label": "transcript",
-      "variant": "return"
-    },
-    {
-      "id": "unified",
+      "id": "session",
       "from": "session-reader",
       "to": "grader",
-      "y": 640,
-      "label": "unified session",
+      "y": 576,
+      "label": "Session",
       "variant": "emphasis"
     },
     {
       "id": "prompt",
       "from": "grader",
       "to": "model",
-      "y": 668,
+      "y": 604,
       "label": "prompt"
     },
     {
       "id": "response",
       "from": "model",
       "to": "grader",
-      "y": 696,
+      "y": 632,
       "label": "response",
       "variant": "return"
     },
     {
-      "id": "write",
+      "id": "save",
       "from": "grader",
       "to": "lstore",
-      "y": 724,
-      "label": "write results",
+      "y": 660,
+      "label": "save results",
       "variant": "emphasis"
     },
     {
       "id": "pending",
       "from": "daemon",
       "to": "lstore",
-      "y": 752,
-      "label": "read pending"
+      "y": 712,
+      "label": "read not yet uploaded"
     },
     {
-      "id": "results",
+      "id": "outputs",
       "from": "lstore",
       "to": "daemon",
-      "y": 780,
-      "label": "results",
-      "variant": "return"
+      "y": 740,
+      "label": "Grader outputs",
+      "variant": "return",
+      "note": "CLI runs included"
     },
     {
       "id": "upload",
       "from": "daemon",
       "to": "server",
-      "y": 808,
+      "y": 768,
       "label": "upload results",
       "variant": "security",
-      "note": "results only, no raw session"
+      "note": "results only, no raw Session"
     },
     {
-      "id": "ack",
+      "id": "stored",
       "from": "server",
       "to": "daemon",
-      "y": 854,
+      "y": 826,
       "label": "stored",
+      "variant": "return"
+    },
+    {
+      "id": "done",
+      "from": "daemon",
+      "to": "server",
+      "y": 854,
+      "label": "done + counts",
+      "note": "or failed with error"
+    },
+    {
+      "id": "poll",
+      "from": "web",
+      "to": "server",
+      "y": 896,
+      "label": "poll run status",
+      "variant": "dashed"
+    },
+    {
+      "id": "status",
+      "from": "server",
+      "to": "web",
+      "y": 924,
+      "label": "done · counts",
       "variant": "return"
     }
   ],
   "activations": [
     {
-      "participant": "dev",
+      "participant": "author",
       "from": 155,
       "to": 249,
       "type": "external"
     },
     {
-      "participant": "dev",
-      "from": 394,
-      "to": 418,
+      "participant": "author",
+      "from": 371,
+      "to": 381,
       "type": "external"
     },
     {
-      "participant": "cli",
+      "participant": "web",
       "from": 155,
-      "to": 278,
+      "to": 221,
       "type": "frontend"
     },
     {
-      "participant": "agent",
-      "from": 290,
-      "to": 316,
-      "type": "external"
+      "participant": "web",
+      "from": 371,
+      "to": 409,
+      "type": "frontend"
     },
     {
-      "participant": "agent",
-      "from": 399,
-      "to": 515,
-      "type": "external"
+      "participant": "web",
+      "from": 891,
+      "to": 929,
+      "type": "frontend"
     },
     {
-      "participant": "agent",
-      "from": 579,
-      "to": 617,
-      "type": "external"
-    },
-    {
-      "participant": "daemon",
-      "from": 267,
-      "to": 866,
-      "type": "backend"
-    },
-    {
-      "participant": "session-reader",
-      "from": 551,
-      "to": 645,
-      "type": "backend"
-    },
-    {
-      "participant": "grader",
-      "from": 635,
-      "to": 729,
-      "type": "backend"
-    },
-    {
-      "participant": "model",
-      "from": 663,
-      "to": 701,
-      "type": "external"
-    },
-    {
-      "participant": "lstore",
-      "from": 468,
-      "to": 492,
-      "type": "database"
-    },
-    {
-      "participant": "lstore",
-      "from": 719,
-      "to": 785,
-      "type": "database"
+      "participant": "cli",
+      "from": 239,
+      "to": 277,
+      "type": "frontend"
     },
     {
       "participant": "server",
       "from": 183,
-      "to": 221,
+      "to": 333,
       "type": "backend"
     },
     {
       "participant": "server",
-      "from": 323,
-      "to": 361,
+      "from": 399,
+      "to": 437,
       "type": "backend"
     },
     {
       "participant": "server",
-      "from": 803,
+      "from": 763,
+      "to": 929,
+      "type": "backend"
+    },
+    {
+      "participant": "daemon",
+      "from": 267,
       "to": 859,
+      "type": "backend"
+    },
+    {
+      "participant": "lstore",
+      "from": 475,
+      "to": 485,
+      "type": "database"
+    },
+    {
+      "participant": "lstore",
+      "from": 655,
+      "to": 745,
+      "type": "database"
+    },
+    {
+      "participant": "session-reader",
+      "from": 531,
+      "to": 581,
+      "type": "backend"
+    },
+    {
+      "participant": "grader",
+      "from": 571,
+      "to": 665,
+      "type": "backend"
+    },
+    {
+      "participant": "model",
+      "from": 599,
+      "to": 637,
+      "type": "external"
+    },
+    {
+      "participant": "server",
+      "from": 503,
+      "to": 513,
       "type": "backend"
     }
   ]

@@ -4,65 +4,54 @@ Terms are defined in [GLOSSARY.md](../GLOSSARY.md).
 
 ## 1. Problem Statement
 
-Teams spend a lot of time writing and revising CLAUDE.md, AGENTS.md, skills and subagents, but nobody knows whether they actually work in day-to-day sessions. Three questions go unanswered:
+Developers spend a lot of time writing and revising CLAUDE.md, AGENTS.md, skills and subagents, but nobody knows whether they actually work in day-to-day sessions. Two questions go unanswered:
 
 - Is a skill used when it should be? Is it triggered when it shouldn't be?
 - Of the dozens of rules in a rule file, which ones never come into play, and which ones the agent keeps breaking?
-- After a revision, did things get better or worse?
 
 Existing tools don't answer these questions:
 - **Skill evaluation tools** (skillgrade, Caliper, skill-creator, `claude plugin eval`, etc.) run prepared tasks in a sandbox and never look at real sessions.
-- **The few tools that read real sessions**: Claude Code's `/skill-doctor` only counts invocations and context cost; warpdotdev's skill-doctor gives each session one overall compliance score. None of them judges rules one by one or compares before and after a change.
+- **The few tools that read real sessions**: Claude Code's `/skill-doctor` only counts invocations and context cost; warpdotdev's skill-doctor gives each session one overall compliance score. None of them judges rules one by one.
 
-So whether a change helped is currently a matter of gut feeling. For details on existing tools, see [explore/evaluation-mechanisms.md](explore/evaluation-mechanisms.md).
+So whether a skill or rule works is currently a matter of gut feeling. For details on existing tools, see [explore/evaluation-mechanisms.md](explore/evaluation-mechanisms.md).
 
 ## 2. Target Users
 
 | User | Who | Cares about |
 |---|---|---|
-| **Skill / rule author** | Writes and maintains skills, rule files and subagents; usually the team member most familiar with agents, or the lead | Whether what they wrote is used correctly; how a change performs |
-| **Team member** | Writes code with Claude Code, Codex or other agents every day | Low setup cost and no slowdown of the agent; their code and sessions must not leak |
+| **Skill author** | Writes and maintains skills, rule files and subagents, and codes with Claude Code, Codex or other agents every day | Whether what they wrote is used correctly; low setup cost and no slowdown of the agent; their code and sessions must not leak |
+
+Each Skill author has their own account and sees only their own results. There are no teams.
 
 ## 3. User Stories
 
 ### Must
 
 **US1 · Install once, grade when I choose**
-As a developer who codes with Claude Code or Codex every day, I want to install and log in once and then start grading whenever I choose, so that I keep working as usual and the team can still see how our skills and rules perform.
-- [ ] One command installs, logs in and joins the team.
+As a Skill author who codes with Claude Code or Codex every day, I want to connect my machine once and then start grading whenever I choose, from the command line or from the web page, so that I keep working as usual and still see how my skills and rules perform.
+- [ ] I register on the web page with an email and a password, create a token for my machine there, and one command installs Skill Scope and connects it with that token.
 - [ ] It finds the agents installed on my machine and their session logs without manual configuration.
-- [ ] One command grades my recent sessions, newest first: by default those from the last 7 days, at most 20 per run; I can change both limits.
+- [ ] One command, or one button on the web page, grades my recent sessions, newest first: by default those from the last 7 days, at most 20 per run; I can change both limits.
 - [ ] A session whose log changed in the last 30 minutes is skipped in that run, because it may still be in use; I can change this time.
 - [ ] No session is graded twice.
 - [ ] Skill Scope adds nothing to the agent, so the agent is no slower after installation.
-- [ ] After grading, results appear on the team web page without further action from me.
+- [ ] On the web page I choose the connected machine, the model and the limits, start grading, and see whether it is waiting, running, done or failed.
+- [ ] When grading started on the web page ends, its results, and those of earlier grading I started from the command line, appear on the web page without further action from me.
 
 **US2 · Code and conversations never leak**
-As a developer, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
+As a Skill author, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
 - [ ] My raw conversations and code never leave my machine.
 - [ ] I can see what has been uploaded at any time.
 - [ ] No conversation excerpt and none of my personal files are uploaded without my approval.
 
 **US3 · See how my work performs in real use**
-As someone who writes skills, subagents or rule files for the team, I want to see an evaluation result for each skill, each subagent and each rule in real work, so that I know which ones help and which need changes.
+As someone who writes skills, subagents or rule files, I want to see an evaluation result for each skill, each subagent and each rule in real work, so that I know which ones help and which need changes.
 - [ ] Every skill, subagent and rule has its own evaluation result.
 - [ ] The evaluation result shows where the problem is.
-- [ ] I can trace a result back to the related conversation excerpts (those members approved).
+- [ ] I can trace a result back to the related conversation excerpts (those I approved).
 
-**US4 · Better or worse after a change**
-As someone who just edited a skill or rule file, I want to compare evaluation results before and after the change, so that I know whether the change is worth keeping.
-- [ ] Selecting a file shows a comparison between its versions.
-- [ ] The interface says clearly when there is not yet enough data to draw a conclusion.
-
-### Should
-
-**US5 · Team-wide view**
-As a team lead, I want a summary of evaluation results across the team's skills, subagents and rule files, so that I can decide what to fix first.
-- [ ] Results from all members' sessions are aggregated.
-- [ ] I can filter by skill, subagent or rule file.
-
-**US6 · Controlled spending**
-As a developer, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
+**US4 · Controlled spending**
+As a Skill author, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
 - [ ] It works with a single configured model.
 - [ ] I can set a spending cap and see the actual spend.
 
@@ -81,15 +70,15 @@ As a developer, I want to choose the model used for grading and cap the spending
 - Runtime connected mode data-flow sequence diagram (connecting to the server, then collecting data, grading and uploading): [archify/skill-scope-runtime-sequence](archify/skill-scope-runtime-sequence/index.html)
 - Two run modes:
   - **Local mode**: the user starts grading manually through the CLI; the CLI calls Skill Scope's grading pipeline (session selection, Session Reader, Grader, storage), enforces the spending cap, results stay local, and no background process is needed.
-  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The connection follows multica: the CLI logs in through the browser to obtain a token, and the daemon registers with the server, stays connected, and uploads results read from the local store. Grading is started by hand as in local mode; the daemon never starts grading itself.
+  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The user creates a token for the machine on the web page and gives it to the CLI; the daemon stays connected to the server. Grading can also be started from the web page: the server passes the request to the daemon, which grades on the machine and then uploads every result in the local store that it has not uploaded yet.
 - Grading runs on the user's machine and raw sessions never leave it; the server receives only evaluation results and excerpts the user approved.
-- Grading is started by hand in both run modes, and starting it is the user's consent to grade the selected sessions. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
+- Grading is started by hand, from the CLI or from the web page, and starting it is the user's consent to grade the selected sessions; the daemon never starts grading on its own. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
 - Each graded session's id is recorded so that it is never graded twice. That record and the evaluation results are kept through a storage interface (has this session been graded; save its evaluation results, which marks it graded).
 - The tech stack is TypeScript throughout.
 - Multiple agents: the Session Reader interface is open. The first batch supports Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy; other agents plug in later through the same interface.
 - External dependencies: each agent's local log format and log location. These are not committed public interfaces and can change at any time.
-- Deployment: the server can be self-hosted, and an official cloud is also operated.
-- Risks: the biggest risks are Session Readers whose log formats have not yet been verified on a real install, and the official cloud.
+- Deployment: the server is self-hosted on a VPS with Docker Compose and Caddy.
+- Risks: the biggest risk is Session Readers whose log formats have not yet been verified on a real install.
 
 ## 6. Scope
 
@@ -98,4 +87,5 @@ As a developer, I want to choose the model used for grading and cap the spending
 **Not doing**:
 - Rule syncing and distribution: existing tools such as ruler, rulesync and agentsync already do this.
 - User-facing pre-release testing: users cannot write their own test tasks or run experiments in Skill Scope.
-- Causal claims: results show trends only and never claim "this change caused the difference".
+- Comparing versions: results are not split or compared by version of a skill, subagent or rule file.
+- Teams: there is no shared team view; each user sees only their own results.
