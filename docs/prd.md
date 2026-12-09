@@ -77,7 +77,7 @@ As a Skill author, I want to choose the model used for grading and cap the spend
 - The tech stack is TypeScript throughout.
 - Multiple agents: the Session Reader interface is open. The first batch supports Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy; other agents plug in later through the same interface.
 - External dependencies: each agent's local log format and log location. These are not committed public interfaces and can change at any time.
-- Deployment: the server is self-hosted.
+- Deployment: the server is self-hosted on a VPS with Docker Compose and Caddy.
 - Risks: the biggest risk is Session Readers whose log formats have not yet been verified on a real install.
 
 ## 6. Scope

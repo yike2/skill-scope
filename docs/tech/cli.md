@@ -124,7 +124,6 @@ Warnings (2):
 
 ### 1.8 Notes
 
-- #43 created the package, moved `cli` from Planned to Current in CLAUDE.md's Tech stack and added the `pnpm skill-scope grade` and `--help` commands to its Commands; #44 added the `report` command there.
 - `grade` uses `runGrading` from `@skill-scope/core` (`packages/core/src/run-grading.ts`) and `openSqliteStorage` from `@skill-scope/store` (#42, `docs/tech/store.md`); `report` uses `buildReport` and `renderMarkdown` from `@skill-scope/report`.
 
 ## 2. Internal Flow

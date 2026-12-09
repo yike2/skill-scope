@@ -1,6 +1,6 @@
 # Web
 
-`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, creates a Runtime token for each machine, starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (CLAUDE.md, Architecture decisions); #47 decides which fields of a Grader output may be uploaded (1.5).
+`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, creates a Runtime token for each machine, starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (PRD §5); #47 decides which fields of a Grader output may be uploaded (1.5).
 
 ## 1. Functional Definition
 

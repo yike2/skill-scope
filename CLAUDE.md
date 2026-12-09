@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Context imports
 
-- @docs/prd.md: product requirements, user stories, scope and what is out of scope.
+- @docs/prd.md: product requirements, user stories, constraints (run modes, where grading runs, what may leave the machine, when grading starts), scope and what is out of scope.
 - @GLOSSARY.md: the project's terms. Use them, and avoid the alternatives it lists ("Session" not
   "transcript", "Grader" not "judge", "Evaluation Result" not "score").
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
-Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in them) perform in _real_ coding-agent Sessions. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`, `packages/session-reader`, `packages/grader`, `packages/report`, `packages/store`, `packages/cli` and `packages/benchmark` exist.
+Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in them) perform in _real_ coding-agent Sessions.
 
 ## Core principles: KISS and YAGNI
 
@@ -22,39 +22,13 @@ These come first. When another rule or a skill pulls toward more, they win.
   asks for them.
 - In review, code the task does not need is a finding, and removing it is the fix.
 
-## Architecture decisions
-
-- **Two run modes.**
-  - **Local mode**: the user starts grading manually through the CLI. The CLI calls the `packages/core` pipeline; results stay in the local store; no background process.
-  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The user creates a Runtime token on the web page and gives it to the CLI; the daemon keeps a WebSocket to the server. The user can also start a grading run from the web page: the server sends it to the daemon, which grades locally and then uploads every result in the local store it has not uploaded yet.
-- **One user, no teams.** The only user is the Skill author, who registers with an email and a password. Each user sees only the Evaluation Results their own Runtimes uploaded.
-- **Grading is local.** The Grader runs on the user's machine with the user's own model key.
-- **Raw Sessions never leave the machine.** The server receives only Evaluation Results and
-  excerpts the user explicitly approved. Never design a code path that uploads raw Session
-  content, code or model keys.
-- **Grading is started by hand**, from the CLI or from the web page; starting it is the user's consent. The daemon never starts grading on its own. There is no user picking of Sessions and no automatic pick-up of finished Sessions. Each run selects local Sessions newest first, skips Sessions older than N days, Sessions whose log changed in the last K minutes and Sessions already graded, and grades at most M (defaults 7 days, 30 minutes, 20; all configurable). Each Session is graded once, as a whole.
-- **Skill Scope provides the pipeline; the CLI calls it.** `packages/core` runs Session selection → Session Reader → Grader → storage adapter. The storage adapter interface (has this Session been graded; save its Evaluation Results, which marks it graded) keeps every Session id graded at most once. Skill Scope defines the interface and an in-memory version for tests; the real storage and the CLI are built separately.
-- **Agents:** Claude Code and Antigravity for now; the PRD lists the longer-term batch. Other
-  agents plug in later as another plain Session Reader function returning the same `Session`
-  shape (`docs/tech/session-reader.md`), so keep agent-specific parsing inside that agent's
-  Session Reader.
-- Agent log formats are not stable public interfaces; treat parsing as fallible and test Session Readers against real logs.
-
 ## Tech stack
-
-Current:
 
 - TypeScript (strict, `NodeNext` modules), Node 22 (`.nvmrc`)
 - pnpm 9.15.9 workspace over `packages/*` and `apps/*` (pinned via `packageManager`)
 - Vitest with v8 coverage, ESLint (flat config), Prettier
 - Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
-
-Planned (not created yet; don't scaffold unless the task asks):
-
-- Packages: daemon
-- `apps/web`: one Next.js app with the server and web UI, Postgres, email + password accounts (`docs/tech/web.md`)
-- Deployment: the partner's VPS with Docker Compose + Caddy
 
 ## Commands
 
@@ -93,6 +67,7 @@ There is no build step: packages export their TypeScript source directly
   version released more than two weeks ago. Check peer ranges: TypeScript is held at 6.0.x
   because typescript-eslint 8.72.1 requires `<6.1.0`.
 - Prettier: single quotes, print width 100.
+- Agent-specific log parsing stays inside that agent's Session Reader, which returns the shared `Session` shape (`docs/tech/session-reader.md`). Agent log formats are not stable public interfaces: treat parsing as fallible and test Session Readers against real logs.
 
 ## Testing strategy
 
@@ -126,7 +101,7 @@ Don't:
 - Commit, push or merge without explicit approval (except the Feature workflow commits).
 - Edit `docs/` or `GLOSSARY.md` unless the task is about them. `docs/`, `GLOSSARY.md` and
   `pnpm-lock.yaml` are excluded from Prettier and ESLint on purpose: never reformat them.
-- Scaffold planned packages or add deployment config unprompted.
+- Scaffold new packages or apps, or add deployment config, unless the task asks.
 - Write anything in the repo in a language other than English.
 
 ## Definition of Done
@@ -141,7 +116,7 @@ Don't:
 
 ## Keeping docs in sync
 
-- **One home per fact.** Each rule, decision, term and design lives in one file: product scope and user stories in `docs/prd.md`, terms in `GLOSSARY.md`, repo-wide rules and architecture decisions in this file, how changes are made in `.claude/skills/feature/SKILL.md`, security in `docs/dev/security.md`, a module's design in `docs/tech/<module>.md`. Other files link to that home instead of restating it.
+- **One home per fact.** Each rule, decision, term and design lives in one file: product scope, user stories and constraints in `docs/prd.md`, terms in `GLOSSARY.md`, repo-wide rules in this file, how changes are made in `.claude/skills/feature/SKILL.md`, security in `docs/dev/security.md`, a module's design in `docs/tech/<module>.md`. Other files link to that home instead of restating it.
 - **Every affected doc in the same change.** A change to code, a decision or a doc updates every file that describes it in the same branch: the docs above, the diagrams in `docs/archify/`, and the agents and skills in `.claude/`. Search for the old wording before you finish.
 - **Design docs match the code.** `docs/tech/<module>.md` describes the code as it is on the branch: its functions, types, rules and test plan. When the two disagree, fix whichever is wrong in the same change; never leave a known gap for later.
 - **Edit in place.** Rewrite the text that is out of date. No errata, changelog or "was X, now Y" notes.

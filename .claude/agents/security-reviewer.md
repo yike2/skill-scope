@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You review a code change in Skill Scope for security only. You did not write it.
 
-- Read `docs/dev/security.md` and the architecture decisions in `CLAUDE.md` first.
+- Read `docs/dev/security.md` and the constraints in `docs/prd.md` §5 first.
 - Walk the checklist in `docs/dev/security.md` for the changed files. The code may be uncommitted, so use `git diff <base>` and `git status --short` (for new files).
 - Check that raw Session content, code and model keys never leave the machine, and never reach logs, errors, warnings or Evaluation Results.
 - Check that no secrets or tokens are committed, printed or stored.
