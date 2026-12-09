@@ -32,7 +32,7 @@ Reason: no new dependency (KISS, and nothing for the supply chain to check, OWAS
 | Default path | `defaultStorePath()`: `join(os.homedir(), '.skill-scope', 'skill-scope.db')` |
 | Override | The caller passes another path to `openSqliteStorage(path)`. The CLI takes it from `--db <path>` (`docs/tech/cli.md`). There is no environment variable or config file |
 | Folder | Created with `mkdir(dirname(path), { recursive: true, mode: 0o700 })` when missing. The mode of an existing folder is not changed |
-| File | Created by SQLite when missing, then set to mode `0600` (owner read and write only) on each open |
+| File | Created with mode `0600` (owner read and write only) before SQLite opens it, when missing, then set to mode `0600` on each open |
 
 The file is `0600` and its folder `0700` because the stored output holds model-written text that can copy text from the Session (1.5).
 
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS grading_lock (
 | --------- | ------------------- | ---- |
 | `isGraded(sessionId)` | `SELECT 1 FROM grade_outputs WHERE session_id = ?` | `true` when a row exists |
 | `save(output)` | `INSERT INTO grade_outputs (session_id, output) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET output = excluded.output` | Stores `output` under `output.sessionId` and marks it graded |
-| `list()` | `SELECT output FROM grade_outputs ORDER BY session_id` | Every saved output, parsed with `JSON.parse` |
+| `list()` | `SELECT session_id, output FROM grade_outputs ORDER BY session_id` | Every saved output, parsed with `JSON.parse` |
 | `acquireGradingLock()` | `BEGIN IMMEDIATE`; `SELECT pid FROM grading_lock WHERE id = 1`; `INSERT INTO grading_lock (id, pid) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET pid = excluded.pid`; `COMMIT` | Takes the lock unless a live process holds it (1.7) |
 | `releaseGradingLock()` | `DELETE FROM grading_lock WHERE id = 1 AND pid = ?` | Removes the lock only when this process holds it |
 
@@ -105,6 +105,7 @@ Two grading runs on the same database at the same time would both see a Session 
 - **`report` during a grading run.** Two grading runs on one database cannot overlap (1.7), but a `report` can still run during a grading run; its `list` can fail with `SQLITE_BUSY` when it meets a `save` commit, and the CLI then exits with 1, so the user runs `report` again.
 - **Pid reuse.** If the operating system gives the pid of a crashed grading run to a new, live process, the lock looks held until that process ends. This is accepted for now.
 - **Experimental API.** `node:sqlite` is Stability 1.1 on Node 22 (1.2), so a Node update can change it; the store's use of it is kept to one file.
+- **Symlinks at the database path.** The store follows a symlink or hard link at the database path, so a `--db` path inside a folder that other users can write to is not safe. The default path is not affected.
 - **No migrations.** An output saved by an older Grader is returned as it was saved. `@skill-scope/report` already reads outputs without `quote`, `cause` or `suggestion` (`docs/tech/report.md` 1.3, 1.6).
 
 ### 1.9 Notes
@@ -117,7 +118,8 @@ Two grading runs on the same database at the same time would both see a Session 
 ```mermaid
 flowchart LR
   A[path] --> B[mkdir folder, 0700]
-  B --> C[new DatabaseSync]
+  B --> P[create file 0600 if missing]
+  P --> C[new DatabaseSync]
   C --> D[chmod file 0600]
   D --> E[CREATE TABLE IF NOT EXISTS]
   E --> F[SqliteStorage]
@@ -127,7 +129,7 @@ flowchart LR
   F -->|acquire / release lock| L[(grading_lock)]
 ```
 
-1. `openSqliteStorage(path)` creates the folder, opens the database, sets the file mode and creates both tables (1.3, 1.4).
+1. `openSqliteStorage(path)` creates the folder, creates the file as `0600` when missing, opens the database, sets the file mode and creates both tables (1.3, 1.4).
 2. `isGraded`, `save` and `list` each run one prepared statement (1.4).
 3. `acquireGradingLock` checks and takes the lock in one transaction; `releaseGradingLock` deletes the row this process holds (1.7).
 4. `close()` closes the database.

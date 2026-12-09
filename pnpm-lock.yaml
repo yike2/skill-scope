@@ -74,6 +74,15 @@ importers:
 
   packages/session-reader: {}
 
+  packages/store:
+    dependencies:
+      '@skill-scope/core':
+        specifier: workspace:*
+        version: link:../core
+      '@skill-scope/grader':
+        specifier: workspace:*
+        version: link:../grader
+
 packages:
 
   '@babel/helper-string-parser@7.29.14':
