@@ -1,0 +1,341 @@
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { parseCliArgs, USAGE } from './args.ts';
+import { main } from './main.ts';
+import type { CliIo } from './main.ts';
+
+// A rejected argument value; it must never be printed.
+const VALUE_MARKER = 'REJECTED-VALUE-MARKER';
+
+// Temp folders the tests create; removed after each test.
+const roots: string[] = [];
+// The temp folder HOME points to, so no code path can open the real ~/.skill-scope or ~/.claude.
+let home: string;
+// A temp folder for --db paths.
+let dir: string;
+
+beforeEach(async () => {
+  home = await tempRoot();
+  dir = await tempRoot();
+  vi.stubEnv('HOME', home);
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await Promise.all(roots.splice(0).map((r) => rm(r, { recursive: true, force: true })));
+});
+
+async function tempRoot(): Promise<string> {
+  const path = await mkdtemp(join(tmpdir(), 'cli-args-'));
+  roots.push(path);
+  return path;
+}
+
+/** Calls `main` without steps and returns its exit code and everything it printed. */
+async function run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: CliIo = { stdout: (text) => out.push(text), stderr: (text) => err.push(text) };
+  const code = await main(args, io);
+  return { code, stdout: out.join(''), stderr: err.join('') };
+}
+
+/** A usage error: exit 2, nothing on stdout, the problem line and the usage on stderr. */
+async function expectUsageError(args: string[], problem: string): Promise<string> {
+  const { code, stdout, stderr } = await run(args);
+  expect(code).toBe(2);
+  expect(stdout).toBe('');
+  expect(stderr).toBe(`skill-scope: ${problem}\n${USAGE}`);
+  return stdout + stderr;
+}
+
+/** Adds `--db <temp>/x.db` right after the command, so a later `--db` still wins. */
+function withDb(args: string[]): string[] {
+  return [...args.slice(0, 1), '--db', join(dir, 'x.db'), ...args.slice(1)];
+}
+
+describe('parseCliArgs: parsed values', () => {
+  it('ARGS-01 grade --model gives the defaults and the default store path', () => {
+    expect(parseCliArgs(['grade', '--model', 'haiku'])).toEqual({
+      kind: 'grade',
+      options: {
+        model: 'haiku',
+        days: 7,
+        skipChangedWithinMinutes: 30,
+        limit: 20,
+        db: join(home, '.skill-scope', 'skill-scope.db'),
+      },
+    });
+  });
+
+  it.each([
+    [
+      'separate values',
+      (db: string) => [
+        'grade',
+        '--model',
+        'sonnet',
+        '--days',
+        '3',
+        '--skip-changed-within',
+        '45',
+        '--limit',
+        '5',
+        '--db',
+        db,
+      ],
+    ],
+    [
+      'inline values',
+      (db: string) => [
+        'grade',
+        '--model=sonnet',
+        '--days=3',
+        '--skip-changed-within=45',
+        '--limit=5',
+        `--db=${db}`,
+      ],
+    ],
+  ])('ARGS-02 each option overrides its default (%s)', (_form, args) => {
+    const db = join(dir, 'a.db');
+    expect(parseCliArgs(args(db))).toEqual({
+      kind: 'grade',
+      options: { model: 'sonnet', days: 3, skipChangedWithinMinutes: 45, limit: 5, db },
+    });
+  });
+
+  it('ARGS-05 the lowest accepted values', () => {
+    const parsed = parseCliArgs([
+      'grade',
+      '--model',
+      'haiku',
+      '--days',
+      '1',
+      '--skip-changed-within',
+      '0',
+      '--limit',
+      '1',
+    ]);
+    expect(parsed).toMatchObject({
+      kind: 'grade',
+      options: { days: 1, skipChangedWithinMinutes: 0, limit: 1 },
+    });
+  });
+
+  it('ARGS-06 the largest accepted integer', () => {
+    const parsed = parseCliArgs(['grade', '--model', 'haiku', '--limit', '9007199254740991']);
+    expect(parsed).toMatchObject({ kind: 'grade', options: { limit: 9007199254740991 } });
+  });
+
+  it('ARGS-07 a relative --db is passed as given', () => {
+    const parsed = parseCliArgs(['grade', '--model', 'haiku', '--db', 'rel/x.db']);
+    expect(parsed).toMatchObject({ kind: 'grade', options: { db: 'rel/x.db' } });
+  });
+});
+
+const HELP_INPUTS: string[][] = [
+  ['--help'],
+  ['-h'],
+  ['grade', '--help'],
+  ['grade', '-h'],
+  ['--help', 'anything'],
+  ['grade', '--days', '0', '--help'],
+];
+
+describe('help', () => {
+  it.each(HELP_INPUTS.map((args) => [args]))('ARGS-08 parseCliArgs gives help for %j', (args) => {
+    expect(parseCliArgs(args)).toEqual({ kind: 'help' });
+  });
+
+  it.each(HELP_INPUTS.map((args) => [args]))(
+    'ARGS-09 main prints the usage to stdout and exits 0 for %j',
+    async (args) => {
+      const { code, stdout, stderr } = await run(args);
+      expect(code).toBe(0);
+      expect(stdout).toBe(USAGE);
+      expect(stderr).toBe('');
+    },
+  );
+
+  it('ARGS-10 USAGE lists grade and its options, not report, and ends with a newline', () => {
+    expect(USAGE.endsWith('\n')).toBe(true);
+    for (const text of [
+      'skill-scope grade',
+      '--model',
+      '--days',
+      '--skip-changed-within',
+      '--limit',
+      '--db',
+    ]) {
+      expect(USAGE).toContain(text);
+    }
+    expect(USAGE).not.toContain('report');
+  });
+});
+
+describe('rejected: command', () => {
+  it('ARGS-11 no command', async () => {
+    await expectUsageError([], 'missing command');
+  });
+
+  it('ARGS-12 an unknown command, whose name is not echoed', async () => {
+    const output = await expectUsageError([VALUE_MARKER], 'unknown command');
+    expect(output).not.toContain(VALUE_MARKER);
+  });
+
+  it.each([
+    ['report', () => ['report']],
+    ['report --db', (db: string) => ['report', '--db', db]],
+    ['report --help', () => ['report', '--help']],
+  ])('ARGS-13 %s is an unknown command until #44 and opens nothing', async (_name, args) => {
+    const db = join(dir, 'x.db');
+    await expectUsageError(args(db), 'unknown command');
+    expect(existsSync(db)).toBe(false);
+  });
+
+  it('ARGS-14 an option before the command is not a command', async () => {
+    await expectUsageError(['--model', 'haiku', 'grade'], 'unknown command');
+  });
+});
+
+describe('rejected: parseArgs errors', () => {
+  it('ARGS-15 an unknown option, whose name is not echoed', async () => {
+    const output = await expectUsageError(
+      ['grade', '--model', 'haiku', `--${VALUE_MARKER}`],
+      'unknown option',
+    );
+    expect(output).not.toContain(VALUE_MARKER);
+  });
+
+  it('ARGS-16 an undefined short option', async () => {
+    await expectUsageError(['grade', '-m', 'haiku'], 'unknown option');
+  });
+
+  it('ARGS-17 --help does not skip strict parsing', async () => {
+    await expectUsageError(['grade', '--help', '--bogus'], 'unknown option');
+  });
+
+  it('ARGS-18 a positional, which is not echoed', async () => {
+    const output = await expectUsageError(
+      ['grade', '--model', 'haiku', VALUE_MARKER],
+      'unexpected argument',
+    );
+    expect(output).not.toContain(VALUE_MARKER);
+  });
+
+  it.each([
+    [['grade', '--model']],
+    [['grade', '--model', 'haiku', '--days']],
+    [['grade', '--model', 'haiku', '--db']],
+    [['grade', '--model', '--days', '3']],
+    [['grade', '--model', 'haiku', '--days', '-1']],
+    [['grade', '--model', 'haiku', '--skip-changed-within', '-5']],
+    [['grade', '--help=x']],
+  ])('ARGS-19 a missing or invalid option value: %j', async (args) => {
+    await expectUsageError(args, 'an option is missing its value or has an invalid one');
+  });
+});
+
+describe('rejected: value checks', () => {
+  it.each([[['grade']], [['grade', '--days', '3']]])(
+    'ARGS-20 a missing --model: %j',
+    async (args) => {
+      await expectUsageError(withDb(args), '--model is required');
+    },
+  );
+
+  it.each([[['grade', '--model', '']], [['grade', '--model=']]])(
+    'ARGS-21 an empty --model: %j',
+    async (args) => {
+      await expectUsageError(withDb(args), '--model must not be empty');
+    },
+  );
+
+  it.each([
+    '0',
+    '1.5',
+    'abc',
+    '1e3',
+    '0x10',
+    ' 7',
+    '7 ',
+    '+7',
+    '',
+    '-1',
+    '9007199254740992',
+    VALUE_MARKER,
+  ])('ARGS-22 an invalid --days=%j', async (value) => {
+    const output = await expectUsageError(
+      withDb(['grade', '--model', 'haiku', `--days=${value}`]),
+      '--days must be an integer ≥ 1',
+    );
+    for (const echoed of [VALUE_MARKER, 'abc', '0x10', '1e3']) {
+      expect(output).not.toContain(echoed);
+    }
+  });
+
+  it.each(['-5', '1.5', 'abc', '1e3', '', VALUE_MARKER])(
+    'ARGS-23 an invalid --skip-changed-within=%j',
+    async (value) => {
+      const output = await expectUsageError(
+        withDb(['grade', '--model', 'haiku', `--skip-changed-within=${value}`]),
+        '--skip-changed-within must be an integer ≥ 0',
+      );
+      expect(output).not.toContain(VALUE_MARKER);
+    },
+  );
+
+  it.each([
+    ...['0', '1.5', 'abc', '1e3', VALUE_MARKER].flatMap((value) => [
+      [[`--limit=${value}`]],
+      [['--limit', value]],
+    ]),
+    [['--limit=']],
+    [['--limit=-1']],
+  ])('ARGS-24 an invalid --limit: %j', async (limitArgs) => {
+    const output = await expectUsageError(
+      withDb(['grade', '--model', 'haiku', ...limitArgs]),
+      '--limit must be an integer ≥ 1',
+    );
+    expect(output).not.toContain(VALUE_MARKER);
+  });
+
+  it.each([[['grade', '--model', 'haiku', '--db', '']], [['grade', '--model', 'haiku', '--db=']]])(
+    'ARGS-25 an empty --db: %j',
+    async (args) => {
+      await expectUsageError(args, '--db must not be empty');
+    },
+  );
+
+  it.each([
+    [['grade', '--model', '', '--days', '0'], '--model must not be empty'],
+    [['grade', '--days', '0', '--limit', '0'], '--model is required'],
+    [
+      [
+        'grade',
+        '--model',
+        'haiku',
+        '--days',
+        '0',
+        '--skip-changed-within',
+        'x',
+        '--limit',
+        '0',
+        '--db=',
+      ],
+      '--days must be an integer ≥ 1',
+    ],
+    [
+      ['grade', '--model', 'haiku', '--skip-changed-within', 'x', '--limit', '0', '--db='],
+      '--skip-changed-within must be an integer ≥ 0',
+    ],
+    [['grade', '--model', 'haiku', '--limit', '0', '--db='], '--limit must be an integer ≥ 1'],
+  ])('ARGS-26 the first failing check wins: %j', async (args, problem) => {
+    await expectUsageError(withDb(args), problem);
+  });
+});

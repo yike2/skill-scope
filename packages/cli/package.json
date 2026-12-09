@@ -1,0 +1,15 @@
+{
+  "name": "@skill-scope/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@skill-scope/core": "workspace:*",
+    "@skill-scope/grader": "workspace:*",
+    "@skill-scope/session-reader": "workspace:*",
+    "@skill-scope/store": "workspace:*"
+  }
+}

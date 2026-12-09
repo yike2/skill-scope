@@ -25,7 +25,7 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
   "skill-scope": "node --disable-warning=ExperimentalWarning packages/cli/src/bin.ts"
   ```
 
-  The user runs `pnpm skill-scope grade --model sonnet` or `pnpm skill-scope report`.
+  The user runs `pnpm skill-scope grade --model sonnet` or `pnpm skill-scope report` (#44).
 - `--disable-warning=ExperimentalWarning` hides the warning that `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), so stderr holds only the CLI's own output. Trade-off: it hides **every** `ExperimentalWarning` in the process, including those of any other experimental Node API the CLI would use. This is accepted for Sprint 1.
 - `engines` in the root `package.json` requires Node `>=22.18`, where type stripping, `--disable-warning` and unflagged `node:sqlite` are all available. The CLI does not check the Node version itself; only `engines` covers older versions, as for the benchmark (`docs/tech/benchmark.md` 1.2).
 
@@ -33,7 +33,7 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 
 ```text
 skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--db <path>]
-skill-scope report [--db <path>]
+skill-scope report [--db <path>]   # (#44)
 skill-scope <command> --help
 ```
 
@@ -54,14 +54,14 @@ The first argument is the command. The rest goes to `parseArgs` with `strict: tr
 - `--model` has no default, so no one spends on a model they did not choose (PRD US6). A missing `--model` is a usage error.
 - An integer is written in plain decimal digits (`/^\d+$/`), within `Number.MAX_SAFE_INTEGER`. `1.5`, `-1`, `1e3`, `0x10`, ` 7` and an empty value are rejected. `core` does not check option values (`docs/tech/core.md` 1.1), so the CLI does.
 
-**`report`**
+**`report`** (#44)
 
 | Option | Default | Passed as | Valid values |
 | ------ | ------- | --------- | ------------ |
 | `--db <path>` | `defaultStorePath()` | `openSqliteStorage(path)` | Non-empty string |
 | `-h`, `--help` | | Prints the usage to stdout, exit 0 | |
 
-`skill-scope --help` or `-h` with no command prints the usage of both commands and exits 0.
+`skill-scope --help` or `-h` with no command prints the usage of both commands (only `grade` until #44) and exits 0.
 
 ### 1.4 Output of `grade`
 
@@ -81,7 +81,7 @@ stderr, only when there are warnings:
 
 ```text
 Warnings (2):
-- cannot read project folder /home/user/.claude/projects/-home-user-old: EACCES
+- cannot read project folder: EACCES
 - /home/user/.claude/projects/-home-user-app/9d2e41aa-0c3b-4f6e-8a51-6e2f7d1c0b99.jsonl: cannot read last-modified time (ENOENT)
 ```
 
@@ -107,7 +107,7 @@ Warnings (2):
 | `3` | `grade` refused: another grading run holds the grading lock of this database (1.4). Nothing is listed, read or graded |
 
 - A usage error prints one line `skill-scope: <problem>` (for example `skill-scope: --limit must be an integer ≥ 1`) and then the usage, to stderr. The problem text is fixed per check plus the option name; it never echoes the given value.
-- A fatal error prints `skill-scope: grade failed (<code>)` or `skill-scope: report failed (<code>)` to stderr, where `<code>` is the error's string `code` (such as `ENOENT` or `ERR_SQLITE_ERROR`) or `unknown`, the same rule as core's selection warnings (`docs/tech/core.md` 1.3). The error message itself is not printed. For `grade`, the Sessions saved before the error stay saved.
+- A fatal error prints `skill-scope: grade failed (<code>)` or `skill-scope: report failed (<code>)` to stderr, where `<code>` is the error's string `code` (such as `ENOENT` or `ERR_SQLITE_ERROR`); else the string `code` of its `cause` (`listClaudeCodeSessions` puts the code of an unreadable `~/.claude/projects` there); else `unknown`. The error message itself is not printed. For `grade`, the Sessions saved before the error stay saved.
 - `grade` releases the grading lock in a `finally` once it has taken it: after success, after failed Sessions and after a fatal error, before the store is closed.
 - The store is always closed before `main` returns, also after an error.
 - `bin.ts` sets `process.exitCode`; it does not call `process.exit`, so stdout is flushed.
@@ -119,10 +119,11 @@ Warnings (2):
 - **Spending cap** (PRD US6, §5). Not part of Sprint 1; it gets its own issue. For now `--limit` bounds the number of Sessions, and so the model calls, of each run.
 - Login, the Runtime daemon and upload (Runtime connected mode) are out of scope.
 - Waiting for a held grading lock, or a lock timeout: a second `grade` stops at once with exit 3 (1.6).
+- `report` (1.5) is built in #44. Until then `skill-scope report` is an unknown command (exit 2) and the usage lists only `grade`.
 
 ### 1.8 Notes
 
-- CLAUDE.md is not changed by this doc. When #43 creates the package, it moves `cli` from Planned to Current in CLAUDE.md's Tech stack and adds the `pnpm skill-scope …` commands to its Commands.
+- #43 created the package, moved `cli` from Planned to Current in CLAUDE.md's Tech stack and added the `pnpm skill-scope grade` and `--help` commands to its Commands; #44 adds the `report` command there.
 - `grade` uses `runGrading` from `@skill-scope/core` (`packages/core/src/run-grading.ts`) and `openSqliteStorage` from `@skill-scope/store` (#42, `docs/tech/store.md`); `report` uses `buildReport` and `renderMarkdown` from `@skill-scope/report`.
 
 ## 2. Internal Flow
@@ -194,7 +195,7 @@ process.exitCode = await main(process.argv.slice(2), {
 | `main.ts` | `main()`: picks the command, turns errors into exit codes, closes the store |
 | `args.ts` | `parseArgs` configs per command, value checks, usage text |
 | `grade.ts` | The `grade` command: the grading lock, `runGrading` and the summary text |
-| `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` |
+| `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` (#44) |
 
 Plain functions only.
 
@@ -202,18 +203,19 @@ Plain functions only.
 
 ```text
 packages/cli/
-├── package.json        # @skill-scope/cli; depends on @skill-scope/core, @skill-scope/store, @skill-scope/report (workspace)
+├── package.json        # @skill-scope/cli; depends on @skill-scope/core, @skill-scope/store, @skill-scope/grader and @skill-scope/session-reader (workspace; the last two for test types); #44 adds @skill-scope/report
 ├── tsconfig.json
 └── src/
     ├── bin.ts
+    ├── bin.test.ts
     ├── main.ts
     ├── main.test.ts
     ├── args.ts
     ├── args.test.ts
     ├── grade.ts
     ├── grade.test.ts
-    ├── report.ts
-    └── report.test.ts
+    ├── report.ts       # #44
+    └── report.test.ts  # #44
 ```
 
 ## 5. Test Plan
@@ -221,12 +223,13 @@ packages/cli/
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
 | Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`; the rejected value never appears in the output | `packages/cli/src/args.test.ts` |
-| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr | `packages/cli/src/grade.test.ts` |
-| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock | `packages/cli/src/report.test.ts` |
+| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr | `packages/cli/src/grade.test.ts` |
+| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock | `packages/cli/src/report.test.ts` (#44) |
 | Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws | `packages/cli/src/main.test.ts` |
+| Integration | bin.ts: spawns `pnpm skill-scope --help` from the repo root; exit 0 and the usage on stdout. The spawned process is not counted by coverage | `packages/cli/src/bin.test.ts` |
 
 No test runs the real `claude` CLI or a model, or touches the real `~/.claude` or `~/.skill-scope` folders.
 
 ## Open Questions
 
-- `bin.ts` is not reached by the Vitest tests, which call `main`. Should #43 exclude it from coverage in `vitest.config.ts`, or cover it with one test that spawns `pnpm skill-scope --help`?
+None. (`bin.ts` coverage, resolved in #43: one test spawns `pnpm skill-scope --help`; `bin.ts` is not excluded from coverage.)
