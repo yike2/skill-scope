@@ -12,7 +12,7 @@
 | Keep each saved `GradeOutput` as it is, one per Session id, in one SQLite file | Store raw Session content, log lines, prompts, Session paths or model keys |
 | Create the database file and its folder when missing | Validate the shape of a `GradeOutput`, or migrate older outputs |
 | Give the default database path (`defaultStorePath`) | Read options, print anything or exit (the CLI does, `docs/tech/cli.md`) |
-| Hold the grading lock: one grading run per database at a time (`acquireGradingLock`, `releaseGradingLock`) | Wait for a held lock, time a lock out, or lock for the Runtime daemon |
+| Hold the grading lock: one grading run per database at a time (`acquireGradingLock`, `releaseGradingLock`) | Wait for a held lock or time a lock out |
 | Close the database (`close`) | Upload anything or run in the background |
 
 ### 1.2 SQLite Library

@@ -51,7 +51,7 @@ The first argument is the command. The rest goes to `parseArgs` with `strict: tr
 | `-h`, `--help` | | Prints the usage to stdout, exit 0 | |
 
 - The defaults are the PRD's (US1, §5): the last 7 days, skip logs changed in the last 30 minutes, at most 20 Sessions per run. The CLI always passes all three values to `runGrading`, so its defaults table is the one the user sees.
-- `--model` has no default, so no one spends on a model they did not choose (PRD US6). A missing `--model` is a usage error.
+- `--model` has no default, so no one spends on a model they did not choose (PRD US4). A missing `--model` is a usage error.
 - An integer is written in plain decimal digits (`/^\d+$/`), within `Number.MAX_SAFE_INTEGER`. `1.5`, `-1`, `1e3`, `0x10`, ` 7` and an empty value are rejected. `core` does not check option values (`docs/tech/core.md` 1.1), so the CLI does.
 
 **`report`**
@@ -118,7 +118,7 @@ Warnings (2):
 
 ### 1.7 Not Implemented Yet
 
-- **Spending cap** (PRD US6, §5). Not part of Sprint 1; it gets its own issue. For now `--limit` bounds the number of Sessions, and so the model calls, of each run.
+- **Spending cap** (PRD US4, §5). Not part of Sprint 1; it gets its own issue. For now `--limit` bounds the number of Sessions, and so the model calls, of each run.
 - Login, the Runtime daemon and upload (Runtime connected mode) are out of scope.
 - Waiting for a held grading lock, or a lock timeout: a second `grade` stops at once with exit 3 (1.6).
 

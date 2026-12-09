@@ -9,11 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   "transcript", "Grader" not "judge", "Evaluation Result" not "score").
 - @docs/dev/security.md: OWASP Top 10:2025 as it applies to Skill Scope, plus the review checklist.
 
-Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in
-them) perform in _real_ coding-agent Sessions, and compares Evaluation Results across versions of
-those files. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`,
-`packages/session-reader`, `packages/grader`, `packages/report`, `packages/store`, `packages/cli`
-and `packages/benchmark` exist.
+Skill Scope evaluates how **Skills**, **Subagents** and **Rule Files** (down to each instruction in them) perform in _real_ coding-agent Sessions. The repo is at an early stage: the tooling skeleton, a placeholder `packages/core`, `packages/session-reader`, `packages/grader`, `packages/report`, `packages/store`, `packages/cli` and `packages/benchmark` exist.
 
 ## Core principles: KISS and YAGNI
 
@@ -30,12 +26,13 @@ These come first. When another rule or a skill pulls toward more, they win.
 
 - **Two run modes.**
   - **Local mode**: the user starts grading manually through the CLI. The CLI calls the `packages/core` pipeline; results stay in the local store; no background process.
-  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The CLI logs in through the browser to get a token; the daemon registers with the team server and uploads results read from the local store. Grading is still started by hand; the daemon never starts grading itself.
+  - **Runtime connected mode**: Local mode plus a background Runtime daemon. The user creates a Runtime token on the web page and gives it to the CLI; the daemon keeps a WebSocket to the server. The user can also start a grading run from the web page: the server sends it to the daemon, which grades locally and then uploads every result in the local store it has not uploaded yet.
+- **One user, no teams.** The only user is the Skill author, who registers with an email and a password. Each user sees only the Evaluation Results their own Runtimes uploaded.
 - **Grading is local.** The Grader runs on the user's machine with the user's own model key.
 - **Raw Sessions never leave the machine.** The server receives only Evaluation Results and
   excerpts the user explicitly approved. Never design a code path that uploads raw Session
   content, code or model keys.
-- **Grading is started by hand** in both run modes; starting it is the user's consent. There is no user picking of Sessions and no automatic pick-up of finished Sessions. Each run selects local Sessions newest first, skips Sessions older than N days, Sessions whose log changed in the last K minutes and Sessions already graded, and grades at most M (defaults 7 days, 30 minutes, 20; all configurable). Each Session is graded once, as a whole.
+- **Grading is started by hand**, from the CLI or from the web page; starting it is the user's consent. The daemon never starts grading on its own. There is no user picking of Sessions and no automatic pick-up of finished Sessions. Each run selects local Sessions newest first, skips Sessions older than N days, Sessions whose log changed in the last K minutes and Sessions already graded, and grades at most M (defaults 7 days, 30 minutes, 20; all configurable). Each Session is graded once, as a whole.
 - **Skill Scope provides the pipeline; the CLI calls it.** `packages/core` runs Session selection → Session Reader → Grader → storage adapter. The storage adapter interface (has this Session been graded; save its Evaluation Results, which marks it graded) keeps every Session id graded at most once. Skill Scope defines the interface and an in-memory version for tests; the real storage and the CLI are built separately.
 - **Agents:** Claude Code and Antigravity for now; the PRD lists the longer-term batch. Other
   agents plug in later as another plain Session Reader function returning the same `Session`
@@ -56,10 +53,8 @@ Current:
 Planned (not created yet; don't scaffold unless the task asks):
 
 - Packages: daemon
-- `apps/web`: Next.js + Postgres + auth (team server and web UI)
-- Deployment: **TBD**. Either the partner's VPS (Docker Compose + Caddy) as in our previous
-  project, or Vercel with preview deploys. Don't pick one or add deployment config without a
-  decision.
+- `apps/web`: one Next.js app with the server and web UI, Postgres, email + password accounts (`docs/tech/web.md`)
+- Deployment: the partner's VPS with Docker Compose + Caddy
 
 ## Commands
 
@@ -131,7 +126,7 @@ Don't:
 - Commit, push or merge without explicit approval (except the Feature workflow commits).
 - Edit `docs/` or `GLOSSARY.md` unless the task is about them. `docs/`, `GLOSSARY.md` and
   `pnpm-lock.yaml` are excluded from Prettier and ESLint on purpose: never reformat them.
-- Scaffold planned packages or pick a deployment target unprompted.
+- Scaffold planned packages or add deployment config unprompted.
 - Write anything in the repo in a language other than English.
 
 ## Definition of Done

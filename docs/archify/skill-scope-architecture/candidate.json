@@ -12,8 +12,8 @@
     {
       "id": "developer",
       "type": "external",
-      "label": "Developer",
-      "sublabel": "works with agents",
+      "label": "Skill author",
+      "sublabel": "terminal",
       "icon": "person",
       "pos": [
         40,
@@ -28,7 +28,7 @@
       "id": "cli",
       "type": "frontend",
       "label": "skillscope CLI",
-      "sublabel": "login · start runtime",
+      "sublabel": "grade · report · token",
       "pos": [
         520,
         100
@@ -41,8 +41,8 @@
     {
       "id": "author",
       "type": "external",
-      "label": "Skill / rule author",
-      "sublabel": "reads team reports",
+      "label": "Skill author",
+      "sublabel": "browser",
       "icon": "person",
       "pos": [
         1300,
@@ -68,24 +68,10 @@
       ]
     },
     {
-      "id": "hook",
-      "type": "backend",
-      "label": "Hook",
-      "sublabel": "session + file versions",
-      "pos": [
-        520,
-        230
-      ],
-      "size": [
-        150,
-        64
-      ]
-    },
-    {
       "id": "webui",
       "type": "frontend",
       "label": "Web UI",
-      "sublabel": "team reports",
+      "sublabel": "results · Runtimes · history",
       "pos": [
         1300,
         230
@@ -99,7 +85,7 @@
       "id": "logs",
       "type": "database",
       "label": "Session logs",
-      "sublabel": "agent transcripts",
+      "sublabel": "agent logs on disk",
       "pos": [
         270,
         370
@@ -113,7 +99,7 @@
       "id": "session-reader",
       "type": "backend",
       "label": "Session Reader",
-      "sublabel": "logs → unified session",
+      "sublabel": "logs → Session",
       "pos": [
         520,
         370
@@ -127,7 +113,7 @@
       "id": "daemon",
       "type": "backend",
       "label": "Runtime daemon",
-      "sublabel": "runtime mode only",
+      "sublabel": "Runtime connected mode",
       "pos": [
         800,
         370
@@ -140,8 +126,8 @@
     {
       "id": "server",
       "type": "backend",
-      "label": "Team server",
-      "sublabel": "aggregate · compare",
+      "label": "Server",
+      "sublabel": "self-hosted · API",
       "pos": [
         1300,
         370
@@ -197,24 +183,10 @@
       "id": "rstore",
       "type": "database",
       "label": "Results store",
-      "sublabel": "team results",
+      "sublabel": "each user's results",
       "pos": [
         1300,
         510
-      ],
-      "size": [
-        150,
-        64
-      ]
-    },
-    {
-      "id": "files",
-      "type": "database",
-      "label": "Skills & rules",
-      "sublabel": "team-authored files",
-      "pos": [
-        520,
-        650
       ],
       "size": [
         150,
@@ -229,13 +201,11 @@
       "wraps": [
         "cli",
         "agent",
-        "hook",
         "logs",
         "session-reader",
         "daemon",
         "grader",
-        "lstore",
-        "files"
+        "lstore"
       ],
       "pad": 56
     },
@@ -253,7 +223,6 @@
       "label": "Skill Scope",
       "wraps": [
         "cli",
-        "hook",
         "session-reader",
         "daemon",
         "grader",
@@ -276,7 +245,7 @@
       "id": "dev-cli",
       "from": "developer",
       "to": "cli",
-      "label": "login · start"
+      "label": "grade · give token"
     },
     {
       "id": "dev-agent",
@@ -286,23 +255,17 @@
       "variant": "emphasis"
     },
     {
-      "id": "cli-server",
-      "from": "cli",
-      "to": "server",
-      "label": "OAuth login",
-      "variant": "security"
-    },
-    {
       "id": "cli-daemon",
       "from": "cli",
       "to": "daemon",
       "label": "start"
     },
     {
-      "id": "agent-hook",
-      "from": "agent",
-      "to": "hook",
-      "label": "events"
+      "id": "cli-grade",
+      "from": "cli",
+      "to": "session-reader",
+      "label": "grade by hand",
+      "variant": "emphasis"
     },
     {
       "id": "agent-logs",
@@ -311,35 +274,23 @@
       "label": "writes"
     },
     {
-      "id": "daemon-hook",
-      "from": "daemon",
-      "to": "hook",
-      "label": "install"
-    },
-    {
-      "id": "hook-daemon",
-      "from": "hook",
-      "to": "daemon",
-      "label": "start / end + versions"
-    },
-    {
       "id": "daemon-session-reader",
       "from": "daemon",
       "to": "session-reader",
-      "label": "parse session",
+      "label": "grade (started on web)",
       "variant": "emphasis"
     },
     {
       "id": "logs-session-reader",
       "from": "logs",
       "to": "session-reader",
-      "label": "transcripts"
+      "label": "reads logs"
     },
     {
       "id": "session-reader-grader",
       "from": "session-reader",
       "to": "grader",
-      "label": "unified session",
+      "label": "Session",
       "variant": "emphasis"
     },
     {
@@ -355,12 +306,6 @@
       "label": "response"
     },
     {
-      "id": "files-grader",
-      "from": "files",
-      "to": "grader",
-      "label": "skill / rule text"
-    },
-    {
       "id": "grader-write",
       "from": "grader",
       "to": "lstore",
@@ -368,29 +313,23 @@
       "variant": "emphasis"
     },
     {
-      "id": "daemon-versions",
-      "from": "daemon",
-      "to": "lstore",
-      "label": "save versions"
-    },
-    {
       "id": "lstore-daemon",
       "from": "lstore",
       "to": "daemon",
-      "label": "pending results"
+      "label": "not yet uploaded"
     },
     {
       "id": "daemon-upload",
       "from": "daemon",
       "to": "server",
-      "label": "register · upload",
+      "label": "WebSocket · upload",
       "variant": "security"
     },
     {
       "id": "server-daemon",
       "from": "server",
       "to": "daemon",
-      "label": "WebSocket · ack"
+      "label": "start run"
     },
     {
       "id": "server-store",
@@ -402,19 +341,19 @@
       "id": "webui-query",
       "from": "webui",
       "to": "server",
-      "label": "query"
+      "label": "API"
     },
     {
       "id": "server-webui",
       "from": "server",
       "to": "webui",
-      "label": "aggregated"
+      "label": "report · run status"
     },
     {
       "id": "author-webui",
       "from": "author",
       "to": "webui",
-      "label": "views"
+      "label": "token · start · view"
     }
   ]
 }
