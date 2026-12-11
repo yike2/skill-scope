@@ -29,6 +29,7 @@ These come first. When another rule or a skill pulls toward more, they win.
 - Vitest with v8 coverage, ESLint (flat config), Prettier
 - Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
+- Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`)
 
 ## Commands
 
@@ -44,28 +45,36 @@ pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtu
 pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
 pnpm skill-scope --help                 # usage of the skill-scope command
+pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
+pnpm --filter @skill-scope/web build   # what CI runs for apps/web
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
 pnpm exec vitest run -t "SEL-01"                                 # single test by name
 ```
 
 There is no build step: packages export their TypeScript source directly
-(`"exports": { ".": "./src/index.ts" }`) and each package only has a `typecheck` script.
+(`"exports": { ".": "./src/index.ts" }`) and each package only has a `typecheck` script. `apps/web`
+is the exception: Next.js builds it (`next build`, also run in CI).
 
 ## Coding conventions
 
 - Relative imports name the `.ts` file (`./x.ts`), so Node runs the source with no build step or
   loader; type-only imports must use `import type` (`verbatimModuleSyntax`).
+- In `apps/web`, relative imports name the `.ts`/`.tsx` file too. The `@/*` alias is used only by
+  the shadcn CLI and the files it generates (added with the command in the `components/ui/` row
+  of `docs/tech/web.md` 4.1).
 - `noUncheckedIndexedAccess` is on: indexed reads are `T | undefined`, so handle the undefined case.
 - New packages: name `@skill-scope/<name>`, `"type": "module"`, `"private": true`, a
   `tsconfig.json` extending `../../tsconfig.base.json`, and a `typecheck` script so
   `pnpm -r typecheck` picks it up.
 - Tests live next to source as `src/**/*.test.ts`; Vitest runs once from the root
   `vitest.config.ts`.
-- Dependencies are pinned to exact versions (no `^`/`~`); all dev tooling lives in the root
-  `devDependencies`. When adding or bumping one, check `pnpm view <pkg> time --json` and pick a
-  version released more than two weeks ago. Check peer ranges: TypeScript is held at 6.0.x
-  because typescript-eslint 8.72.1 requires `<6.1.0`.
+- Dependencies are pinned to exact versions (no `^`/`~`). Tooling run across the whole repo
+  (TypeScript, ESLint, Prettier, Vitest) lives in the root `devDependencies`; a tool only one
+  package uses lives in that package's `devDependencies`. When adding or bumping one, pick the
+  latest stable release (no beta, rc or canary; `pnpm view <pkg> dist-tags`) that fits the peer
+  ranges of the packages in use: TypeScript is held at 6.0.x because typescript-eslint 8.72.1
+  requires `<6.1.0`.
 - Prettier: single quotes, print width 100.
 - Agent-specific log parsing stays inside that agent's Session Reader, which returns the shared `Session` shape (`docs/tech/session-reader.md`). Agent log formats are not stable public interfaces: treat parsing as fallible and test Session Readers against real logs.
 
@@ -106,7 +115,7 @@ Don't:
 
 ## Definition of Done
 
-- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck` and `pnpm test:unit` pass
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` and `pnpm --filter @skill-scope/web build` pass
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change

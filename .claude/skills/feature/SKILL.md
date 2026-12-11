@@ -121,7 +121,7 @@ One line per commit.
 
 ## Checks
 
-format:check, lint, typecheck, test:unit (coverage), pnpm audit, security checklist, benchmark (when the user ran it).
+format:check, lint, typecheck, test:unit (coverage), web build, pnpm audit, security checklist, benchmark (when the user ran it).
 
 ## Out of scope
 

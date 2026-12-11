@@ -11,11 +11,13 @@ The server must isolate users: every query is scoped by the logged-in user or th
 **A02 Security Misconfiguration**
 Safe defaults for the server, Next.js and reverse proxy: no debug output in production, strict
 CORS, security headers, no default credentials.
+The committed test accounts of the mock API are default credentials, so the mock is for local development only and answers `404` in a production build (`docs/tech/web.md` 1.10).
 
 **A03 Software Supply Chain Failures**
-Exact version pins, the two-week release-age rule, lockfile changes reviewed, `pnpm audit` with no
+Exact version pins, the latest stable release of each dependency (`CLAUDE.md`, Coding conventions), lockfile changes reviewed, `pnpm audit` with no
 high or critical issues.
 The `fixtures-db` MCP server runs `mcp-sqlite` through `npx`: only that package is pinned, its own dependencies (including the native `sqlite3`) are not in the lockfile or `pnpm audit`. It only opens the fixture database, and its SQL and write tools are denied in `.claude/settings.json`.
+The shadcn CLI runs through `pnpm dlx` with only that package pinned (the command is in the `components/ui/` row of `docs/tech/web.md` 4.1): its own dependencies are not in the lockfile or `pnpm audit`. It is run by hand to generate files, and the packages it adds are pinned before commit.
 The Claude review workflow (`.github/workflows/claude-review.yml`) pins `anthropics/claude-code-action` by commit SHA, like every action in CI. It authenticates to Claude with the repository secret `CLAUDE_CODE_OAUTH_TOKEN` and to GitHub with the workflow token, limited to `contents: read` and `pull-requests: write`, and skips pull requests from forks. Claude runs in `dontAsk` mode without the repo's `.claude/` settings or MCP servers, so only the listed tools run: reading the pull request and files in the checkout, and commenting. It cannot run shell commands; as a second guard, the environment of any subprocess is scrubbed of secrets; `.git/`, where the action writes the GitHub token, is denied to it. Its comment tool can comment on any pull request in this repository, and only the repo owner's and collaborators' comments are passed to it. The action starts the GitHub MCP server from `ghcr.io/github/github-mcp-server` pinned by tag, not digest, and the workflow cannot change that.
 
 **A04 Cryptographic Failures**
@@ -34,6 +36,7 @@ The server can send a Runtime only one kind of message, a grading run with a mod
 
 **A07 Authentication Failures**
 Accounts use an email and a password; a failed login gives one answer whether or not the email is registered. The login JWT travels in an httpOnly, `Secure`, `SameSite=Lax` cookie. A Runtime token belongs to one user and is revoked from the web page; a revoked token is refused on upload and closes its WebSocket. Known limitation: there is no login rate limit yet.
+Until the real server exists, auth is a local-only mock with no bcrypt and in-memory logins (`docs/tech/web.md` 1.10).
 
 **A08 Software or Data Integrity Failures**
 The server validates the shape of every uploaded payload.
@@ -52,4 +55,4 @@ skipped only when its main log cannot be read; partial raw data is never uploade
 - [ ] Server queries are scoped by user; new endpoints and WebSocket messages check authorization
 - [ ] All SQL is parameterized; no shell string interpolation of external input
 - [ ] No secrets or Session content in logs, errors, tests or fixtures, except the anonymized benchmark set in `packages/benchmark/set`
-- [ ] New or bumped dependencies are pinned, at least two weeks old, and `pnpm audit` is clean
+- [ ] New or bumped dependencies are pinned to their latest stable release, and `pnpm audit` is clean

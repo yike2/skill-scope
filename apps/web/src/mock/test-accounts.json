@@ -1,0 +1,14 @@
+[
+  {
+    "id": "6f1c2a4e-8b3d-4c7a-9e21-0d5b7f3a1c01",
+    "email": "full@example.com",
+    "password": "full-account-pass",
+    "createdAt": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "a92d4e10-3f6b-4b8e-8c55-7e1f0b2d9c02",
+    "email": "empty@example.com",
+    "password": "empty-account-pass",
+    "createdAt": "2026-12-01T00:00:00.000Z"
+  }
+]
