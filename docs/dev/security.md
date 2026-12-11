@@ -11,11 +11,13 @@ The server must isolate users: every query is scoped by the logged-in user or th
 **A02 Security Misconfiguration**
 Safe defaults for the server, Next.js and reverse proxy: no debug output in production, strict
 CORS, security headers, no default credentials.
+The committed test accounts of the mock API are default credentials, so the mock is for local development only and is never deployed (`docs/tech/web.md` 1.10).
 
 **A03 Software Supply Chain Failures**
 Exact version pins, the two-week release-age rule, lockfile changes reviewed, `pnpm audit` with no
 high or critical issues.
 The `fixtures-db` MCP server runs `mcp-sqlite` through `npx`: only that package is pinned, its own dependencies (including the native `sqlite3`) are not in the lockfile or `pnpm audit`. It only opens the fixture database, and its SQL and write tools are denied in `.claude/settings.json`.
+The shadcn CLI runs through `pnpm dlx` with only that package pinned (the command is in the `components/ui/` row of `docs/tech/web.md` 4.1): its own dependencies are not in the lockfile or `pnpm audit`. It is run by hand to generate files, and the packages it adds are pinned before commit.
 
 **A04 Cryptographic Failures**
 TLS only between the browser, the daemon and the server, WebSocket included. Passwords are hashed with bcrypt. A Runtime token is shown once on the web page, stored on the server only as a hash, and kept on the machine in the OS keychain or a file with `0600` permissions. Model keys are never uploaded.
@@ -33,6 +35,7 @@ The server can send a Runtime only one kind of message, a grading run with a mod
 
 **A07 Authentication Failures**
 Accounts use an email and a password; a failed login gives one answer whether or not the email is registered. The login JWT travels in an httpOnly, `Secure`, `SameSite=Lax` cookie. A Runtime token belongs to one user and is revoked from the web page; a revoked token is refused on upload and closes its WebSocket. Known limitation: there is no login rate limit yet.
+Until the real server exists, auth is a local-only mock with no bcrypt and in-memory logins (`docs/tech/web.md` 1.10).
 
 **A08 Software or Data Integrity Failures**
 The server validates the shape of every uploaded payload.

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Format, lint, typecheck, test, audit
+    name: Format, lint, typecheck, test, build, audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -56,6 +56,9 @@ jobs:
           path: coverage/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Build web app
+        run: pnpm --filter @skill-scope/web build
 
       - name: Audit dependencies (high and critical block)
         run: pnpm audit --audit-level high

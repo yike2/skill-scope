@@ -1,6 +1,6 @@
 # Web
 
-`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, creates a Runtime token for each machine, starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (PRD §5); #47 decides which fields of a Grader output may be uploaded (1.5).
+`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, creates a Runtime token for each machine, starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. The web UI is built first over a mock API in the route handlers (1.10); the real server later replaces the handlers without changing the pages. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (PRD §5); #47 decides which fields of a Grader output may be uploaded (1.5).
 
 ## 1. Functional Definition
 
@@ -17,11 +17,12 @@
 
 ### 1.2 Accounts
 
-- A user registers with an email and a password of 8 to 72 bytes in UTF-8 (bcrypt reads only the first 72 bytes). Emails are compared in lower case and are unique. Passwords are hashed with bcrypt (cost 12) and never logged or returned.
+- A user registers with an email and a password of 8 to 72 bytes in UTF-8 (bcrypt reads only the first 72 bytes). The email is trimmed of surrounding whitespace and must contain an `@`, otherwise register answers `400 bad_request` naming `email`; the trimmed email is stored and compared in lower case and is unique. Passwords are hashed with bcrypt (cost 12) and never logged or returned.
 - Register and login set a login JWT (HS256, signed with `AUTH_SECRET`, `sub` = user id, expires after 30 days) in the `skill_scope_login` cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`. Logout clears the cookie. Changing `AUTH_SECRET` logs everyone out.
 - A failed login answers `401` with one message whether or not the email is registered.
 - Every page except `/login` and `/register`, and every API route except register and login, needs a valid login cookie. A page without one redirects to `/login`; an API route answers `401`.
 - Every query is scoped to the logged-in user. Another user's Runtime or grading request answers `404`, never `403`, so its id is not revealed.
+- Until the real server exists, these routes are mocked; 1.10 says how the mock differs.
 
 ### 1.3 Runtimes and Tokens
 
@@ -54,7 +55,7 @@ The options are the CLI's `grade` options with the same defaults and rules (`doc
 
 - `POST /api/uploads` takes 1–100 Grader outputs (`GradeOutput` from `@skill-scope/grader`) in a body of at most 5 MB.
 - The server checks the shape of every output and rejects the whole body with `400` when one fails.
-- A Grader output's free text (`quote`, `reason`, `cause`, `suggestion`) can hold text copied from the Session (`docs/tech/store.md` 1.5). Which of these fields may be uploaded is decided in #47. Until then no real Grader output is uploaded: the server is built and tested with made-up outputs only (#59).
+- A Grader output's free text (`quote`, `reason`, `cause`, `suggestion`) can hold text copied from the Session (`docs/tech/store.md` 1.5). Which of these fields may be uploaded is decided in #47. Until then no real Grader output is uploaded, and the web UI is built and tested over mock Grader outputs given to the test accounts (1.10).
 - A Session id is stored at most once per user. An output whose Session id the user already has is skipped, so the daemon can resend after a failure. The answer lists both.
 - Each stored output keeps the Runtime that sent it and the upload time. The Runtime's `lastUploadAt` is set when at least one output is stored.
 
@@ -67,7 +68,7 @@ The options are the CLI's `grade` options with the same defaults and rules (`doc
 | Path | Shows |
 | ---- | ----- |
 | `/register`, `/login` | The forms; on success, go to `/` |
-| `/` | Skills, Subagents and Rule Files from the `Report` with their counts and number of problems; when there are none yet, a note that results appear after the first grading run |
+| `/` | Skills, Subagents and Rule Files from the `Report` with their counts and number of problems; when there are none yet, a note that results appear after the first grading run; a Log out button |
 | `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: counts, each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion) |
 | `/rule-files?path=<path>` | One Rule File, as above. The path is a query parameter because it holds `/` |
 | `/runtimes` | The Runtimes with online status, created time and last upload; create one (its token shown once, with the command to connect); revoke one; start grading on an online one with the model and the limits; the latest grading requests with their status, refreshed every 3 seconds while one is `waiting` or `running` |
@@ -135,7 +136,20 @@ CREATE TABLE grade_outputs (
 );
 ```
 
-The partial unique index backs `run_in_progress` (1.4), so two starts at once cannot both succeed. The Postgres client library and the migration tool are chosen in #58.
+The partial unique index backs `run_in_progress` (1.4), so two starts at once cannot both succeed. The Postgres client library and the migration tool are chosen when the server is built.
+
+### 1.10 Mock API
+
+Until the real server exists, the auth routes are a mock in the Next.js route handlers, so the pages can be built and tested against the API of 3.1. The mock is for local development only and must not be deployed: its test accounts are public default credentials (`docs/dev/security.md`, A02). The app is not deployed until the real server exists.
+
+- Mocked routes: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`. Each `app/api/auth/*/route.ts` delegates to `register`, `login`, `logout` or `me` in `src/mock/auth.ts`, which answers the shapes of 3.1 and the errors of 1.8.
+- Test accounts: `src/mock/test-accounts.json`, an array of `{ id, email, password, createdAt }` with fixed ids and times. It is committed and only read (imported as a JSON module). The passwords are plain text: public test values committed on purpose. `full@example.com` and `empty@example.com` are there; #59 gives the first a full set of mock Grader outputs and the second none.
+- Users registered on the page and the logins are kept in memory, in one object on `globalThis` shared by all route handlers. A restart forgets them and logs everyone out. Nothing is written to a file.
+- Register applies the email and password rules of 1.2 and answers `409 email_taken` for an email a test account or a registered user has. Login trims and lower-cases the email but applies neither rule: a malformed email or a wrong-length password is just a failed login (`401`, one message).
+- The `skill_scope_login` cookie holds a random login id (`crypto.randomUUID()`) instead of the JWT of 1.2, so it carries no user id and stops working on logout or restart. Its attributes are those of 1.2 plus `Max-Age=2592000` (30 days, the JWT expiry); logout clears it with the same attributes and `Max-Age=0`. WebKit may refuse a `Secure` cookie on `http://localhost`, so browser tests use Chromium.
+- The login check in `proxy.ts` (`loginCheck` in `src/login-check.ts`) redirects every page other than `/login` and `/register` to `/login` when the cookie is missing or empty. It checks only that the cookie is there, so it holds no mock state and stays when the real server replaces the mock. A stale cookie still reaches `/`, whose `GET /api/auth/me` answers `401`, and the page then goes to `/login`.
+- `/` is a placeholder until #59: the logged-in email and a Log out button.
+- Not mocked: bcrypt, the JWT, Postgres, `413 payload_too_large` and the `500 internal` wrapper of 1.8.
 
 ## 2. Internal Flow
 
@@ -237,7 +251,7 @@ interface UploadResult {
 }
 ```
 
-These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. Where the daemon keeps its copy of the messages belongs to the daemon's design.
+These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. It currently holds `Credentials`, `User` and `ErrorBody` (the error body of 1.8); the others are added with the routes that use them. Where the daemon keeps its copy of the messages belongs to the daemon's design.
 
 ### 3.2 Runtime WebSocket
 
@@ -272,31 +286,52 @@ type DaemonMessage =
 | `src/server/grading-requests.ts` | Option checks, status changes, start-up cleanup |
 | `src/server/uploads.ts` | Shape check of `GradeOutput`, at-most-once store, Upload history |
 | `src/server/socket.ts` | Online Runtimes, sending `grade`, handling daemon messages |
-| `app/api/**/route.ts` | One thin route handler per row of 3.1 |
+| `app/api/**/route.ts` | One thin route handler per row of 3.1; for now the auth handlers delegate to the mock (1.10) |
 | `app/**/page.tsx` | The pages of 1.7 |
+| `proxy.ts` | Runs `loginCheck` on every page request: the redirect to `/login` (1.2) |
+| `src/login-check.ts` | `loginCheck` and `LOGIN_COOKIE` |
+| `src/mock/auth.ts`, `src/mock/test-accounts.json` | The mock auth API and its test accounts (1.10) |
+| `components/` | The login and register form shared by both pages |
+| `components/ui/` | shadcn components, written by the shadcn CLI: `pnpm dlx shadcn@4.23.1 add <name> -y` in `apps/web`, then pinned and formatted |
+| `lib/utils.ts` | `cn`, written by the shadcn CLI |
+| `components.json` | shadcn CLI config |
+| `next.config.ts` | `agentRules: false`, so `next dev` writes no `AGENTS.md`; the shadcn CLI also needs the file to detect Next.js |
 
 ### 4.2 Directory Layout
 
 ```text
 apps/web/
 ├── server.ts
+├── proxy.ts  next.config.ts  components.json
 ├── migrations/
 ├── app/
 │   ├── login/  register/  runtimes/  history/  skills/[name]/  subagents/[name]/  rule-files/
 │   ├── page.tsx
 │   └── api/
-│       ├── auth/  runtimes/  grading-requests/  report/  uploads/
+│       ├── auth/
+│       │   └── register/  login/  logout/  me/
+│       └── runtimes/  grading-requests/  report/  uploads/
+├── components/
+│   └── ui/
+├── lib/
 └── src/
     ├── api.ts
+    ├── login-check.ts  login-check.test.ts
+    ├── mock/
+    │   ├── auth.ts  test-accounts.json
+    │   └── *.test.ts
     └── server/
         ├── db.ts  auth.ts  runtimes.ts  grading-requests.ts  uploads.ts  socket.ts
         └── *.test.ts
 ```
 
+UI code (pages, components, `lib/`) stays out of `src/`, so coverage counts only the tested code under `src/`.
+
 ## 5. Test Plan
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
+| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), the test accounts file; the login check (redirects without the cookie or with an empty one, `/login` and `/register` pass, a non-empty cookie passes, a cookie of another name does not) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts` |
 | Unit | Option checks and defaults, including a `model` that starts with `-` or is over 100 characters and a string where a number belongs; token format and hashing; password rules, including one over 72 bytes; status changes of a grading request, including messages in the wrong status; the `GradeOutput` shape check with outputs that must be rejected | `apps/web/src/server/*.test.ts` |
 | Integration | Each route of 3.1 against a test Postgres: logged out, another user's ids answering `404`, a repeated upload skipped, a revoked token refused; the WebSocket with a fake daemon: online status, `grade` sent, `started` / `done` / `failed`, disconnect and reconnect, a second connection, a bad message; two starts at once, one refused by the unique index; revoke turning a `running` request into `failed` with `Runtime revoked` | `apps/web/src/server/*.test.ts` |
-| E2E | Playwright: register, log in, open the list page and a detail page, where a seed output field holding HTML shows as plain text, over seed data: made-up Grader outputs a seed script inserts into `grade_outputs` (#59) | `apps/web/e2e/` |
+| E2E | Playwright over the mock API (1.10): register, log in as the test accounts, whose fixed mock Grader outputs #59 adds (one with outputs, one empty), open the list page and a detail page, where an output field holding HTML shows as plain text | `apps/web/e2e/` |

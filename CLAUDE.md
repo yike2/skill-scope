@@ -29,6 +29,7 @@ These come first. When another rule or a skill pulls toward more, they win.
 - Vitest with v8 coverage, ESLint (flat config), Prettier
 - Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
+- Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`)
 
 ## Commands
 
@@ -44,18 +45,24 @@ pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtu
 pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
 pnpm skill-scope --help                 # usage of the skill-scope command
+pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
+pnpm --filter @skill-scope/web build   # what CI runs for apps/web
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
 pnpm exec vitest run -t "SEL-01"                                 # single test by name
 ```
 
 There is no build step: packages export their TypeScript source directly
-(`"exports": { ".": "./src/index.ts" }`) and each package only has a `typecheck` script.
+(`"exports": { ".": "./src/index.ts" }`) and each package only has a `typecheck` script. `apps/web`
+is the exception: Next.js builds it (`next build`, also run in CI).
 
 ## Coding conventions
 
 - Relative imports name the `.ts` file (`./x.ts`), so Node runs the source with no build step or
   loader; type-only imports must use `import type` (`verbatimModuleSyntax`).
+- In `apps/web`, relative imports name the `.ts`/`.tsx` file too. The `@/*` alias is used only by
+  the shadcn CLI and the files it generates (added with the command in the `components/ui/` row
+  of `docs/tech/web.md` 4.1).
 - `noUncheckedIndexedAccess` is on: indexed reads are `T | undefined`, so handle the undefined case.
 - New packages: name `@skill-scope/<name>`, `"type": "module"`, `"private": true`, a
   `tsconfig.json` extending `../../tsconfig.base.json`, and a `typecheck` script so
@@ -107,7 +114,7 @@ Don't:
 
 ## Definition of Done
 
-- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck` and `pnpm test:unit` pass
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` and `pnpm --filter @skill-scope/web build` pass
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change
