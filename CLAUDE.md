@@ -62,8 +62,9 @@ There is no build step: packages export their TypeScript source directly
   `pnpm -r typecheck` picks it up.
 - Tests live next to source as `src/**/*.test.ts`; Vitest runs once from the root
   `vitest.config.ts`.
-- Dependencies are pinned to exact versions (no `^`/`~`); all dev tooling lives in the root
-  `devDependencies`. When adding or bumping one, check `pnpm view <pkg> time --json` and pick a
+- Dependencies are pinned to exact versions (no `^`/`~`). Tooling run across the whole repo
+  (TypeScript, ESLint, Prettier, Vitest) lives in the root `devDependencies`; a tool only one
+  package uses lives in that package's `devDependencies`. When adding or bumping one, check `pnpm view <pkg> time --json` and pick a
   version released more than two weeks ago. Check peer ranges: TypeScript is held at 6.0.x
   because typescript-eslint 8.72.1 requires `<6.1.0`.
 - Prettier: single quotes, print width 100.
