@@ -38,6 +38,15 @@ function unauthorized(message = 'Not logged in'): NextResponse {
   return error(401, 'unauthorized', message);
 }
 
+// In a production build every mock route answers 404, so its public test accounts never log anyone in.
+function inProduction(): boolean {
+  return process.env.NODE_ENV === 'production';
+}
+
+function notFound(): NextResponse {
+  return error(404, 'not_found', 'Not found');
+}
+
 function allAccounts(): MockAccount[] {
   return [...testAccounts, ...state.registered];
 }
@@ -85,6 +94,7 @@ function loggedInAccount(request: NextRequest): { value: string; account: MockAc
 }
 
 export async function register(request: NextRequest): Promise<NextResponse> {
+  if (inProduction()) return notFound();
   const credentials = await readCredentials(request);
   if (credentials instanceof NextResponse) return credentials;
   const email = normaliseEmail(credentials.email);
@@ -106,6 +116,7 @@ export async function register(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function login(request: NextRequest): Promise<NextResponse> {
+  if (inProduction()) return notFound();
   const credentials = await readCredentials(request);
   if (credentials instanceof NextResponse) return credentials;
   const email = normaliseEmail(credentials.email);
@@ -117,6 +128,7 @@ export async function login(request: NextRequest): Promise<NextResponse> {
 }
 
 export function logout(request: NextRequest): NextResponse {
+  if (inProduction()) return notFound();
   const found = loggedInAccount(request);
   if (found === null) return unauthorized();
   state.logins.delete(found.value);
@@ -126,6 +138,7 @@ export function logout(request: NextRequest): NextResponse {
 }
 
 export function me(request: NextRequest): NextResponse {
+  if (inProduction()) return notFound();
   const found = loggedInAccount(request);
   if (found === null) return unauthorized();
   return NextResponse.json({ user: toUser(found.account) });

@@ -11,7 +11,7 @@ The server must isolate users: every query is scoped by the logged-in user or th
 **A02 Security Misconfiguration**
 Safe defaults for the server, Next.js and reverse proxy: no debug output in production, strict
 CORS, security headers, no default credentials.
-The committed test accounts of the mock API are default credentials, so the mock is for local development only and is never deployed (`docs/tech/web.md` 1.10).
+The committed test accounts of the mock API are default credentials, so the mock is for local development only and answers `404` in a production build (`docs/tech/web.md` 1.10).
 
 **A03 Software Supply Chain Failures**
 Exact version pins, the two-week release-age rule, lockfile changes reviewed, `pnpm audit` with no
