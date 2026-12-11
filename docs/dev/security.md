@@ -18,6 +18,7 @@ Exact version pins, the two-week release-age rule, lockfile changes reviewed, `p
 high or critical issues.
 The `fixtures-db` MCP server runs `mcp-sqlite` through `npx`: only that package is pinned, its own dependencies (including the native `sqlite3`) are not in the lockfile or `pnpm audit`. It only opens the fixture database, and its SQL and write tools are denied in `.claude/settings.json`.
 The shadcn CLI runs through `pnpm dlx` with only that package pinned (the command is in the `components/ui/` row of `docs/tech/web.md` 4.1): its own dependencies are not in the lockfile or `pnpm audit`. It is run by hand to generate files, and the packages it adds are pinned before commit.
+The Claude review workflow (`.github/workflows/claude-review.yml`) pins `anthropics/claude-code-action` by commit SHA, like every action in CI. It authenticates with the repository secret `CLAUDE_CODE_OAUTH_TOKEN` and skips pull requests from forks. Claude may only read files in the checkout, read the pull request and comment on it: `pnpm` is denied (it would run code from the pull request), the environment of commands it runs is scrubbed of secrets, and only the repo owner's and collaborators' comments are passed to it.
 
 **A04 Cryptographic Failures**
 TLS only between the browser, the daemon and the server, WebSocket included. Passwords are hashed with bcrypt. A Runtime token is shown once on the web page, stored on the server only as a hash, and kept on the machine in the OS keychain or a file with `0600` permissions. Model keys are never uploaded.
@@ -25,7 +26,7 @@ TLS only between the browser, the daemon and the server, WebSocket included. Pas
 **A05 Injection**
 Parameterized SQL only, in both the local SQLite store and server Postgres. No shell
 interpolation of Session paths in Session Readers or the CLI. Session content passed to the Grader is
-untrusted input (prompt injection) and must not drive tool calls or uploads. The CLI strips terminal
+untrusted input (prompt injection) and must not drive tool calls or uploads. The same holds for pull request content read by the Claude review workflow: it must not drive anything but review comments. The CLI strips terminal
 control characters (other than `\n` and `\t`) from everything it prints. The web UI renders every Grader output field, Rule File path and Runtime name as plain text, never as HTML or Markdown.
 
 **A06 Insecure Design**
