@@ -108,7 +108,7 @@ Format: `type(scope): summary (#issue)`
 
 ## Pull requests
 
-PRs target `main`. The body uses these sections:
+PRs target `main`. Claude reviews a PR when it is opened or marked ready for review (`.github/workflows/claude-review.yml`), not on every push; to review again after fixes, convert it to a draft and mark it ready. The body uses these sections:
 
 ```md
 ## Summary

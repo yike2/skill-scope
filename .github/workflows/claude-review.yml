@@ -2,7 +2,8 @@ name: Claude review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    # Not on every push: to review again, convert the pull request to a draft and mark it ready.
+    types: [opened, ready_for_review, reopened]
 
 permissions:
   contents: read
