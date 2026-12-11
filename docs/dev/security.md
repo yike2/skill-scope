@@ -14,7 +14,7 @@ CORS, security headers, no default credentials.
 The committed test accounts of the mock API are default credentials, so the mock is for local development only and answers `404` in a production build (`docs/tech/web.md` 1.10).
 
 **A03 Software Supply Chain Failures**
-Exact version pins, the two-week release-age rule, lockfile changes reviewed, `pnpm audit` with no
+Exact version pins, the latest stable release of each dependency (`CLAUDE.md`, Coding conventions), lockfile changes reviewed, `pnpm audit` with no
 high or critical issues.
 The `fixtures-db` MCP server runs `mcp-sqlite` through `npx`: only that package is pinned, its own dependencies (including the native `sqlite3`) are not in the lockfile or `pnpm audit`. It only opens the fixture database, and its SQL and write tools are denied in `.claude/settings.json`.
 The shadcn CLI runs through `pnpm dlx` with only that package pinned (the command is in the `components/ui/` row of `docs/tech/web.md` 4.1): its own dependencies are not in the lockfile or `pnpm audit`. It is run by hand to generate files, and the packages it adds are pinned before commit.
@@ -55,4 +55,4 @@ skipped only when its main log cannot be read; partial raw data is never uploade
 - [ ] Server queries are scoped by user; new endpoints and WebSocket messages check authorization
 - [ ] All SQL is parameterized; no shell string interpolation of external input
 - [ ] No secrets or Session content in logs, errors, tests or fixtures, except the anonymized benchmark set in `packages/benchmark/set`
-- [ ] New or bumped dependencies are pinned, at least two weeks old, and `pnpm audit` is clean
+- [ ] New or bumped dependencies are pinned to their latest stable release, and `pnpm audit` is clean

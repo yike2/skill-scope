@@ -71,9 +71,10 @@ is the exception: Next.js builds it (`next build`, also run in CI).
   `vitest.config.ts`.
 - Dependencies are pinned to exact versions (no `^`/`~`). Tooling run across the whole repo
   (TypeScript, ESLint, Prettier, Vitest) lives in the root `devDependencies`; a tool only one
-  package uses lives in that package's `devDependencies`. When adding or bumping one, check `pnpm view <pkg> time --json` and pick a
-  version released more than two weeks ago. Check peer ranges: TypeScript is held at 6.0.x
-  because typescript-eslint 8.72.1 requires `<6.1.0`.
+  package uses lives in that package's `devDependencies`. When adding or bumping one, pick the
+  latest stable release (no beta, rc or canary; `pnpm view <pkg> dist-tags`) that fits the peer
+  ranges of the packages in use: TypeScript is held at 6.0.x because typescript-eslint 8.72.1
+  requires `<6.1.0`.
 - Prettier: single quotes, print width 100.
 - Agent-specific log parsing stays inside that agent's Session Reader, which returns the shared `Session` shape (`docs/tech/session-reader.md`). Agent log formats are not stable public interfaces: treat parsing as fallible and test Session Readers against real logs.
 
