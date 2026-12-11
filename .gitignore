@@ -6,3 +6,5 @@ dist/
 packages/benchmark/results/
 .feature/
 .mcp-fixtures.db
+.next/
+next-env.d.ts
