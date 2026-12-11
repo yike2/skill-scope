@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import type { NextResponse } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorBody, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { login, logout, me, register } from './auth.ts';
@@ -462,6 +462,28 @@ describe('test accounts file', () => {
       const bytes = Buffer.byteLength(password, 'utf8');
       expect(bytes).toBeGreaterThanOrEqual(8);
       expect(bytes).toBeLessThanOrEqual(72);
+    }
+  });
+});
+
+describe('production', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('PROD-01: with NODE_ENV=production every mock route answers 404 and sets no cookie', async () => {
+    const value = await loginCookie('full@example.com');
+    const full = account('full@example.com');
+    vi.stubEnv('NODE_ENV', 'production');
+    const answers = [
+      await registerWith({ email: freshEmail('prod'), password: VALID_PASSWORD }),
+      await loginWith({ email: full.email, password: full.password }),
+      me(withCookie('me', 'GET', value)),
+      logout(withCookie('logout', 'POST', value)),
+    ];
+    for (const response of answers) {
+      await expectError(response, 404, 'not_found');
+      expectNoCookie(response);
     }
   });
 });
