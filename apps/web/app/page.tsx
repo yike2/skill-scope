@@ -26,7 +26,11 @@ export default function HomePage() {
   }, [router]);
 
   async function logOut() {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Go to the login page even when the request fails.
+    }
     router.replace('/login');
   }
 
