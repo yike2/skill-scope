@@ -1,5 +1,11 @@
 // Runtimes and their tokens over Postgres (docs/tech/web.md 1.3).
-import type { NextRequest, NextResponse } from 'next/server';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { NextRequest } from 'next/server';
+import { NextResponse } from 'next/server';
+import type { Runtime } from '../api.ts';
+import { requireUser } from './auth.ts';
+import { query } from './db.ts';
+import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE } from './http.ts';
 
 /** The Runtime a valid token belongs to. */
 export interface RuntimeAuth {
@@ -7,29 +13,135 @@ export interface RuntimeAuth {
   userId: string;
 }
 
+interface RuntimeRow {
+  id: string;
+  name: string;
+  created_at: Date;
+  last_upload_at: Date | null;
+}
+
 export const INVALID_TOKEN = 'Not a valid Runtime token';
+const MAX_NAME_LENGTH = 100;
+// The scheme exactly `Bearer`, one space, then `ssr_` and 32 bytes in base64url.
+const BEARER_RE = /^Bearer (ssr_[A-Za-z0-9_-]{43})$/;
+
+function newToken(): string {
+  return `ssr_${randomBytes(32).toString('base64url')}`;
+}
+
+function tokenHash(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+// Never logs the header, token or hash.
+function invalidToken(): NextResponse {
+  console.warn('runtimes: invalid token');
+  return unauthorized(INVALID_TOKEN);
+}
+
+function noSuchRuntime(): NextResponse {
+  return error(404, 'not_found', 'No such Runtime');
+}
+
+// `online` stays false until the Runtime WebSocket exists (3.2).
+function toRuntime({ id, name, created_at, last_upload_at }: RuntimeRow): Runtime {
+  return {
+    id,
+    name,
+    online: false,
+    createdAt: created_at.toISOString(),
+    lastUploadAt: last_upload_at?.toISOString() ?? null,
+  };
+}
 
 /** POST /api/runtimes */
 export async function createRuntime(request: NextRequest): Promise<NextResponse> {
-  void request;
-  throw new Error('not implemented');
+  try {
+    const user = await requireUser(request);
+    if (user instanceof NextResponse) return user;
+    const body = await readJsonObject(request);
+    if (body instanceof NextResponse) return body;
+    if (typeof body.name !== 'string') return badRequest('The name must be a string');
+    const name = body.name.trim();
+    if (name.length < 1 || name.length > MAX_NAME_LENGTH || name.includes('\u0000')) {
+      return badRequest('The name must be 1 to 100 characters after trimming, with no NUL');
+    }
+    const token = newToken();
+    const [row] = await query<RuntimeRow>(
+      'INSERT INTO runtimes (id, user_id, name, token_hash, created_at) ' +
+        'VALUES ($1, $2, $3, $4, now()) RETURNING id, name, created_at, last_upload_at',
+      [randomUUID(), user.id, name, tokenHash(token)],
+    );
+    if (row === undefined) throw new Error('INSERT answered no row');
+    const runtime = toRuntime(row);
+    console.info('runtimes: created', { userId: user.id, runtimeId: runtime.id });
+    return NextResponse.json({ runtime, token }, { status: 201 });
+  } catch (cause) {
+    return internalError('runtimes', cause);
+  }
 }
 
 /** GET /api/runtimes */
 export async function listRuntimes(request: NextRequest): Promise<NextResponse> {
-  void request;
-  throw new Error('not implemented');
+  try {
+    const user = await requireUser(request);
+    if (user instanceof NextResponse) return user;
+    const rows = await query<RuntimeRow>(
+      'SELECT id, name, created_at, last_upload_at FROM runtimes WHERE user_id = $1 ' +
+        'ORDER BY created_at DESC, id DESC',
+      [user.id],
+    );
+    return NextResponse.json({ runtimes: rows.map(toRuntime) });
+  } catch (cause) {
+    return internalError('runtimes', cause);
+  }
 }
 
 /** DELETE /api/runtimes/:id */
 export async function revokeRuntime(request: NextRequest, id: string): Promise<NextResponse> {
-  void request;
-  void id;
-  throw new Error('not implemented');
+  try {
+    const user = await requireUser(request);
+    if (user instanceof NextResponse) return user;
+    // Postgres would refuse it as a uuid: no such Runtime, with no query.
+    if (!UUID_RE.test(id)) return noSuchRuntime();
+    // One statement, so the delete and the failed requests commit together. The ON DELETE SET NULL
+    // of grading_requests and grade_outputs runs at its end: the outputs are kept.
+    const rows = await query<{ id: string }>(
+      'WITH revoked AS (' +
+        'DELETE FROM runtimes WHERE id = $1 AND user_id = $2 RETURNING id' +
+        '), failed AS (' +
+        "UPDATE grading_requests SET status = 'failed', error = 'Runtime revoked', finished_at = now() " +
+        'WHERE user_id = $2 AND runtime_id IN (SELECT id FROM revoked) ' +
+        "AND status IN ('waiting', 'running')" +
+        ') SELECT id FROM revoked',
+      [id, user.id],
+    );
+    if (rows.length === 0) {
+      // It may be another user's id (docs/dev/security.md A09).
+      console.warn('runtimes: revoke of an unknown Runtime', { userId: user.id });
+      return noSuchRuntime();
+    }
+    console.info('runtimes: revoked', { userId: user.id, runtimeId: id });
+    return new NextResponse(null, { status: 204 });
+  } catch (cause) {
+    return internalError('runtimes', cause);
+  }
 }
 
 /** The Runtime of `Authorization: Bearer <token>`, or the 401 or 500 to answer. */
 export async function requireRuntime(request: NextRequest): Promise<RuntimeAuth | NextResponse> {
-  void request;
-  throw new Error('not implemented');
+  try {
+    const header = request.headers.get('authorization');
+    if (!header) return unauthorized(INVALID_TOKEN);
+    const token = BEARER_RE.exec(header)?.[1];
+    if (token === undefined) return invalidToken();
+    const [row] = await query<{ id: string; user_id: string }>(
+      'SELECT id, user_id FROM runtimes WHERE token_hash = $1',
+      [tokenHash(token)],
+    );
+    if (row === undefined) return invalidToken();
+    return { id: row.id, userId: row.user_id };
+  } catch (cause) {
+    return internalError('runtimes', cause);
+  }
 }

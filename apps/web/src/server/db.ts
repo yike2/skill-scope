@@ -38,8 +38,7 @@ export function isUniqueViolation(error: unknown): boolean {
 
 /** True for a Postgres foreign-key violation (SQLSTATE 23503). */
 export function isForeignKeyViolation(error: unknown): boolean {
-  void error;
-  throw new Error('not implemented');
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '23503';
 }
 
 /** The name, code, message and stack of an error: never a pg error's `detail`, which can hold row values. */
