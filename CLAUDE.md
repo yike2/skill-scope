@@ -34,7 +34,7 @@ These come first. When another rule or a skill pulls toward more, they win.
 ## Commands
 
 ```sh
-pnpm install
+pnpm install             # also points git at .githooks/ (Gitleaks pre-commit); install gitleaks first: https://github.com/gitleaks/gitleaks#installing
 pnpm format:check        # prettier --check .   (pnpm format to write)
 pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
@@ -106,6 +106,7 @@ Do:
 Don't:
 
 - Read or print `.env` files, tokens, model keys or other secrets.
+- Skip the Gitleaks pre-commit hook (`git commit --no-verify`); a false positive goes into `.gitleaks.toml` with a reason.
 - Work around the permission rules in `.claude/settings.json` (shared; personal overrides go in
   the git-ignored `.claude/settings.local.json`).
 - Commit, push or merge without explicit approval (except the Feature workflow commits).

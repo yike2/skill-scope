@@ -1,0 +1,12 @@
+# Gitleaks config: the default rules plus allowlists for known false positives.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Claude Code Session logs: turnAttributionKey holds a UUID, not a secret"
+regexTarget = "match"
+regexes = ['''turnAttributionKey":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''']
+
+[[allowlists]]
+description = "Anthropic beta feature names such as oauth-2025-04-20 in Session logs"
+regexes = ['''^[a-z]+(-[a-z]+)*-\d{4}-\d{2}-\d{2}$''']
