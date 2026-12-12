@@ -12,6 +12,7 @@ The server must isolate users: every query is scoped by the logged-in user or th
 Safe defaults for the server, Next.js and reverse proxy: no debug output in production, strict
 CORS, security headers, no default credentials.
 The committed test accounts of the mock API are default credentials, so the mock is for local development only and answers `404` in a production build (`docs/tech/web.md` 1.10).
+`next-themes` renders a short inline script at the start of the page body that sets the colour scheme before paint; a Content Security Policy added later must allow it with a nonce.
 
 **A03 Software Supply Chain Failures**
 Exact version pins, the latest stable release of each dependency (`CLAUDE.md`, Coding conventions), lockfile changes reviewed, `pnpm audit` with no

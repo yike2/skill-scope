@@ -1,9 +1,12 @@
 import type { Report } from '@skill-scope/report';
+import { ChevronRightIcon, InboxIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { countsText } from '../src/report-view.ts';
+import { labelCounts } from '../src/report-view.ts';
 import type { Summary } from '../src/report-view.ts';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
+import { LabelBadge } from './label-badge.tsx';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 interface Row {
   key: string;
@@ -11,75 +14,149 @@ interface Row {
   summary: Summary;
 }
 
-function problemsText(n: number): string {
-  if (n === 0) return 'No problems';
-  return n === 1 ? '1 problem' : `${n} problems`;
-}
+const HEAD = 'h-9 px-4 text-xs tracking-[0.08em] text-muted-foreground uppercase';
 
-function KindCard({ title, rows }: { title: string; rows: Row[] }) {
+/** "1 problem" or "N problems"; a faint dash with a screen-reader note for none. */
+export function ProblemCount({ n }: { n: number }): ReactNode {
+  if (n === 0) {
+    return (
+      <>
+        <span aria-hidden className="text-faint">
+          —
+        </span>
+        <span className="sr-only">No problems</span>
+      </>
+    );
+  }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>{title}</h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 ? (
-          <p className="text-muted-foreground">None graded.</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {rows.map(({ key, href, summary }) => (
-              <li key={key} className="flex flex-col gap-1">
-                <Link
-                  href={href}
-                  className="font-medium break-all underline-offset-4 hover:underline"
-                >
-                  {key}
-                </Link>
-                <span className="text-muted-foreground">{countsText(summary)}</span>
-                <span>{problemsText(summary.problems.length)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
+    <span className="font-semibold text-destructive tabular-nums">
+      {n === 1 ? '1 problem' : `${n} problems`}
+    </span>
   );
 }
 
-// The list page (docs/tech/web.md 1.7). Every value is rendered as React text, never as HTML.
+function ObjectRow({ row }: { row: Row }) {
+  const { key, href, summary } = row;
+  const fields = labelCounts(summary);
+  return (
+    <TableRow className="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-row-border px-4 py-2.5 hover:bg-accent md:table-row md:p-0">
+      <TableCell className="min-w-0 p-0 whitespace-normal md:px-4 md:py-2.5">
+        <Link
+          href={href}
+          className="font-mono text-sm font-medium break-all underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+        >
+          {key}
+        </Link>
+      </TableCell>
+      <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell md:px-4">
+        {summary.sessions}
+      </TableCell>
+      <TableCell className="col-span-2 row-start-2 min-w-0 p-0 whitespace-normal md:px-4 md:py-2.5">
+        {fields.length === 0 ? (
+          <span className="text-faint">—</span>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {fields.flatMap(({ field, counts }) =>
+              counts.map(({ label, n }) => (
+                <LabelBadge key={`${field}-${label}`} label={label} n={n} />
+              )),
+            )}
+          </div>
+        )}
+      </TableCell>
+      <TableCell className="col-start-2 row-start-1 p-0 text-right md:px-4">
+        <span className="inline-flex items-center gap-2">
+          <ProblemCount n={summary.problems.length} />
+          <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
+        </span>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function KindGroup({ title, rows }: { title: string; rows: Row[] }) {
+  return (
+    <TableBody className="block md:table-row-group">
+      <TableRow className="block border-b bg-muted hover:bg-muted md:table-row">
+        <th
+          scope="rowgroup"
+          colSpan={4}
+          className="block px-4 py-2 text-left text-xs font-normal md:table-cell"
+        >
+          <span className="font-semibold">{title}</span>{' '}
+          <span className="text-muted-foreground tabular-nums">{rows.length}</span>
+        </th>
+      </TableRow>
+      {rows.length === 0 ? (
+        <TableRow className="block border-row-border hover:bg-transparent md:table-row">
+          <TableCell
+            colSpan={4}
+            className="block px-4 py-2.5 whitespace-normal text-muted-foreground md:table-cell"
+          >
+            None graded.
+          </TableCell>
+        </TableRow>
+      ) : (
+        rows.map((row) => <ObjectRow key={row.key} row={row} />)
+      )}
+    </TableBody>
+  );
+}
+
+// The list page (docs/tech/web.md 1.7, web-design skill rule 9). Every value is rendered as React
+// text, never as HTML.
 export function ReportList({ report }: { report: Report }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
   if (skills.length === 0 && subagents.length === 0 && ruleFiles.length === 0) {
-    return <p>No Evaluation Results yet. They appear after the first grading run.</p>;
+    return (
+      <Empty className="rounded-lg border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <InboxIcon aria-hidden />
+          </EmptyMedia>
+          <EmptyDescription>
+            No Evaluation Results yet. They appear after the first grading run.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   }
   return (
-    <div className="flex flex-col gap-4">
-      <KindCard
-        title="Skills"
-        rows={skills.map((s) => ({
-          key: s.name,
-          href: `/skills/${encodeURIComponent(s.name)}`,
-          summary: s,
-        }))}
-      />
-      <KindCard
-        title="Subagents"
-        rows={subagents.map((s) => ({
-          key: s.name,
-          href: `/subagents/${encodeURIComponent(s.name)}`,
-          summary: s,
-        }))}
-      />
-      <KindCard
-        title="Rule Files"
-        rows={ruleFiles.map((r) => ({
-          key: r.path,
-          href: `/rule-files?path=${encodeURIComponent(r.path)}`,
-          summary: r,
-        }))}
-      />
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <Table className="block md:table">
+        <TableHeader className="max-md:sr-only">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className={HEAD}>Name</TableHead>
+            <TableHead className={HEAD}>Sessions</TableHead>
+            <TableHead className={HEAD}>Labels</TableHead>
+            <TableHead className={`${HEAD} text-right`}>Problems</TableHead>
+          </TableRow>
+        </TableHeader>
+        <KindGroup
+          title="Skills"
+          rows={skills.map((s) => ({
+            key: s.name,
+            href: `/skills/${encodeURIComponent(s.name)}`,
+            summary: s,
+          }))}
+        />
+        <KindGroup
+          title="Subagents"
+          rows={subagents.map((s) => ({
+            key: s.name,
+            href: `/subagents/${encodeURIComponent(s.name)}`,
+            summary: s,
+          }))}
+        />
+        <KindGroup
+          title="Rule Files"
+          rows={ruleFiles.map((r) => ({
+            key: r.path,
+            href: `/rule-files?path=${encodeURIComponent(r.path)}`,
+            summary: r,
+          }))}
+        />
+      </Table>
     </div>
   );
 }

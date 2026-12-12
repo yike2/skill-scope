@@ -34,5 +34,10 @@ export default tseslint.config(
     },
     settings: { next: { rootDir: 'apps/web/' } },
   },
+  // Written by the shadcn CLI (docs/tech/web.md 4.1) and kept as it ships.
+  {
+    files: ['apps/web/hooks/use-mobile.ts'],
+    rules: { 'react-hooks/set-state-in-effect': 'off' },
+  },
   prettier,
 );

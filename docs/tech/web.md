@@ -68,13 +68,15 @@ The options are the CLI's `grade` options with the same defaults and rules (`doc
 | Path | Shows |
 | ---- | ----- |
 | `/register`, `/login` | The forms; on success, go to `/` |
-| `/` | Skills, Subagents and Rule Files from the `Report` with their counts and number of problems; when there are none yet, a note that results appear after the first grading run; a Log out button |
-| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: counts, each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion); a name not in the `Report` says so, with a link back to `/` |
+| `/` | Skills, Subagents and Rule Files from the `Report` in one table grouped by kind, each with its Sessions, counts per label and number of problems; when there are none yet, a note that results appear after the first grading run |
+| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: a breadcrumb back to `/`, a properties panel (kind, Sessions, counts per label, problems) and each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion); a name not in the `Report` says so |
 | `/rule-files?path=<path>` | One Rule File, as above, including a path not in the `Report`. The path is a query parameter because it holds `/` |
 | `/runtimes` | The Runtimes with online status, created time and last upload; create one (its token shown once, with the command to connect); revoke one; start grading on an online one with the model and the limits; the latest grading requests with their status, refreshed every 3 seconds while one is `waiting` or `running` |
 | `/history` | Upload history: every stored output, newest first, with its Session id, status, Runtime name and upload time; each opens to show the stored output in full (PRD US2) |
 
 The Evaluation Result pages read `GET /api/report` in the browser and go to `/login` on `401`.
+
+Every page except `/login` and `/register` sits in the app shell: a sidebar with the product name, Evaluation Results, a System / Light / Dark theme switch kept in the browser (`localStorage`; the shadcn sidebar also sets a `sidebar_state` UI cookie), the user's email from `GET /api/auth/me` and Log out. Every page, login and register included, follows the system colour scheme until a choice is saved. Labels show as readable text (`not applicable`, not `not_applicable`). How the pages look is set by the [`web-design` skill](../../.claude/skills/web-design/SKILL.md), not restated here.
 
 The web UI has no upload form: only a Runtime uploads. Every field of a Grader output, a Rule File path and a Runtime name is rendered as plain text: no HTML or Markdown rendering, because it is model-written or local text that may carry injected markup.
 
@@ -289,13 +291,15 @@ type DaemonMessage =
 | `src/server/uploads.ts` | Shape check of `GradeOutput`, at-most-once store, Upload history |
 | `src/server/socket.ts` | Online Runtimes, sending `grade`, handling daemon messages |
 | `app/api/**/route.ts` | One thin route handler per row of 3.1; for now the auth and report handlers delegate to the mock (1.10) |
-| `app/**/page.tsx` | The pages of 1.7 |
+| `app/**/page.tsx` | The pages of 1.7. The signed-in pages live in the `app/(signed-in)/` route group, whose `layout.tsx` adds `AppShell`; `app/layout.tsx` imports the `@fontsource-variable` fonts and adds the `ThemeProvider` |
+| `app/globals.css` | The light and dark theme tokens of the `web-design` skill |
 | `proxy.ts` | Runs `loginCheck` on every page request: the redirect to `/login` (1.2) |
 | `src/login-check.ts` | `loginCheck` and `LOGIN_COOKIE` |
 | `src/mock/auth.ts`, `src/mock/test-accounts.json`, `src/mock/report.ts`, `src/mock/grade-outputs.ts` | The mock auth API, its test accounts, the mock `GET /api/report` and its Grader outputs (1.10) |
-| `src/report-view.ts` | `findObject` (a Skill or Subagent by name, a Rule File by path) and `countsText` (the counts line of the default Markdown, without `cannot_judge`) |
-| `components/` | The login and register form shared by both pages; `useReport` (reads `GET /api/report`, `401` goes to `/login`), `ReportList` (the list page) and `ObjectDetail` (a detail page) |
-| `components/ui/` | shadcn components, written by the shadcn CLI: `pnpm dlx shadcn@4.23.1 add <name> -y` in `apps/web`, then pinned and formatted |
+| `src/report-view.ts` | `findObject` (a Skill or Subagent by name, a Rule File by path), `labelCounts` (the counts per field as the default Markdown lists them, without `cannot_judge` or empty fields), `labelText` (a label as readable lower-case text) and `labelTone` (`bad`, `good` or `neutral`) |
+| `components/` | The login and register form shared by both pages; `useReport` (reads `GET /api/report`, `401` goes to `/login`), `ReportList` (the list page), `ObjectDetail` (a detail page), `LabelBadge` (a label in its tone's badge), `AppShell` (the sidebar, the email and Log out), and `ThemeProvider` and `ThemeSwitch` (`next-themes`) |
+| `components/ui/` | shadcn components, written by the shadcn CLI: `pnpm dlx shadcn@4.23.1 add <name> -y` in `apps/web` (with `--overwrite` when it asks to replace an existing file), then pinned and formatted. `badge.tsx` and `card.tsx` are edited after the CLI (the `web-design` skill says how). Vitest resolves the `@/` imports of these files through the alias in `vitest.config.ts` |
+| `hooks/use-mobile.ts` | Written by the shadcn CLI with the sidebar; kept as it ships, so `eslint.config.js` turns off `react-hooks/set-state-in-effect` for it |
 | `lib/utils.ts` | `cn`, written by the shadcn CLI |
 | `components.json` | shadcn CLI config |
 | `next.config.ts` | `agentRules: false`, so `next dev` writes no `AGENTS.md`; the shadcn CLI also needs the file to detect Next.js |
@@ -311,16 +315,20 @@ apps/web/
 ├── e2e/
 ├── migrations/
 ├── app/
-│   ├── login/  register/  runtimes/  history/  skills/[name]/  subagents/[name]/  rule-files/
-│   ├── page.tsx
+│   ├── login/  register/
+│   ├── (signed-in)/
+│   │   └── layout.tsx  page.tsx  skills/[name]/  subagents/[name]/  rule-files/  runtimes/  history/
+│   ├── layout.tsx  globals.css
 │   └── api/
 │       ├── auth/
 │       │   └── register/  login/  logout/  me/
 │       └── runtimes/  grading-requests/  report/  uploads/
 ├── components/
 │   ├── credentials-form.tsx  use-report.ts  report-list.tsx  object-detail.tsx
+│   ├── app-shell.tsx  label-badge.tsx  theme-provider.tsx  theme-switch.tsx
 │   ├── *.test.tsx
 │   └── ui/
+├── hooks/
 ├── lib/
 └── src/
     ├── api.ts
@@ -334,14 +342,14 @@ apps/web/
         └── *.test.ts
 ```
 
-Tests and coverage cover `src/` and `components/`, except `components/ui/` (written by the shadcn CLI); pages and `lib/` are not counted.
+Tests and coverage cover `src/` and `components/`, except `components/ui/` (written by the shadcn CLI); pages, `lib/` and `hooks/` are not counted.
 
 ## 5. Test Plan
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), all four routes answering `404 not_found` with no cookie in a production build, the test accounts file; the login check (redirects without the cookie or with an empty one, `/login` and `/register` pass, a non-empty cookie passes, a cookie of another name does not); the report mock (each test account and a registered user, missing, empty, unknown and logged-out cookies answering `401`, `404 not_found` in a production build, the mock Grader outputs holding each filtered-out item, the skipped Session only in the conditions); `findObject` and `countsText` (per kind, unknown names and paths, `cannot_judge` and Grader failures left out, the counts lines matching the default Markdown) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts`, `apps/web/src/mock/report.test.ts`, `apps/web/src/report-view.test.ts` |
+| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), all four routes answering `404 not_found` with no cookie in a production build, the test accounts file; the login check (redirects without the cookie or with an empty one, `/login` and `/register` pass, a non-empty cookie passes, a cookie of another name does not); the report mock (each test account and a registered user, missing, empty, unknown and logged-out cookies answering `401`, `404 not_found` in a production build, the mock Grader outputs holding each filtered-out item, the skipped Session only in the conditions); `findObject` (per kind, unknown names and paths), `labelCounts`, `labelText` and `labelTone` (readable lower-case text for every label, tones, `cannot_judge` and Grader failures left out, the counts matching the default Markdown, every problem holding a bad label) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts`, `apps/web/src/mock/report.test.ts`, `apps/web/src/report-view.test.ts` |
 | Unit | Option checks and defaults, including a `model` that starts with `-` or is over 100 characters and a string where a number belongs; token format and hashing; password rules, including one over 72 bytes; status changes of a grading request, including messages in the wrong status; the `GradeOutput` shape check with outputs that must be rejected | `apps/web/src/server/*.test.ts` |
 | Integration | Each route of 3.1 against a test Postgres: logged out, another user's ids answering `404`, a repeated upload skipped, a revoked token refused; the WebSocket with a fake daemon: online status, `grade` sent, `started` / `done` / `failed`, disconnect and reconnect, a second connection, a bad message; two starts at once, one refused by the unique index; revoke turning a `running` request into `failed` with `Runtime revoked` | `apps/web/src/server/*.test.ts` |
-| Component | React Testing Library in jsdom: the list page (the empty note, counts, number of problems, links with encoded names and paths, conditions, skipped Sessions, Grader failures and `cannot_judge` not shown, a path holding HTML as text), the detail page (problems with quotes and occurrences, a problem without a quote, Grader failures and `cannot_judge` not shown, an unknown name or path, a reason holding HTML as text), `useReport` (`200`, `401` going to `/login`, `500` and a network error) | `apps/web/components/*.test.tsx` |
-| E2E | Playwright in Chromium against `next dev` (the mock answers `404` in a build): log in as `full@example.com`, open the list page and a Skill page, where a reason holding HTML shows as plain text and no alert fires. Run by hand with `pnpm --filter @skill-scope/web e2e`, not in CI | `apps/web/e2e/` |
+| Component | React Testing Library in jsdom: the list page as a grouped table (the empty note, group rows and counts, `None graded.`, label badges with readable text and tone, "—" for an object with only `cannot_judge` or a Grader failure, no raw label values, problem count and dash, links with encoded names and paths, conditions, skipped Sessions, Grader failures and `cannot_judge` not shown, a path holding HTML as text), the detail page (breadcrumb, `h1`, properties panel, one card per problem with its quote and occurrences, a problem without a quote, Grader failures and `cannot_judge` not shown, an unknown name or path, HTML in the name and in Grader output as text), `useReport` (`200`, `401` going to `/login`, `500` and a network error), `AppShell` (email, an email holding HTML shown as text, `me` failing, Log out also when the request fails, `aria-current` on the active entry) and `ThemeSwitch` (system default, each choice applied and saved, a saved choice winning) | `apps/web/components/*.test.tsx` |
+| E2E | Playwright in Chromium against `next dev` (the mock answers `404` in a build): log in as `full@example.com`, open the list page and a Skill page, where a reason holding HTML shows as plain text and no alert fires (E2E-01); at 390 px no page, table container or quote scrolls sideways, list rows stack and the sidebar opens from its trigger (E2E-02); with a dark system scheme, pages follow it until Light is chosen, the choice survives a reload and logging out, and System follows the system again (E2E-03). Run by hand with `pnpm --filter @skill-scope/web e2e`, not in CI | `apps/web/e2e/` |

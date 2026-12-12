@@ -7,8 +7,8 @@ import type { FormEvent } from 'react';
 import type { Credentials, ErrorBody } from '../src/api.ts';
 import { Button } from './ui/button.tsx';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './ui/card.tsx';
+import { Field, FieldGroup, FieldLabel } from './ui/field.tsx';
 import { Input } from './ui/input.tsx';
-import { Label } from './ui/label.tsx';
 
 const MODES = {
   login: {
@@ -59,32 +59,44 @@ export function CredentialsForm({ mode }: { mode: keyof typeof MODES }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4.5 p-4">
+      <p className="font-mono font-semibold">Skill Scope</p>
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
+          <CardTitle>
+            <h1>{title}</h1>
+          </CardTitle>
         </CardHeader>
         <form onSubmit={submit}>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" name="email" type="email" autoComplete="email" required />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                required
-              />
-            </div>
-            {message && (
-              <p role="alert" className="text-sm text-destructive">
-                {message}
-              </p>
-            )}
+          <CardContent>
+            <FieldGroup className="gap-4">
+              <Field>
+                <FieldLabel htmlFor="email">Email</FieldLabel>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  spellCheck={false}
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="password">Password</FieldLabel>
+                <Input
+                  id="password"
+                  name="password"
+                  type="password"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  required
+                />
+              </Field>
+              {message && (
+                <p role="alert" className="text-sm text-destructive">
+                  {message}
+                </p>
+              )}
+            </FieldGroup>
           </CardContent>
           <CardFooter className="mt-4 flex justify-between">
             <Link href={other.href} className="text-sm underline-offset-4 hover:underline">
