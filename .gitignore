@@ -8,3 +8,4 @@ packages/benchmark/results/
 .mcp-fixtures.db
 .next/
 next-env.d.ts
+test-results/
