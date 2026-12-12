@@ -372,6 +372,82 @@ describe('unit (no DB)', () => {
       await expectError(response, 400, 'bad_request', 'password');
       expectNoCookie(response);
     });
+
+    it('AUTH-U-38: a body sent as another content type answers 400 naming body, with no query', async () => {
+      const body = () =>
+        new TextEncoder().encode(
+          JSON.stringify({ email: freshEmail('u38'), password: VALID_PASSWORD }),
+        );
+      for (const contentType of ['text/plain', undefined, 'application/x-www-form-urlencoded']) {
+        for (const [path, fn] of [
+          ['register', register],
+          ['login', login],
+        ] as const) {
+          vi.mocked(hash).mockClear();
+          vi.mocked(compare).mockClear();
+          warn.mockClear();
+          // A byte body, so no content-type is added when none is given.
+          const request = new NextRequest(`${BASE}/${path}`, {
+            method: 'POST',
+            body: body(),
+            headers: contentType === undefined ? {} : { 'content-type': contentType },
+          });
+          expect(request.headers.get('content-type')).toBe(contentType ?? null);
+          const response = await fn(request);
+          await expectError(response, 400, 'bad_request', 'body');
+          expectNoCookie(response);
+          expect(warn, `${path} ${contentType}`).not.toHaveBeenCalled();
+          expect(hash, `${path} ${contentType}`).not.toHaveBeenCalled();
+          expect(compare, `${path} ${contentType}`).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('AUTH-U-39: application/json with a charset is accepted as JSON', async () => {
+      const headers = { 'content-type': 'application/json; charset=utf-8' };
+      const body = () => JSON.stringify({ email: freshEmail('u39'), password: 'abcdefg' });
+      const registered = await register(post('register', body(), headers));
+      await expectError(registered, 400, 'bad_request', 'password');
+      expectNoCookie(registered);
+      await expectWrongLogin(await login(post('login', body(), headers)));
+    });
+
+    it('AUTH-U-40: a streamed body is refused with 413 once past 1 MB, without reading the rest', async () => {
+      const CHUNK = 65_536; // 16 chunks are exactly 1 MB; the 17th passes the limit
+      const SENTINEL_PULL = 20; // never reached by a reader that stops after the 17th chunk
+      for (const [path, fn] of [
+        ['register', register],
+        ['login', login],
+      ] as const) {
+        let pulls = 0;
+        let cancelled = false;
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulls += 1;
+            if (pulls >= SENTINEL_PULL) {
+              controller.error(new Error('read past the 1 MB limit'));
+              return;
+            }
+            controller.enqueue(new Uint8Array(CHUNK).fill(0x20));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        });
+        const request = new NextRequest(`${BASE}/${path}`, {
+          method: 'POST',
+          body: stream,
+          headers: { 'content-type': 'application/json' },
+          duplex: 'half',
+        } as ConstructorParameters<typeof NextRequest>[1]);
+        expect(request.headers.get('content-length')).toBeNull();
+        const response = await fn(request);
+        await expectError(response, 413, 'payload_too_large');
+        expectNoCookie(response);
+        expect(pulls, path).toBeLessThan(SENTINEL_PULL);
+        expect(cancelled, path).toBe(true);
+      }
+    });
   });
 
   describe('register only', () => {
