@@ -94,6 +94,8 @@ is the exception: Next.js builds it (`next build`, also run in CI).
 
 Load the `feature` skill (`.claude/skills/feature/SKILL.md`) before building a feature, fixing a bug, creating a branch, committing, opening a PR or merging. It is the only source for the workflow, branch names, commit format, staging, PR body and merging. Users start it with `/feature <issue#>`.
 
+Load the `web-design` skill (`.claude/skills/web-design/SKILL.md`) before building, restyling or reviewing a page or component in `apps/web`. It holds the UI rules.
+
 ## Do's and don'ts
 
 Do:

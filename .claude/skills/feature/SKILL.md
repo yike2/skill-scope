@@ -35,6 +35,7 @@ Every subagent brief contains:
 - the issue number, title and body
 - the outputs approved in earlier steps, by file path
 - `CLAUDE.md`, `GLOSSARY.md`, this file, and the module's doc in `docs/tech/` when one exists
+- for a change to the pages or components of `apps/web`, the `web-design` skill (`.claude/skills/web-design/SKILL.md`)
 - the step it runs, what to produce and where to write it
 
 Step outputs go in `.feature/<issue#>/` (git-ignored): `scope.md`, `plan.md`, `test-cases.md`.

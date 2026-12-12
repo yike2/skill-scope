@@ -1,0 +1,194 @@
+---
+name: web-design
+description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, breadcrumb and properties panel, badges, mobile layout, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
+---
+
+# Web design
+
+## 1. Scope and precedence
+
+Applies to `apps/web/app/**` and `apps/web/components/**`. Where this skill differs from `CLAUDE.md`, `docs/dev/security.md` or `docs/tech/web.md`, those win. Sources and licenses are in [LICENSES.md](LICENSES.md).
+
+## 2. Look
+
+A console style: one design in a light and a dark colour scheme. Thin 1 px borders, small type, dense 44 px rows, a green accent, coloured dots and tinted badges, a left sidebar, grouped tables, a breadcrumb plus a properties panel. Radius 8 px, no shadows, no gradients, no illustrations.
+
+## 3. Theme tokens
+
+- The values below live in `app/globals.css`: light in `:root`, dark in `.dark`. The existing `@custom-variant dark (&:is(.dark *))` stays.
+- Components use only semantic classes (`bg-background`, `text-muted-foreground`, `border-border`, `bg-bad-bg`, …). Never raw colours (`bg-red-500`, or a hex value in a class) and never `dark:` overrides: the tokens switch, so the classes do not.
+- A new colour is added as a variable in both `:root` and `.dark`, and exposed in `@theme inline` as `--color-<name>`.
+
+shadcn variables:
+
+| Variable                                               | Light (`:root`) | Dark (`.dark`) |
+| ------------------------------------------------------ | --------------- | -------------- |
+| `--background`                                         | `#fafafa`       | `#0b0d10`      |
+| `--foreground`                                         | `#111418`       | `#e6e8eb`      |
+| `--card`, `--popover`                                  | `#ffffff`       | `#12151a`      |
+| `--card-foreground`, `--popover-foreground`            | `#111418`       | `#e6e8eb`      |
+| `--primary`, `--ring`                                  | `#0f9f6e`       | `#3ddc97`      |
+| `--primary-foreground`                                 | `#ffffff`       | `#06281a`      |
+| `--secondary`, `--muted`                               | `#f5f6f7`       | `#161a20`      |
+| `--secondary-foreground`                               | `#111418`       | `#e6e8eb`      |
+| `--muted-foreground`                                   | `#6b7280`       | `#8b919a`      |
+| `--accent` (hover background)                          | `#f6f8f7`       | `#171b21`      |
+| `--accent-foreground`                                  | `#111418`       | `#e6e8eb`      |
+| `--destructive`                                        | `#dc2626`       | `#f87171`      |
+| `--border`, `--input`                                  | `#e4e6ea`       | `#23272e`      |
+| `--radius`                                             | `0.5rem`        | (same)         |
+| `--sidebar`                                            | `#f4f5f6`       | `#0e1014`      |
+| `--sidebar-foreground`                                 | `#111418`       | `#e6e8eb`      |
+| `--sidebar-primary`, `--sidebar-ring`                  | `#0f9f6e`       | `#3ddc97`      |
+| `--sidebar-primary-foreground`                         | `#ffffff`       | `#06281a`      |
+| `--sidebar-accent` (active entry, selected theme item) | `#ffffff`       | `#1a1e25`      |
+| `--sidebar-accent-foreground`                          | `#111418`       | `#e6e8eb`      |
+| `--sidebar-border`                                     | `#e4e6ea`       | `#1f232a`      |
+
+Inactive sidebar entries use `text-muted-foreground`. The chart variables stay as shadcn ships them.
+
+Our own variables, each exposed as `--color-<name>`:
+
+| Variable            | Light                  | Dark                    |
+| ------------------- | ---------------------- | ----------------------- |
+| `--bad` (dot)       | `#dc2626`              | `#f87171`               |
+| `--bad-bg`          | `rgba(220,38,38,.06)`  | `rgba(248,113,113,.08)` |
+| `--bad-border`      | `rgba(220,38,38,.25)`  | `rgba(248,113,113,.25)` |
+| `--bad-foreground`  | `#b91c1c`              | `#fca5a5`               |
+| `--good` (dot)      | `#0f9f6e`              | `#3ddc97`               |
+| `--good-bg`         | `rgba(15,159,110,.07)` | `rgba(61,220,151,.08)`  |
+| `--good-border`     | `rgba(15,159,110,.28)` | `rgba(61,220,151,.25)`  |
+| `--good-foreground` | `#047857`              | `#86efac`               |
+| `--neutral` (dot)   | `#9ca3af`              | `#6b7280`               |
+| `--neutral-border`  | `#e4e6ea`              | `#2a2f37`               |
+| `--row-border`      | `#eef0f2`              | `#1b1f25`               |
+| `--faint` (dashes)  | `#c9cdd3`              | `#3a3f47`               |
+| `--quote-bg`        | `#f6f8f7`              | `#0f1216`               |
+
+The theme also sets `--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif` and `--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace`.
+
+## 4. Label colours
+
+| Tone    | Labels                                                             | Badge                                                                                                  |
+| ------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| bad     | `missed`, `unwarranted`, `not_followed`, `done_poorly`, `violated` | `Badge variant="bad"`: dot `bg-bad`, background `bad-bg`, border `bad-border`, text `bad-foreground`   |
+| good    | `used_as_needed`, `followed`, `done_well`                          | `variant="good"`, the same with `good-*`                                                               |
+| neutral | `not_relevant`, `not_applicable` (`cannot_judge` is never shown)   | `variant="neutral"`: dot `bg-neutral`, no background, border `neutral-border`, text `muted-foreground` |
+
+The text is `labelText` (underscores become spaces, lower case: "not applicable") and the tone is `labelTone`, both from `src/report-view.ts`; a raw value never reaches the page. A count follows the text after a space, in `font-semibold` ("missed 1").
+
+## 5. Fonts and type
+
+Inter Variable for text (`font-sans`); JetBrains Mono Variable (`font-mono`) for object names, quotes, Session ids and the product name. Both come from the `@fontsource-variable` packages, imported in `app/layout.tsx`. Sizes are Tailwind's own, so they match the shadcn components:
+
+| Use                                                                              | Class                   | Size  |
+| -------------------------------------------------------------------------------- | ----------------------- | ----- |
+| Body, table cells, cards, sidebar entries (shadcn's default)                     | `text-sm`               | 14 px |
+| Page title `h1`                                                                  | `text-lg font-semibold` | 18 px |
+| Object names, quotes                                                             | `font-mono text-sm`     | 14 px |
+| Group headers (semibold), `dt` terms, sidebar email                              | `text-xs`               | 12 px |
+| Table and panel headers: uppercase, `tracking-[0.08em]`, `text-muted-foreground` | `text-xs`               | 12 px |
+| Badges, Session ids (`font-mono text-muted-foreground`)                          | `text-xs`               | 12 px |
+
+Counts use `tabular-nums`. Nothing is larger than `text-lg`.
+
+## 6. Spacing and density
+
+- Tailwind's 4 px scale; `flex`/`grid` with `gap-*`, never `space-x-*`/`space-y-*`.
+- Page padding `px-8 py-6` from `md`, `p-4` below; `gap-4.5` (18 px) between page sections.
+- Table header row `h-9`; group rows `px-4 py-2`; object rows `min-h-11` (44 px) with `px-4`.
+- Badges `gap-1.5`; cards `p-4.5`; properties panel `p-4`.
+- Sidebar width 224 px, set with `style={{ '--sidebar-width': '14rem' }}` on `SidebarProvider`.
+- Content width `max-w-5xl`.
+
+## 7. App shell
+
+Signed-in pages only (`app/(signed-in)/layout.tsx`); `/login` and `/register` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`), with no edit to `sidebar.tsx`:
+
+- Header: a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`.
+- One menu entry, "Evaluation Results": `SidebarMenuButton asChild isActive={…}` around a `Link` to `/`, with `aria-current="page"` when active (on `/`, `/skills/*`, `/subagents/*` and `/rule-files`). Runtimes and Upload history are added only when their pages exist.
+- Footer, top to bottom: the theme switch (section 8), then the user's email (`truncate`, `text-xs text-sidebar-foreground` for AA contrast) and a Log out icon button (`aria-label="Log out"`).
+- From `md` up the sidebar is always open: `SidebarProvider` gets `open` (true) and an `onOpenChange` that ignores changes, so Ctrl/Cmd+B cannot collapse it and there is no trigger. The `sidebar_state` cookie it may write stays as shadcn ships it.
+- Below `md` a top bar shows `SidebarTrigger` and the product name, and the sidebar opens as a sheet.
+- Content sits in `SidebarInset`.
+
+## 8. Theme switch
+
+- `next-themes` with `attribute="class"`, `defaultTheme="system"`, `enableSystem` and `disableTransitionOnChange`, in `components/theme-provider.tsx`. It is used in the root layout, so login and register follow it too. `<html>` has `suppressHydrationWarning`, which `next-themes` requires.
+- In the sidebar footer: a `ToggleGroup type="single" variant="outline"` with the items "System", "Light" and "Dark". The selected item uses `data-[state=on]:bg-sidebar-accent data-[state=on]:text-sidebar-accent-foreground`, because the default `data-[state=on]:bg-muted` cannot be seen on `--sidebar`.
+- It renders its value only after mount (the saved choice is unknown on the server). Clicking the item that is already selected leaves it selected.
+- `next-themes` keeps the choice in `localStorage` under `theme`.
+- In development, React 19 may log a console warning about the script tag `next-themes` renders. It is expected and harmless.
+
+## 9. Grouped table (list page)
+
+One shadcn `Table` in a `rounded-lg border bg-card` frame.
+
+- Header row: Name, Sessions, Labels, Problems. Uppercase small text (section 5), visible from `md`, `sr-only` below.
+- One `tbody` per kind, in the order Skills, Subagents, Rule Files. Its first row is the group header: `<th scope="rowgroup" colSpan={4}>` on `bg-muted`, holding the kind name in semibold and then its count in `text-muted-foreground`. A kind with no objects keeps its header and one row "None graded.".
+- Object rows are separated by `border-row-border`, with hover `bg-accent`. The whole row is the link: the name cell holds the only `Link`, stretched over the row with `after:absolute after:inset-0` on a `relative group` row. Keyboard focus shows on the stretched area, not on the `<tr>` (a box shadow does not render on table rows): the `Link` gets `focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring`.
+- The link text is just the name (`font-mono text-sm font-medium break-all`, `group-hover:underline underline-offset-4`). A `ChevronRight` icon (`aria-hidden`, `text-muted-foreground`) sits at the row's end, inside the Problems cell after the count, so the table keeps 4 columns and the row reads as a link.
+- Sessions cell: the number (`tabular-nums text-muted-foreground`).
+- Labels cell: one badge per label count, or a `text-faint` "—" when no label count is left, e.g. an object with only `cannot_judge` or only a Grader failure.
+- Problems cell: above zero, "1 problem" or "N problems" in `text-destructive font-semibold`. At zero, a `text-faint` "—" with an `sr-only` "No problems".
+- Below `md` the table, `tbody` and `tr` all become `block` (or a grid) together, never one without the others. Each row is a two-line grid: the name and the problem count on the first line, the badges on the second. Sessions is hidden there. Cells wrap (`whitespace-normal`, `min-w-0`), so neither the page nor the table container scrolls sideways at 390 px.
+
+## 10. Detail page
+
+- Order: the `Breadcrumb`, then the `h1`, then the two-column grid.
+- `Breadcrumb`: "Evaluation Results" (link to `/`) › Kind › the name (`BreadcrumbPage`, `font-mono`).
+- `h1`: the name, in Inter `text-lg font-semibold` with `break-all`.
+- Grid from `lg`: a main column and a properties panel `aside` of 280 px (`lg:w-70`, `lg:sticky lg:top-6`). The panel comes first in the DOM with `lg:order-last`, so on mobile it sits above the problems.
+- Panel: `rounded-lg border bg-card p-4`; an `h2` "Properties" in the uppercase header style; then a `dl` with terms 90 px wide. Its rows are Kind, Sessions (the bare number), one row per field that has counts (Invocation, Execution or Adherence) holding label badges, and Problems (as in the table).
+- Main column: "No problems." in `text-muted-foreground` when there are none, otherwise one card per problem.
+
+## 11. Problem card
+
+A `Card` (`rounded-lg border`, no ring or shadow).
+
+- `CardTitle` holds an `h2` "Problem N".
+- The quoted text in a `pre`: `border-l-3 border-primary bg-quote-bg rounded-r-md px-3.5 py-2.5 font-mono text-sm whitespace-pre-wrap break-words`. A problem without a quote shows "Quote: none." in `text-muted-foreground`.
+- Each Session follows, separated by `border-t border-row-border`: a line with "Session <full id>" (`font-mono text-xs text-muted-foreground break-all`) and its label badges without counts; then the reason (`leading-relaxed`); then a `dl` with terms 130 px wide (one column below `md`): "Likely cause" with the cause, and "Suggested change" with the change followed by a `text-muted-foreground` "Why: <reason>".
+- The full Session id is shown, never shortened, because it is how a result is traced back to a Session.
+
+## 12. Empty and not found
+
+shadcn `Empty` (`rounded-lg`) with an icon (`EmptyMedia variant="icon"`) and one line of text, in the content area. The empty list keeps its sentence. The not-found page keeps the breadcrumb, which is its link back.
+
+## 13. Forms (login, register)
+
+A centred `Card` `max-w-sm` with the product name above it (`font-mono`). `FieldGroup` + `Field` + `FieldLabel` + `Input`; the error message in a `role="alert"` paragraph in `text-destructive`; the email input has `spellCheck={false}` and `autoComplete`. The submit button is the default (green) `Button`, disabled while the request runs. No theme switch here.
+
+## 14. Components
+
+- Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
+- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `Empty`; forms `Field`, `Input` and `Button`.
+- Two generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`. If the CLI regenerates them, carry these edits over.
+- On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
+- Built-in variants come before custom classes.
+- `size-*` when width equals height; `truncate`; `cn()` for conditional classes.
+- Full `Card` composition (`CardHeader`, `CardTitle`, `CardContent`); items inside their group; `asChild` for custom triggers and links (the base is Radix).
+- Links are `Link`, actions are `Button`.
+- Icons come from `lucide-react`: `data-icon` inside buttons, no size classes on icons inside components, decorative icons `aria-hidden`, and an `aria-label` on icon-only buttons.
+
+## 15. Plain text
+
+`docs/dev/security.md` A05: Grader output fields, Rule File paths, names and the email are React text. No `dangerouslySetInnerHTML`, no Markdown or HTML rendering, and no `href` built from them except through `encodeURIComponent`.
+
+## 16. Copy
+
+Glossary terms (`GLOSSARY.md`) keep their capitals. Headings and buttons use sentence case ("Log in", "Log out"), which overrides the guidelines' Title Case. Label text is lower case. Counts are numerals. Our own copy uses `…` for an ellipsis. Grader text is shown as it is.
+
+## 17. Done check
+
+Before a UI change is done:
+
+- Check the changed files against the Rules section of [web-interface-guidelines.md](web-interface-guidelines.md). Items skipped on purpose:
+  - images, media and animation (the app has none);
+  - language detection (English only);
+  - font preloading (`@fontsource` serves the fonts from the app);
+  - the skip link (one sidebar entry before the content, so it saves no real navigation);
+  - Title Case (section 16).
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote.
+- When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
+- Then run the Definition of Done in `CLAUDE.md`.
