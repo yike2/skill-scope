@@ -1,40 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { runner } from 'node-pg-migrate';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDb, isUniqueViolation, loggableError, query } from './db.ts';
+import { migrate, TEST_DATABASE_URL, testDatabaseInCi, usePostgres } from './test-db.ts';
 
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 // The exact message, so it can hold no URL.
 const NOT_SET = /^DATABASE_URL is not set$/;
-const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations', import.meta.url));
-
-// Narrows string | undefined for runner's databaseUrl and vi.stubEnv; only called inside the
-// skipIf block, so it never throws when the block runs.
-function testDatabaseUrl(): string {
-  if (!TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL is not set');
-  return TEST_DATABASE_URL;
-}
-
-if (!TEST_DATABASE_URL) {
-  console.info(
-    'TEST_DATABASE_URL is not set: skipping the Postgres integration tests ' +
-      '(start one with `pnpm --filter @skill-scope/web test-db`).',
-  );
-}
-
-function migrate(): ReturnType<typeof runner> {
-  return runner({
-    databaseUrl: testDatabaseUrl(),
-    dir: MIGRATIONS_DIR,
-    direction: 'up',
-    migrationsTable: 'pgmigrations',
-    advisoryLockMode: 'wait',
-    log: () => {},
-  });
-}
-
 beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -46,9 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.runIf(process.env.CI)('DB-CI-01: TEST_DATABASE_URL is set in CI', () => {
-  expect(TEST_DATABASE_URL).toBeTruthy();
-});
+testDatabaseInCi('DB-CI-01');
 
 describe('unit (no DB)', () => {
   beforeEach(async () => {
@@ -111,17 +80,7 @@ describe('unit (no DB)', () => {
 });
 
 describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () => {
-  beforeAll(async () => {
-    await migrate();
-  });
-
-  beforeEach(() => {
-    vi.stubEnv('DATABASE_URL', testDatabaseUrl());
-  });
-
-  afterAll(async () => {
-    await closeDb();
-  });
+  usePostgres();
 
   async function insertUser(email = `db-${randomUUID()}@example.com`): Promise<string> {
     const id = randomUUID();
