@@ -46,7 +46,7 @@ pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-s
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
 pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
-pnpm --filter @skill-scope/web build   # what CI runs for apps/web
+pnpm --filter @skill-scope/web build   # CI runs this and the E2E below for apps/web
 pnpm --filter @skill-scope/web e2e     # Playwright E2E against next dev; first: pnpm --filter @skill-scope/web exec playwright install chromium
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
@@ -83,7 +83,7 @@ is the exception: Next.js builds it (`next build`, also run in CI).
 
 - **Strict TDD.** Commit the failing tests first, then the minimum implementation that makes them
   pass, then refactor. The history should read `test(...)` → `feat(...)` → `refactor(...)`.
-- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run by hand.
+- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run in CI and by hand.
 - Coverage minimum is 70% for lines, functions, branches and statements, enforced in
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
@@ -116,7 +116,7 @@ Don't:
 
 ## Definition of Done
 
-- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` and `pnpm --filter @skill-scope/web build` pass
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`, `pnpm --filter @skill-scope/web build` and `pnpm --filter @skill-scope/web e2e` pass
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change

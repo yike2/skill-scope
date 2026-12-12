@@ -60,5 +60,11 @@ jobs:
       - name: Build web app
         run: pnpm --filter @skill-scope/web build
 
+      - name: Install Playwright Chromium
+        run: pnpm --filter @skill-scope/web exec playwright install --with-deps chromium
+
+      - name: E2E tests (Playwright against next dev)
+        run: pnpm --filter @skill-scope/web e2e
+
       - name: Audit dependencies (high and critical block)
         run: pnpm audit --audit-level high
