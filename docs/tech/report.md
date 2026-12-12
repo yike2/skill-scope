@@ -8,13 +8,13 @@ The report package takes the Grader outputs of one or more Sessions, merges thei
 
 | Does | Does not |
 | ---- | -------- |
-| Take a list of Grader outputs (`GradedSession` or `SkippedSession`) | Read, write or store anything; run a command (CLI, storage and the web UI come later) |
+| Take a list of Grader outputs (`GradedSession` or `SkippedSession`) | Read, write or store anything; run a command (the CLI, the store and the web UI do that) |
 | Merge Skills and Subagents across Sessions by kind and name, and Rule Files by path | Compare versions of a Skill, Subagent or Rule File |
 | List each problem with its quote, what the agent did, the likely cause and the suggested change, traced to the Session and events | Draw conclusions, rank objects as better or worse, or hide results below a number of Sessions |
 | Count the results without a problem; in the Markdown, leave out `cannot_judge` unless the dev option is set | Show the full content of a Skill, Subagent or Rule File, token usage or `contentHash` |
 | State the evaluation conditions found in the Grader outputs | Validate its input (it is the Grader's own output) |
 
-The JSON is the shape the CLI and benchmark reuse; the Markdown is built from it, so both always say the same.
+The JSON is the shape the CLI, the benchmark and the web UI reuse; the Markdown is built from it, so both always say the same.
 
 ### 1.2 Problems and Counts
 

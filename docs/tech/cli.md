@@ -27,7 +27,7 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 
   The user runs `pnpm skill-scope grade --model sonnet` or `pnpm skill-scope report`.
 - `--disable-warning=ExperimentalWarning` hides the warning that `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), so stderr holds only the CLI's own output. Trade-off: it hides **every** `ExperimentalWarning` in the process, including those of any other experimental Node API the CLI would use. This is accepted for Sprint 1.
-- `engines` in the root `package.json` requires Node `>=22.18`, where type stripping, `--disable-warning` and unflagged `node:sqlite` are all available. The CLI does not check the Node version itself; only `engines` covers older versions, as for the benchmark (`docs/tech/benchmark.md` 1.2).
+- `engines` in the root `package.json` requires Node `>=22.22.2`, where type stripping, `--disable-warning` and unflagged `node:sqlite` are all available, and which `jsdom` 31, used by the web component tests, needs (`^22.22.2`). The CLI does not check the Node version itself; only `engines` covers older versions, as for the benchmark (`docs/tech/benchmark.md` 1.2).
 
 ### 1.3 Commands and Options
 

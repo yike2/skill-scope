@@ -16,7 +16,7 @@ The benchmark measures how accurate, how fast and how costly the Grader is. It r
 
 ### 1.2 Requirements and Cost
 
-- Node 22.18 or later: `node` runs the TypeScript source directly through type stripping, since relative imports name the `.ts` file. The script does not check the Node version; only `engines` (`>=22.18`) in the root `package.json` covers older versions.
+- Node 22.22.2 or later: `node` runs the TypeScript source directly through type stripping, since relative imports name the `.ts` file. The script does not check the Node version; only `engines` (`>=22.22.2`) in the root `package.json` covers older versions.
 - The `claude` CLI, logged in, as for any Grader call (`docs/tech/grader.md` 2.2).
 - A Session costs about 2% of a 5-hour limit and about 100 seconds (6 `sonnet` calls for a Session of about 930 KB). A full run of the 16 Sessions, which are smaller, measured about 13% of a 5-hour limit and about 20 minutes (73 seconds per Session on average).
 
@@ -110,7 +110,7 @@ flowchart LR
   F --> H
 ```
 
-1. Check the case ids given as arguments against `expected.json`; an unknown id stops the script before any model call. The Node version is not checked; only `engines` (`>=22.18`) covers older versions.
+1. Check the case ids given as arguments against `expected.json`; an unknown id stops the script before any model call. The Node version is not checked; only `engines` (`>=22.22.2`) covers older versions.
 2. For each case, in id order and one at a time: read the Session, grade it with `sonnet` and time `grade()`, compare the output with the case's expected labels, and print the Session's line.
 3. Summarise all comparisons, print the summary and write the results file.
 
