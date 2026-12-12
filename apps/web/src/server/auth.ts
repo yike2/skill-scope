@@ -5,9 +5,10 @@ import { jwtVerify, SignJWT } from 'jose';
 import type { JWTPayload } from 'jose';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import type { Credentials, ErrorBody, User } from '../api.ts';
+import type { Credentials, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
-import { isUniqueViolation, loggableError, query } from './db.ts';
+import { isUniqueViolation, query } from './db.ts';
+import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE } from './http.ts';
 
 interface UserRow {
   id: string;
@@ -19,36 +20,11 @@ const BCRYPT_COST = 12;
 const LOGIN_MAX_AGE = 2592000; // 30 days, the JWT expiry
 const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
 const WRONG_LOGIN = 'Wrong email or password';
-const MAX_BODY_BYTES = 1_048_576;
 const MIN_SECRET_BYTES = 32;
 const MAX_EMAIL_LENGTH = 254;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Hashed on first need, so an unknown email costs one bcrypt compare like a wrong password.
 let dummyHash: Promise<string> | undefined;
-
-function error(status: number, code: string, message: string): NextResponse {
-  const body: ErrorBody = { error: { code, message } };
-  return NextResponse.json(body, { status });
-}
-
-function badRequest(message: string): NextResponse {
-  return error(400, 'bad_request', message);
-}
-
-function unauthorized(message = 'Not logged in'): NextResponse {
-  return error(401, 'unauthorized', message);
-}
-
-function tooLarge(): NextResponse {
-  return error(413, 'payload_too_large', 'The body must be at most 1 MB');
-}
-
-// The details go to the server log only (1.8).
-function internalError(cause: unknown): NextResponse {
-  console.error('auth: internal error', loggableError(cause));
-  return error(500, 'internal', 'Internal error');
-}
 
 function failedLogin(): NextResponse {
   console.warn('auth: login failed');
@@ -76,39 +52,9 @@ function passwordLengthOk(password: string): boolean {
 
 // Answers the parsed credentials, or the 413 or 400 (naming the field) to answer.
 async function readCredentials(request: NextRequest): Promise<Credentials | NextResponse> {
-  // Only JSON, so a cross-site form (text/plain, urlencoded) cannot log anyone in.
-  const mediaType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-  if (mediaType !== 'application/json') {
-    return badRequest('The body must be sent as application/json');
-  }
-  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return tooLarge();
-  // Counted while reading, so a body over the limit is never read in full.
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  if (request.body) {
-    const reader = request.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_BODY_BYTES) {
-        await reader.cancel();
-        return tooLarge();
-      }
-      chunks.push(value);
-    }
-  }
-  const text = Buffer.concat(chunks).toString('utf8');
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return badRequest('The body must be a JSON object');
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return badRequest('The body must be a JSON object');
-  }
-  const { email, password } = body as Record<string, unknown>;
+  const body = await readJsonObject(request);
+  if (body instanceof NextResponse) return body;
+  const { email, password } = body;
   if (typeof email !== 'string') return badRequest('The email must be a string');
   if (typeof password !== 'string') return badRequest('The password must be a string');
   return { email, password };
@@ -166,7 +112,7 @@ export async function requireUser(request: NextRequest): Promise<User | NextResp
     if (row === undefined) return invalidCookie();
     return toUser(row);
   } catch (cause) {
-    return internalError(cause);
+    return internalError('auth', cause);
   }
 }
 
@@ -203,7 +149,7 @@ export async function register(request: NextRequest): Promise<NextResponse> {
     console.info('auth: user registered', { userId: user.id });
     return await loggedIn(user, 201, key);
   } catch (cause) {
-    return internalError(cause);
+    return internalError('auth', cause);
   }
 }
 
@@ -229,7 +175,7 @@ export async function login(request: NextRequest): Promise<NextResponse> {
     console.info('auth: login', { userId: user.id });
     return await loggedIn(user, 200, key);
   } catch (cause) {
-    return internalError(cause);
+    return internalError('auth', cause);
   }
 }
 

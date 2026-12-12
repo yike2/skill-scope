@@ -1,40 +1,22 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { compare, hash } from 'bcryptjs';
 import { decodeProtectedHeader, jwtVerify, SignJWT, UnsecuredJWT } from 'jose';
 import type { JWTPayload } from 'jose';
 import { NextRequest, NextResponse } from 'next/server';
-import { runner } from 'node-pg-migrate';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import type { ErrorBody, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { login, logout, me, register, requireUser } from './auth.ts';
 import { closeDb, query } from './db.ts';
+import { TEST_DATABASE_URL, testDatabaseInCi, usePostgres } from './test-db.ts';
 
 // Pass-through, so calls can be counted while the real bcrypt still runs.
 vi.mock('bcryptjs', async (importOriginal) => {
   const original = await importOriginal<typeof import('bcryptjs')>();
   return { ...original, hash: vi.fn(original.hash), compare: vi.fn(original.compare) };
 });
-
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
-const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations', import.meta.url));
-
-// Narrows string | undefined for runner's databaseUrl and vi.stubEnv; only called inside the
-// skipIf block, so it never throws when the block runs.
-function testDatabaseUrl(): string {
-  if (!TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL is not set');
-  return TEST_DATABASE_URL;
-}
-
-if (!TEST_DATABASE_URL) {
-  console.info(
-    'TEST_DATABASE_URL is not set: skipping the Postgres integration tests ' +
-      '(start one with `pnpm --filter @skill-scope/web test-db`).',
-  );
-}
 
 const BASE = 'http://localhost/api/auth';
 const VALID_PASSWORD = 'valid-password';
@@ -227,9 +209,7 @@ async function expectAllUnauthorized(
   }
 }
 
-it.runIf(process.env.CI)('AUTH-CI-01: TEST_DATABASE_URL is set in CI', () => {
-  expect(TEST_DATABASE_URL).toBeTruthy();
-});
+testDatabaseInCi('AUTH-CI-01');
 
 // --- Unit (no DB) ---
 
@@ -658,24 +638,7 @@ describe('unit (no DB)', () => {
 // --- Integration (TEST_DATABASE_URL) ---
 
 describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () => {
-  beforeAll(async () => {
-    await runner({
-      databaseUrl: testDatabaseUrl(),
-      dir: MIGRATIONS_DIR,
-      direction: 'up',
-      migrationsTable: 'pgmigrations',
-      advisoryLockMode: 'wait',
-      log: () => {},
-    });
-  });
-
-  beforeEach(() => {
-    vi.stubEnv('DATABASE_URL', testDatabaseUrl());
-  });
-
-  afterAll(async () => {
-    await closeDb();
-  });
+  usePostgres();
 
   interface Registered {
     email: string;
