@@ -254,7 +254,7 @@ interface UploadResult {
 }
 ```
 
-These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. It currently holds `Credentials`, `User` and `ErrorBody` (the error body of 1.8); the others are added with the routes that use them. Where the daemon keeps its copy of the messages belongs to the daemon's design.
+These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. It currently holds `Credentials`, `User`, `ErrorBody` (the error body of 1.8), `Runtime`, `Upload` and `UploadResult`; the others are added with the routes that use them. Where the daemon keeps its copy of the messages belongs to the daemon's design.
 
 ### 3.2 Runtime WebSocket
 

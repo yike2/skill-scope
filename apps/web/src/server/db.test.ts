@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDb, isUniqueViolation, loggableError, query } from './db.ts';
+import { closeDb, isForeignKeyViolation, isUniqueViolation, loggableError, query } from './db.ts';
 import { migrate, TEST_DATABASE_URL, testDatabaseInCi, usePostgres } from './test-db.ts';
 
 // The exact message, so it can hold no URL.
@@ -76,6 +76,20 @@ describe('unit (no DB)', () => {
       expect(notAnError).toEqual({ message: 'A value that is not an Error was thrown' });
       expect(inspect(notAnError, { depth: null })).not.toContain(thrownEmail);
     }
+  });
+
+  it('DB-U-06: isForeignKeyViolation is true only for SQLSTATE 23503', () => {
+    const violation = Object.assign(new Error('violates foreign key constraint'), {
+      code: '23503',
+    });
+    expect(isForeignKeyViolation({ code: '23503' })).toBe(true);
+    expect(isForeignKeyViolation(violation)).toBe(true);
+    expect(isForeignKeyViolation({ code: '23505' })).toBe(false);
+    expect(isForeignKeyViolation({ code: '22021' })).toBe(false);
+    expect(isForeignKeyViolation(null)).toBe(false);
+    expect(isForeignKeyViolation(undefined)).toBe(false);
+    expect(isForeignKeyViolation('23503')).toBe(false);
+    expect(isForeignKeyViolation(new Error('no code'))).toBe(false);
   });
 });
 
@@ -191,5 +205,18 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     await closeDb();
     vi.stubEnv('DATABASE_URL', '');
     await expect(query('SELECT 1 AS n')).rejects.toThrow(NOT_SET);
+  });
+
+  it('DB-I-08: a grade_outputs row naming no Runtime is a foreign-key violation', async () => {
+    const userId = await insertUser();
+    const error = await rejection(
+      query(
+        'INSERT INTO grade_outputs (user_id, session_id, runtime_id, output, uploaded_at) ' +
+          'VALUES ($1, $2, $3, $4, now())',
+        [userId, `db-i-08-${randomUUID()}`, randomUUID(), '{}'],
+      ),
+    );
+    expect(isForeignKeyViolation(error)).toBe(true);
+    expect(isUniqueViolation(error)).toBe(false);
   });
 });
