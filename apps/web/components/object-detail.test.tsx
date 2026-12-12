@@ -43,15 +43,76 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** The text after the counts line, so the problems part is matched on its own. */
-function afterCounts(text: string, counts: string): string {
-  const at = text.indexOf(counts);
-  expect(at, 'counts line in the text').toBeGreaterThanOrEqual(0);
-  return text.slice(at + counts.length);
-}
-
 function textOf(container: HTMLElement): string {
   return container.textContent ?? '';
+}
+
+/** What a user sees: whitespace collapsed to one space and trimmed. */
+function seen(node: Node): string {
+  return (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** The properties panel: the single aside of the page. */
+function panelOf(container: HTMLElement): HTMLElement {
+  const asides = Array.from(container.querySelectorAll('aside'));
+  expect(asides, 'one properties panel').toHaveLength(1);
+  const [aside] = asides;
+  if (aside === undefined) throw new Error('no properties panel');
+  return aside;
+}
+
+/** The text of the dd that follows the dt whose text is exactly this term, in the panel. */
+function property(container: HTMLElement, term: string): string {
+  const dts = Array.from(panelOf(container).querySelectorAll('dt')).filter(
+    (dt) => seen(dt) === term,
+  );
+  expect(dts, `property ${term}`).toHaveLength(1);
+  const dd = dts[0]?.nextElementSibling;
+  expect(dd?.tagName, `dd after ${term}`).toBe('DD');
+  return dd === null || dd === undefined ? '' : seen(dd);
+}
+
+/** The text after the properties panel's text, so the problems part is matched on its own. */
+function mainText(container: HTMLElement): string {
+  const text = textOf(container);
+  const panel = textOf(panelOf(container));
+  const at = text.indexOf(panel);
+  expect(at, 'panel text in the page text').toBeGreaterThanOrEqual(0);
+  return text.slice(at + panel.length);
+}
+
+/** The texts of the dds that follow each dt whose text is exactly this term, in order. */
+function termValues(container: HTMLElement, term: string): string[] {
+  return Array.from(container.querySelectorAll('dt'))
+    .filter((dt) => seen(dt) === term)
+    .map((dt) => {
+      const dd = dt.nextElementSibling;
+      return dd?.tagName === 'DD' ? seen(dd) : '';
+    });
+}
+
+/** The deepest element whose text is exactly this. */
+function elementWithText(container: HTMLElement, text: string): Element {
+  const found = Array.from(container.querySelectorAll('*')).filter(
+    (el) => seen(el) === text && !Array.from(el.children).some((child) => seen(child) === text),
+  );
+  expect(found, `an element with text ${text}`).toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error(`no element with text ${text}`);
+  return el;
+}
+
+/** The badge texts after the Session id line and before that occurrence's reason. */
+function occurrenceBadges(container: HTMLElement, sessionId: string, reason: string): string[] {
+  const session = elementWithText(container, `Session ${sessionId}`);
+  const reasonEl = elementWithText(container, reason);
+  return Array.from(container.querySelectorAll('[data-slot="badge"]'))
+    .filter((badge) => isBefore(session, badge) && isBefore(badge, reasonEl))
+    .map(seen);
+}
+
+function isBefore(a: Node, b: Node): boolean {
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
 function expectTitle(name: string): void {
@@ -62,8 +123,9 @@ function expectTitle(name: string): void {
 }
 
 function expectBackLink(): void {
-  const back = screen.getByRole('link', { name: 'All Evaluation Results' });
-  expect(back.getAttribute('href')).toBe('/');
+  const backs = screen.queryAllByRole('link', { name: 'Evaluation Results' });
+  expect(backs, 'a link named Evaluation Results').toHaveLength(1);
+  expect(backs[0]?.getAttribute('href')).toBe('/');
 }
 
 function occurrenceOf(occurrences: Occurrence[], sessionId: string): Occurrence {
@@ -71,8 +133,6 @@ function occurrenceOf(occurrences: Occurrence[], sessionId: string): Occurrence 
   if (found === undefined) throw new Error(`no occurrence in Session ${sessionId}`);
   return found;
 }
-
-const GRILLING_COUNTS = '2 Sessions. invocation: unwarranted 1, missed 1. execution: followed 1.';
 
 describe('ObjectDetail', () => {
   it('DET-01: a Skill with a problem shows its counts and quote', () => {
@@ -82,8 +142,8 @@ describe('ObjectDetail', () => {
     );
     expectBackLink();
     expectTitle('example-plugin:grilling');
+    expect(property(container, 'Sessions')).toBe('2');
     const text = textOf(container);
-    expect(text).toContain(GRILLING_COUNTS);
     expect(text).toContain('Problem 1');
     expect(text).not.toContain('Problem 2');
     const quote = summary.problems[0]?.quote;
@@ -99,20 +159,25 @@ describe('ObjectDetail', () => {
     );
     const text = textOf(container);
     const order = new RegExp(
-      `Session\\s*${escapeRegExp(S1)}[^]*missed[^]*Session\\s*${escapeRegExp(S2)}[^]*unwarranted, followed`,
+      `Session\\s*${escapeRegExp(S1)}[^]*missed[^]*Session\\s*${escapeRegExp(S2)}[^]*unwarranted[^]*followed`,
     );
-    expect(afterCounts(text, GRILLING_COUNTS)).toMatch(order);
+    expect(mainText(container)).toMatch(order);
+    expect(text).not.toContain('unwarranted, followed');
     const occurrences = summary.problems[0]?.occurrences ?? [];
     expect(occurrences).toHaveLength(2);
+    const s1 = occurrenceOf(occurrences, S1);
+    const s2 = occurrenceOf(occurrences, S2);
+    expect(occurrenceBadges(container, S1, s1.reason)).toEqual(['missed']);
+    expect(occurrenceBadges(container, S2, s2.reason)).toEqual(['unwarranted', 'followed']);
     for (const occurrence of occurrences) {
       expect(text).toContain(occurrence.reason);
       expect(occurrence.cause).toBeDefined();
       expect(occurrence.suggestion).toBeDefined();
-      expect(text).toContain(`Likely cause: ${occurrence.cause}`);
-      expect(text).toContain(
-        `Suggested change: ${occurrence.suggestion?.change} Why: ${occurrence.suggestion?.reason}`,
-      );
     }
+    expect(termValues(container, 'Likely cause')).toEqual([s1.cause, s2.cause]);
+    expect(termValues(container, 'Suggested change')).toEqual(
+      [s1, s2].map((o) => `${o.suggestion?.change} Why: ${o.suggestion?.reason}`),
+    );
   });
 
   it('DET-03: a reason holding HTML shows as text', () => {
@@ -135,19 +200,24 @@ describe('ObjectDetail', () => {
     expect(text).toContain('Problem 1');
     expect(text).toContain('Quote: none.');
     expect(container.querySelector('pre')).toBeNull();
-    const counts = '1 Session. invocation: used_as_needed 1. execution: done_poorly 1.';
-    expect(afterCounts(text, counts)).toMatch(
-      new RegExp(`Problem 1[^]*Session\\s*${escapeRegExp(S1)}[^]*used_as_needed, done_poorly`),
+    expect(mainText(container)).toMatch(
+      new RegExp(`Problem 1[^]*Session\\s*${escapeRegExp(S1)}[^]*used as needed[^]*done poorly`),
     );
-    expect(text).toContain('Likely cause:');
-    expect(text).toContain('Suggested change:');
+    const occurrence = occurrenceOf(summary.problems[0]?.occurrences ?? [], S1);
+    expect(occurrenceBadges(container, S1, occurrence.reason)).toEqual([
+      'used as needed',
+      'done poorly',
+    ]);
+    expect(text).not.toContain('used_as_needed, done_poorly');
+    expect(termValues(container, 'Likely cause')).toHaveLength(1);
+    expect(termValues(container, 'Suggested change')).toHaveLength(1);
   });
 
   it('DET-05: a Grader failure and cannot_judge are not shown', () => {
     const summary = mockSubagent('Explore');
     const { container } = render(<ObjectDetail kind="subagent" name="Explore" summary={summary} />);
     const text = textOf(container);
-    expect(text).toContain('2 Sessions. invocation: used_as_needed 1. execution: done_well 1.');
+    expect(property(container, 'Sessions')).toBe('2');
     expect(text).toContain('No problems.');
     for (const hidden of [
       'model call failed',
@@ -167,8 +237,7 @@ describe('ObjectDetail', () => {
     );
     expectTitle(CLAUDE_MD);
     const text = textOf(container);
-    const counts = '2 Sessions. adherence: followed 2, violated 2, not_applicable 1.';
-    expect(text).toContain(counts);
+    expect(property(container, 'Sessions')).toBe('2');
     expect(text).toContain('Problem 1');
     expect(text).toContain('Problem 2');
     const quotes = summary.problems.map((p) => p.quote);
@@ -176,7 +245,7 @@ describe('ObjectDetail', () => {
     expect(Array.from(container.querySelectorAll('pre')).map((pre) => pre.textContent)).toEqual(
       quotes,
     );
-    expect(afterCounts(text, counts)).toMatch(
+    expect(mainText(container)).toMatch(
       new RegExp(
         `Problem 1[^]*Session\\s*${escapeRegExp(S1)}[^]*violated[^]*Problem 2[^]*Session\\s*${escapeRegExp(S2)}[^]*violated`,
       ),
@@ -190,7 +259,7 @@ describe('ObjectDetail', () => {
       <ObjectDetail kind="rule_file" name={AGENTS_MD} summary={summary} />,
     );
     const text = textOf(container);
-    expect(text).toContain('1 Session.');
+    expect(property(container, 'Sessions')).toBe('1');
     expect(text).toContain('No problems.');
     expect(text).not.toContain('Problem 1');
     for (const hidden of ['model call failed', 'Grader failed', GRADER_FAILED_REASON]) {
@@ -202,7 +271,7 @@ describe('ObjectDetail', () => {
     const summary = mockSkill('tdd');
     const { container } = render(<ObjectDetail kind="skill" name="tdd" summary={summary} />);
     const text = textOf(container);
-    expect(text).toContain('1 Session.');
+    expect(property(container, 'Sessions')).toBe('1');
     expect(text).toContain('No problems.');
     expect(text).not.toContain('cannot_judge');
     expect(text).not.toContain('insufficient_evidence');
@@ -267,10 +336,11 @@ describe('ObjectDetail', () => {
     const { container } = render(<ObjectDetail kind="skill" name="alpha" summary={summary} />);
     const text = textOf(container);
     expect(text).toContain('The agent reviewed the plan without loading the Skill.');
-    expect(afterCounts(text, '1 Session. invocation: missed 1.')).toMatch(
-      new RegExp(`Session\\s*${escapeRegExp(S1)}[^]*missed`),
-    );
-    expect(text).not.toContain('Likely cause:');
-    expect(text).not.toContain('Suggested change:');
+    expect(property(container, 'Sessions')).toBe('1');
+    expect(mainText(container)).toMatch(new RegExp(`Session\\s*${escapeRegExp(S1)}[^]*missed`));
+    expect(termValues(container, 'Likely cause')).toHaveLength(0);
+    expect(termValues(container, 'Suggested change')).toHaveLength(0);
+    expect(text).not.toContain('Likely cause');
+    expect(text).not.toContain('Suggested change');
   });
 });

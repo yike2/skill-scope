@@ -33,10 +33,10 @@ function reportOf(patch: Partial<Report>): Report {
   return { ...buildReport([]), ...patch };
 }
 
-/** The list item that holds the link with this name. */
+/** The table row that holds the link with this name; its cells are Name, Sessions, Labels, Problems. */
 function rowOf(name: string): HTMLElement {
   const rows = screen
-    .getAllByRole('listitem')
+    .queryAllByRole('row')
     .filter((item) => within(item).queryByRole('link', { name }) !== null);
   expect(rows, name).toHaveLength(1);
   const [row] = rows;
@@ -44,30 +44,65 @@ function rowOf(name: string): HTMLElement {
   return row;
 }
 
+function cellOf(row: HTMLElement, index: number, name: string): HTMLElement {
+  const cell = row.children[index];
+  expect(cell, `cell ${index} of ${name}`).toBeDefined();
+  if (!(cell instanceof HTMLElement)) throw new Error(`no cell ${index} for ${name}`);
+  return cell;
+}
+
 function isBefore(a: Node, b: Node): boolean {
   return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
+function textOf(node: Node): string {
+  return (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function groupHeaders(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>('th[scope="rowgroup"]'));
+}
+
+/** The tbody whose group header row starts with this kind name. */
+function groupBody(container: HTMLElement, kind: string): HTMLElement {
+  const headers = groupHeaders(container).filter((th) => textOf(th).startsWith(kind));
+  expect(headers, `group header ${kind}`).toHaveLength(1);
+  const body = headers[0]?.closest('tbody');
+  expect(body, `tbody of ${kind}`).toBeTruthy();
+  if (body === null || body === undefined) throw new Error(`no tbody for ${kind}`);
+  return body;
+}
+
 describe('ReportList', () => {
   it('LIST-01: an empty Report shows the empty note and nothing else', () => {
-    render(<ReportList report={buildReport([])} />);
+    const { container } = render(<ReportList report={buildReport([])} />);
     expect(
       screen.getByText('No Evaluation Results yet. They appear after the first grading run.'),
     ).toBeDefined();
-    for (const name of ['Skills', 'Subagents', 'Rule Files']) {
-      expect(screen.queryByRole('heading', { name })).toBeNull();
-    }
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(groupHeaders(container)).toHaveLength(0);
     expect(screen.queryAllByRole('link')).toHaveLength(0);
     expect(screen.queryByText('None graded.')).toBeNull();
   });
 
   it('LIST-02: the Mock Report shows the three kinds in order', () => {
-    render(<ReportList report={MOCK_REPORT} />);
-    const skills = screen.getByRole('heading', { level: 2, name: 'Skills' });
-    const subagents = screen.getByRole('heading', { level: 2, name: 'Subagents' });
-    const ruleFiles = screen.getByRole('heading', { level: 2, name: 'Rule Files' });
+    const { container } = render(<ReportList report={MOCK_REPORT} />);
+    expect(screen.queryAllByRole('table')).toHaveLength(1);
+    const headers = groupHeaders(container);
+    expect(headers).toHaveLength(3);
+    const kinds = ['Skills', 'Subagents', 'Rule Files'];
+    headers.forEach((th, i) => {
+      expect(textOf(th).startsWith(kinds[i] ?? ''), `group header ${i}`).toBe(true);
+    });
+    const [skills, subagents, ruleFiles] = headers;
+    if (skills === undefined || subagents === undefined || ruleFiles === undefined) {
+      throw new Error('expected three group headers');
+    }
     expect(isBefore(skills, subagents)).toBe(true);
     expect(isBefore(subagents, ruleFiles)).toBe(true);
+    const bodies = headers.map((th) => th.closest('tbody'));
+    for (const body of bodies) expect(body).toBeTruthy();
+    expect(new Set(bodies).size).toBe(3);
     expect(
       screen.queryByText('No Evaluation Results yet. They appear after the first grading run.'),
     ).toBeNull();
@@ -102,34 +137,30 @@ describe('ReportList', () => {
     ]);
   });
 
-  it('LIST-05: each row holds its counts line and number of problems', () => {
+  it('LIST-05: each row holds its Sessions number and number of problems', () => {
     render(<ReportList report={MOCK_REPORT} />);
-    const rows: [string, string, string][] = [
-      [
-        'example-plugin:grilling',
-        '2 Sessions. invocation: unwarranted 1, missed 1. execution: followed 1.',
-        '1 problem',
-      ],
-      ['archify', '2 Sessions. invocation: not_relevant 2.', 'No problems'],
-      ['tdd', '1 Session.', 'No problems'],
-      [
-        'code-reviewer',
-        '1 Session. invocation: used_as_needed 1. execution: done_poorly 1.',
-        '1 problem',
-      ],
-      [
-        'Explore',
-        '2 Sessions. invocation: used_as_needed 1. execution: done_well 1.',
-        'No problems',
-      ],
-      [CLAUDE_MD, '2 Sessions. adherence: followed 2, violated 2, not_applicable 1.', '2 problems'],
-      [AGENTS_MD, '1 Session.', 'No problems'],
+    const rows: [string, string, string | undefined][] = [
+      ['example-plugin:grilling', '2', '1 problem'],
+      ['archify', '2', undefined],
+      ['tdd', '1', undefined],
+      ['code-reviewer', '1', '1 problem'],
+      ['Explore', '2', undefined],
+      [CLAUDE_MD, '2', '2 problems'],
+      [AGENTS_MD, '1', undefined],
     ];
-    for (const [name, counts, problems] of rows) {
-      const text = rowOf(name).textContent ?? '';
-      expect(text, name).toContain(counts);
-      expect(text, name).toContain(problems);
-      if (problems === '1 problem') expect(text, name).not.toMatch(/1 problems/);
+    for (const [name, sessions, problems] of rows) {
+      const row = rowOf(name);
+      expect(textOf(cellOf(row, 1, name)), name).toBe(sessions);
+      const problemsCell = cellOf(row, 3, name);
+      const text = textOf(problemsCell);
+      if (problems === undefined) {
+        expect(text, name).toContain('—');
+        expect(within(problemsCell).queryByText('No problems'), name).not.toBeNull();
+        expect(text, name).not.toMatch(/\d+ problems?/);
+      } else {
+        expect(text, name).toContain(problems);
+        if (problems === '1 problem') expect(text, name).not.toMatch(/1 problems/);
+      }
     }
   });
 
@@ -156,18 +187,16 @@ describe('ReportList', () => {
   });
 
   it('LIST-07: a kind with no objects shows None graded.', () => {
-    render(<ReportList report={reportOf({ skills: [skill('alpha')] })} />);
-    const skills = screen.getByRole('heading', { level: 2, name: 'Skills' });
-    const subagents = screen.getByRole('heading', { level: 2, name: 'Subagents' });
-    const ruleFiles = screen.getByRole('heading', { level: 2, name: 'Rule Files' });
+    const { container } = render(<ReportList report={reportOf({ skills: [skill('alpha')] })} />);
+    const skills = groupBody(container, 'Skills');
+    const subagents = groupBody(container, 'Subagents');
+    const ruleFiles = groupBody(container, 'Rule Files');
     const link = screen.getByRole('link', { name: 'alpha' });
-    expect(isBefore(skills, link) && isBefore(link, subagents)).toBe(true);
-    const notes = screen.getAllByText('None graded.');
-    expect(notes).toHaveLength(2);
-    const [first, second] = notes;
-    if (first === undefined || second === undefined) throw new Error('expected two notes');
-    expect(isBefore(subagents, first) && isBefore(first, ruleFiles)).toBe(true);
-    expect(isBefore(ruleFiles, second)).toBe(true);
+    expect(skills.contains(link)).toBe(true);
+    expect(screen.getAllByText('None graded.')).toHaveLength(2);
+    expect(within(subagents).queryAllByText('None graded.')).toHaveLength(1);
+    expect(within(ruleFiles).queryAllByText('None graded.')).toHaveLength(1);
+    expect(within(skills).queryAllByText('None graded.')).toHaveLength(0);
   });
 
   it('LIST-08: a path holding HTML shows as text', () => {
