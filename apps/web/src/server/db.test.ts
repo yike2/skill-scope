@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { runner } from 'node-pg-migrate';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDb, isUniqueViolation, query } from './db.ts';
+import { closeDb, isUniqueViolation, loggableError, query } from './db.ts';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 // The exact message, so it can hold no URL.
@@ -80,6 +81,32 @@ describe('unit (no DB)', () => {
     expect(isUniqueViolation(undefined)).toBe(false);
     expect(isUniqueViolation('23505')).toBe(false);
     expect(isUniqueViolation(new Error('no code'))).toBe(false);
+  });
+
+  it('DB-U-05: loggableError keeps only name, code, message and stack', () => {
+    const detailEmail = `detail-${randomUUID()}@example.com`;
+    const pgError = Object.assign(new Error('new row violates check constraint'), {
+      code: '23514',
+      detail: `Failing row contains (${detailEmail}).`,
+      where: 'SQL statement',
+      parameters: [detailEmail],
+    });
+    const result = loggableError(pgError);
+    expect(Object.keys(result).sort()).toEqual(['code', 'message', 'name', 'stack']);
+    expect(result).toEqual({
+      name: pgError.name,
+      code: '23514',
+      message: pgError.message,
+      stack: pgError.stack,
+    });
+    expect(inspect(result, { depth: null })).not.toContain(detailEmail);
+
+    const thrownEmail = `thrown-${randomUUID()}@example.com`;
+    for (const value of [`failed for ${thrownEmail}`, { email: thrownEmail }]) {
+      const notAnError = loggableError(value);
+      expect(notAnError).toEqual({ message: 'A value that is not an Error was thrown' });
+      expect(inspect(notAnError, { depth: null })).not.toContain(thrownEmail);
+    }
   });
 });
 

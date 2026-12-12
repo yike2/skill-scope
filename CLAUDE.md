@@ -28,6 +28,7 @@ These come first. When another rule or a skill pulls toward more, they win.
 - pnpm 9.15.9 workspace over `packages/*` and `apps/*` (pinned via `packageManager`)
 - Vitest with v8 coverage (React Testing Library in jsdom for components), ESLint (flat config), Prettier
 - Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
+- Server store: Postgres through `pg`, with SQL migrations run by `node-pg-migrate` (`apps/web/migrations/`)
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
 - Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`); Playwright E2E in Chromium
 
@@ -48,6 +49,7 @@ pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
 pnpm --filter @skill-scope/web build   # what CI runs for apps/web
 pnpm --filter @skill-scope/web e2e     # Playwright E2E against next dev; first: pnpm --filter @skill-scope/web exec playwright install chromium
+pnpm --filter @skill-scope/web test-db # test Postgres (Docker) on 127.0.0.1:55432; then TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm test:unit
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
 pnpm exec vitest run -t "SEL-01"                                 # single test by name
