@@ -26,10 +26,10 @@ These come first. When another rule or a skill pulls toward more, they win.
 
 - TypeScript (strict, `NodeNext` modules), Node 22 (`.nvmrc`)
 - pnpm 9.15.9 workspace over `packages/*` and `apps/*` (pinned via `packageManager`)
-- Vitest with v8 coverage, ESLint (flat config), Prettier
+- Vitest with v8 coverage (React Testing Library in jsdom for components), ESLint (flat config), Prettier
 - Local store: SQLite through Node's built-in `node:sqlite` (`packages/store`)
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
-- Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`)
+- Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`); Playwright E2E in Chromium
 
 ## Commands
 
@@ -47,6 +47,7 @@ pnpm skill-scope report                 # prints the Evaluation Results in ~/.sk
 pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
 pnpm --filter @skill-scope/web build   # what CI runs for apps/web
+pnpm --filter @skill-scope/web e2e     # Playwright E2E against next dev; first: pnpm --filter @skill-scope/web exec playwright install chromium
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file
 pnpm exec vitest run -t "SEL-01"                                 # single test by name
@@ -67,8 +68,8 @@ is the exception: Next.js builds it (`next build`, also run in CI).
 - New packages: name `@skill-scope/<name>`, `"type": "module"`, `"private": true`, a
   `tsconfig.json` extending `../../tsconfig.base.json`, and a `typecheck` script so
   `pnpm -r typecheck` picks it up.
-- Tests live next to source as `src/**/*.test.ts`; Vitest runs once from the root
-  `vitest.config.ts`.
+- Tests live next to source as `src/**/*.test.ts` (`apps/web/components/**/*.test.tsx` for
+  components); Vitest runs once from the root `vitest.config.ts`.
 - Dependencies are pinned to exact versions (no `^`/`~`). Tooling run across the whole repo
   (TypeScript, ESLint, Prettier, Vitest) lives in the root `devDependencies`; a tool only one
   package uses lives in that package's `devDependencies`. When adding or bumping one, pick the
@@ -82,7 +83,7 @@ is the exception: Next.js builds it (`next build`, also run in CI).
 
 - **Strict TDD.** Commit the failing tests first, then the minimum implementation that makes them
   pass, then refactor. The history should read `test(...)` → `feat(...)` → `refactor(...)`.
-- Unit and integration tests with Vitest. Playwright E2E for `apps/web` later.
+- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run by hand.
 - Coverage minimum is 70% for lines, functions, branches and statements, enforced in
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`

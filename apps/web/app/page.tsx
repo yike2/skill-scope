@@ -1,29 +1,14 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { ReportList } from '../components/report-list.tsx';
 import { Button } from '../components/ui/button.tsx';
-import type { User } from '../src/api.ts';
+import { useReport } from '../components/use-report.ts';
 
-// Placeholder until the Evaluation Results pages (#59): the logged-in email and Log out.
+// The list page: the Skills, Subagents and Rule Files of the Report, and Log out.
 export default function HomePage() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const response = await fetch('/api/auth/me');
-        if (!response.ok) {
-          router.replace('/login');
-          return;
-        }
-        setUser(((await response.json()) as { user: User }).user);
-      } catch {
-        router.replace('/login');
-      }
-    })();
-  }, [router]);
+  const { report, failed } = useReport();
 
   async function logOut() {
     try {
@@ -34,13 +19,20 @@ export default function HomePage() {
     router.replace('/login');
   }
 
-  if (user === null) return null;
+  if (report === null && !failed) return null;
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-4">
-      <p className="text-sm">Logged in as {user.email}</p>
-      <Button variant="outline" onClick={logOut}>
-        Log out
-      </Button>
+    <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-lg font-medium">Evaluation Results</h1>
+        <Button variant="outline" onClick={logOut}>
+          Log out
+        </Button>
+      </div>
+      {report === null ? (
+        <p>Could not load the Evaluation Results. Try again.</p>
+      ) : (
+        <ReportList report={report} />
+      )}
     </main>
   );
 }

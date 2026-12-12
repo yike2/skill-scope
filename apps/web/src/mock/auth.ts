@@ -93,6 +93,14 @@ function loggedInAccount(request: NextRequest): { value: string; account: MockAc
   return account === undefined ? null : { value, account };
 }
 
+/** The logged-in User, or the 404 (production) or 401 (no valid login) to answer. */
+export function requireUser(request: NextRequest): User | NextResponse {
+  if (inProduction()) return notFound();
+  const found = loggedInAccount(request);
+  if (found === null) return unauthorized();
+  return toUser(found.account);
+}
+
 export async function register(request: NextRequest): Promise<NextResponse> {
   if (inProduction()) return notFound();
   const credentials = await readCredentials(request);

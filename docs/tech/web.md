@@ -69,10 +69,12 @@ The options are the CLI's `grade` options with the same defaults and rules (`doc
 | ---- | ----- |
 | `/register`, `/login` | The forms; on success, go to `/` |
 | `/` | Skills, Subagents and Rule Files from the `Report` with their counts and number of problems; when there are none yet, a note that results appear after the first grading run; a Log out button |
-| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: counts, each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion) |
-| `/rule-files?path=<path>` | One Rule File, as above. The path is a query parameter because it holds `/` |
+| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: counts, each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion); a name not in the `Report` says so, with a link back to `/` |
+| `/rule-files?path=<path>` | One Rule File, as above, including a path not in the `Report`. The path is a query parameter because it holds `/` |
 | `/runtimes` | The Runtimes with online status, created time and last upload; create one (its token shown once, with the command to connect); revoke one; start grading on an online one with the model and the limits; the latest grading requests with their status, refreshed every 3 seconds while one is `waiting` or `running` |
 | `/history` | Upload history: every stored output, newest first, with its Session id, status, Runtime name and upload time; each opens to show the stored output in full (PRD US2) |
+
+The Evaluation Result pages read `GET /api/report` in the browser and go to `/login` on `401`.
 
 The web UI has no upload form: only a Runtime uploads. Every field of a Grader output, a Rule File path and a Runtime name is rendered as plain text: no HTML or Markdown rendering, because it is model-written or local text that may carry injected markup.
 
@@ -140,15 +142,15 @@ The partial unique index backs `run_in_progress` (1.4), so two starts at once ca
 
 ### 1.10 Mock API
 
-Until the real server exists, the auth routes are a mock in the Next.js route handlers, so the pages can be built and tested against the API of 3.1. The mock is for local development only: its test accounts are public default credentials (`docs/dev/security.md`, A02). In a production build (`NODE_ENV=production`, as `next build` makes) every mock route answers `404 not_found`, so no one can log in with them, and the app is not deployed until the real server exists.
+Until the real server exists, the auth routes and `GET /api/report` are a mock in the Next.js route handlers, so the pages can be built and tested against the API of 3.1. The mock is for local development only: its test accounts are public default credentials (`docs/dev/security.md`, A02). In a production build (`NODE_ENV=production`, as `next build` makes) every mock route answers `404 not_found`, so no one can log in with them, and the app is not deployed until the real server exists.
 
-- Mocked routes: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`. Each `app/api/auth/*/route.ts` delegates to `register`, `login`, `logout` or `me` in `src/mock/auth.ts`, which answers the shapes of 3.1 and the errors of 1.8.
-- Test accounts: `src/mock/test-accounts.json`, an array of `{ id, email, password, createdAt }` with fixed ids and times. It is committed and only read (imported as a JSON module). The passwords are plain text: public test values committed on purpose. `full@example.com` and `empty@example.com` are there; #59 gives the first a full set of mock Grader outputs and the second none.
+- Mocked routes: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`. Each `app/api/auth/*/route.ts` delegates to `register`, `login`, `logout` or `me` in `src/mock/auth.ts`, which answers the shapes of 3.1 and the errors of 1.8. `GET /api/report`: `app/api/report/route.ts` delegates to `report` in `src/mock/report.ts`, which answers `buildReport` over the mock Grader outputs of the logged-in user.
+- Mock Grader outputs: `src/mock/grade-outputs.ts`, made up for the mock and holding no real Session content. `full@example.com` and users registered on the page get them, `empty@example.com` none. They include a Skill that was never relevant, a Rule File instruction that does not apply, `cannot_judge` results, a Grader failure, a skipped Session and a field holding HTML.
+- Test accounts: `src/mock/test-accounts.json`, an array of `{ id, email, password, createdAt }` with fixed ids and times. It is committed and only read (imported as a JSON module). The passwords are plain text: public test values committed on purpose. `full@example.com` and `empty@example.com` are there.
 - Users registered on the page and the logins are kept in memory, in one object on `globalThis` shared by all route handlers. A restart forgets them and logs everyone out. Nothing is written to a file.
 - Register applies the email and password rules of 1.2 and answers `409 email_taken` for an email a test account or a registered user has. Login trims and lower-cases the email but applies neither rule: a malformed email or a wrong-length password is just a failed login (`401`, one message).
 - The `skill_scope_login` cookie holds a random login id (`crypto.randomUUID()`) instead of the JWT of 1.2, so it carries no user id and stops working on logout or restart. Its attributes are those of 1.2 plus `Max-Age=2592000` (30 days, the JWT expiry); logout clears it with the same attributes and `Max-Age=0`. WebKit may refuse a `Secure` cookie on `http://localhost`, so browser tests use Chromium.
-- The login check in `proxy.ts` (`loginCheck` in `src/login-check.ts`) redirects every page other than `/login` and `/register` to `/login` when the cookie is missing or empty. It checks only that the cookie is there, so it holds no mock state and stays when the real server replaces the mock. A stale cookie still reaches `/`, whose `GET /api/auth/me` answers `401`, and the page then goes to `/login`.
-- `/` is a placeholder until #59: the logged-in email and a Log out button.
+- The login check in `proxy.ts` (`loginCheck` in `src/login-check.ts`) redirects every page other than `/login` and `/register` to `/login` when the cookie is missing or empty. It checks only that the cookie is there, so it holds no mock state and stays when the real server replaces the mock. A stale cookie still reaches `/`, whose `GET /api/report` answers `401`, and the page then goes to `/login`.
 - Not mocked: bcrypt, the JWT, Postgres, `413 payload_too_large` and the `500 internal` wrapper of 1.8.
 
 ## 2. Internal Flow
@@ -286,23 +288,27 @@ type DaemonMessage =
 | `src/server/grading-requests.ts` | Option checks, status changes, start-up cleanup |
 | `src/server/uploads.ts` | Shape check of `GradeOutput`, at-most-once store, Upload history |
 | `src/server/socket.ts` | Online Runtimes, sending `grade`, handling daemon messages |
-| `app/api/**/route.ts` | One thin route handler per row of 3.1; for now the auth handlers delegate to the mock (1.10) |
+| `app/api/**/route.ts` | One thin route handler per row of 3.1; for now the auth and report handlers delegate to the mock (1.10) |
 | `app/**/page.tsx` | The pages of 1.7 |
 | `proxy.ts` | Runs `loginCheck` on every page request: the redirect to `/login` (1.2) |
 | `src/login-check.ts` | `loginCheck` and `LOGIN_COOKIE` |
-| `src/mock/auth.ts`, `src/mock/test-accounts.json` | The mock auth API and its test accounts (1.10) |
-| `components/` | The login and register form shared by both pages |
+| `src/mock/auth.ts`, `src/mock/test-accounts.json`, `src/mock/report.ts`, `src/mock/grade-outputs.ts` | The mock auth API, its test accounts, the mock `GET /api/report` and its Grader outputs (1.10) |
+| `src/report-view.ts` | `findObject` (a Skill or Subagent by name, a Rule File by path) and `countsText` (the counts line of the default Markdown, without `cannot_judge`) |
+| `components/` | The login and register form shared by both pages; `useReport` (reads `GET /api/report`, `401` goes to `/login`), `ReportList` (the list page) and `ObjectDetail` (a detail page) |
 | `components/ui/` | shadcn components, written by the shadcn CLI: `pnpm dlx shadcn@4.23.1 add <name> -y` in `apps/web`, then pinned and formatted |
 | `lib/utils.ts` | `cn`, written by the shadcn CLI |
 | `components.json` | shadcn CLI config |
 | `next.config.ts` | `agentRules: false`, so `next dev` writes no `AGENTS.md`; the shadcn CLI also needs the file to detect Next.js |
+| `playwright.config.ts` | Playwright config: Chromium, against `next dev` (started by Playwright, or one already running on port 3000) |
+| `e2e/` | The Playwright E2E test |
 
 ### 4.2 Directory Layout
 
 ```text
 apps/web/
 ├── server.ts
-├── proxy.ts  next.config.ts  components.json
+├── proxy.ts  next.config.ts  playwright.config.ts  components.json
+├── e2e/
 ├── migrations/
 ├── app/
 │   ├── login/  register/  runtimes/  history/  skills/[name]/  subagents/[name]/  rule-files/
@@ -312,26 +318,30 @@ apps/web/
 │       │   └── register/  login/  logout/  me/
 │       └── runtimes/  grading-requests/  report/  uploads/
 ├── components/
+│   ├── credentials-form.tsx  use-report.ts  report-list.tsx  object-detail.tsx
+│   ├── *.test.tsx
 │   └── ui/
 ├── lib/
 └── src/
     ├── api.ts
     ├── login-check.ts  login-check.test.ts
+    ├── report-view.ts  report-view.test.ts
     ├── mock/
-    │   ├── auth.ts  test-accounts.json
+    │   ├── auth.ts  test-accounts.json  report.ts  grade-outputs.ts
     │   └── *.test.ts
     └── server/
         ├── db.ts  auth.ts  runtimes.ts  grading-requests.ts  uploads.ts  socket.ts
         └── *.test.ts
 ```
 
-UI code (pages, components, `lib/`) stays out of `src/`, so coverage counts only the tested code under `src/`.
+Tests and coverage cover `src/` and `components/`, except `components/ui/` (written by the shadcn CLI); pages and `lib/` are not counted.
 
 ## 5. Test Plan
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), all four routes answering `404 not_found` with no cookie in a production build, the test accounts file; the login check (redirects without the cookie or with an empty one, `/login` and `/register` pass, a non-empty cookie passes, a cookie of another name does not) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts` |
+| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), all four routes answering `404 not_found` with no cookie in a production build, the test accounts file; the login check (redirects without the cookie or with an empty one, `/login` and `/register` pass, a non-empty cookie passes, a cookie of another name does not); the report mock (each test account and a registered user, missing, empty, unknown and logged-out cookies answering `401`, `404 not_found` in a production build, the mock Grader outputs holding each filtered-out item, the skipped Session only in the conditions); `findObject` and `countsText` (per kind, unknown names and paths, `cannot_judge` and Grader failures left out, the counts lines matching the default Markdown) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts`, `apps/web/src/mock/report.test.ts`, `apps/web/src/report-view.test.ts` |
 | Unit | Option checks and defaults, including a `model` that starts with `-` or is over 100 characters and a string where a number belongs; token format and hashing; password rules, including one over 72 bytes; status changes of a grading request, including messages in the wrong status; the `GradeOutput` shape check with outputs that must be rejected | `apps/web/src/server/*.test.ts` |
 | Integration | Each route of 3.1 against a test Postgres: logged out, another user's ids answering `404`, a repeated upload skipped, a revoked token refused; the WebSocket with a fake daemon: online status, `grade` sent, `started` / `done` / `failed`, disconnect and reconnect, a second connection, a bad message; two starts at once, one refused by the unique index; revoke turning a `running` request into `failed` with `Runtime revoked` | `apps/web/src/server/*.test.ts` |
-| E2E | Playwright over the mock API (1.10), so against `next dev`: register, log in as the test accounts, whose fixed mock Grader outputs #59 adds (one with outputs, one empty), open the list page and a detail page, where an output field holding HTML shows as plain text | `apps/web/e2e/` |
+| Component | React Testing Library in jsdom: the list page (the empty note, counts, number of problems, links with encoded names and paths, conditions, skipped Sessions, Grader failures and `cannot_judge` not shown, a path holding HTML as text), the detail page (problems with quotes and occurrences, a problem without a quote, Grader failures and `cannot_judge` not shown, an unknown name or path, a reason holding HTML as text), `useReport` (`200`, `401` going to `/login`, `500` and a network error) | `apps/web/components/*.test.tsx` |
+| E2E | Playwright in Chromium against `next dev` (the mock answers `404` in a build): log in as `full@example.com`, open the list page and a Skill page, where a reason holding HTML shows as plain text and no alert fires. Run by hand with `pnpm --filter @skill-scope/web e2e`, not in CI | `apps/web/e2e/` |
