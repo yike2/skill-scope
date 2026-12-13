@@ -4,12 +4,19 @@ import { openSqliteStorage } from '@skill-scope/store';
 import { parseCliArgs, USAGE } from './args.ts';
 import { runGradeCommand } from './grade.ts';
 import { runReportCommand } from './report.ts';
+import type { TerminalInput } from './terminal.ts';
 
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
-  /** Tests only: replace the grading run's steps and clock (docs/tech/core.md 3). */
+  /** Tests only: replace the grading run's steps and clock; also used by the daemon's runs. */
   steps?: Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession' | 'now'>;
+  /** Tests only: the input of `connect`. Default: terminalInput(process.stdin). */
+  input?: TerminalInput;
+  /** Tests only: the wait between reconnects of `daemon`. Default: setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Tests only: how long `daemon` waits for a server ping before it reconnects. Default 70_000. */
+  pingTimeoutMs?: number;
 }
 
 /** The error's string `code`, else its cause's string `code`, else `unknown`. Never the message. */
@@ -48,6 +55,7 @@ export async function main(args: string[], rawIo: CliIo): Promise<number> {
   }
 
   try {
+    if (parsed.kind === 'connect' || parsed.kind === 'daemon') throw new Error('not implemented');
     const storage = openSqliteStorage(parsed.options.db);
     try {
       return parsed.kind === 'grade'

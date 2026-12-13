@@ -18,6 +18,8 @@ export type ParsedArgs =
   | { kind: 'help' }
   | { kind: 'grade'; options: GradeArgs }
   | { kind: 'report'; options: ReportArgs }
+  | { kind: 'connect'; options: { server: string } } // server = the origin from checkServerUrl
+  | { kind: 'daemon' }
   | { kind: 'usage_error'; problem: string };
 
 /** Text printed for --help and after a usage error; ends with a newline. */
