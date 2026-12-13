@@ -31,7 +31,7 @@ TLS only between the browser, the daemon and the server, WebSocket included: the
 Parameterized SQL only, in both the local SQLite store and server Postgres. No shell
 interpolation of Session paths in Session Readers or the CLI. Session content passed to the Grader is
 untrusted input (prompt injection) and must not drive tool calls or uploads. The same holds for pull request content read by the Claude review workflow: it must not drive anything but review comments. The Runtime token is read by `skill-scope connect` from a prompt or stdin, never from argv (shell history, `ps`), and is sent only in the `Authorization` header; the daemon follows no redirect (`redirect: 'error'`, `followRedirects: false`), so the token never reaches another host. Server messages are untrusted: the daemon acts only on a `grade` message with checked options. The CLI strips terminal
-control characters (other than `\n` and `\t`) and Unicode format characters (`\p{Cf}`, such as bidi controls) from everything it prints. The daemon accepts server messages of at most 4,096 bytes, without compression. The web UI renders every Grader output field, Rule File path and Runtime name as plain text, never as HTML or Markdown.
+control characters (other than `\n` and `\t`) and the bidi controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) from everything it prints; other Unicode format characters, such as ZWJ and ZWNJ, are kept. The daemon accepts server messages of at most 4,096 bytes, without compression. The web UI renders every Grader output field, Rule File path and Runtime name as plain text, never as HTML or Markdown.
 
 **A06 Insecure Design**
 Raw Sessions stay local by design.

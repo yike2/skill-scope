@@ -5,7 +5,9 @@ const NOT_A_TOKEN =
   'skill-scope: the input is not a Runtime token; copy it from the Runtimes page\n';
 const CONSENT_PROMPT =
   'Upload the model-written text of Evaluation Results (quote, reason, cause, suggestion)? ' +
-  'It can hold text from your Sessions. [y/N] ';
+  'It can hold text from your Sessions. ' +
+  'This also covers results saved by earlier "skill-scope grade" runs: ' +
+  'the daemon uploads every result not uploaded yet. [y/N] ';
 
 /** Reads the token and the consent, writes the config. Returns 0 or 2. Throws on I/O errors (main turns them into exit 1). */
 export async function runConnectCommand(

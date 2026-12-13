@@ -36,11 +36,12 @@ function errorCode(error: unknown): string {
 
 /**
  * Removes terminal control characters except `\n` and `\t`: other C0 (incl. ESC and `\r`), DEL
- * and C1; and Unicode format characters (`\p{Cf}`, such as the bidi controls U+202E and U+2066).
+ * and C1; and the bidi controls U+061C, U+200E, U+200F, U+202A-U+202E and U+2066-U+2069. Other
+ * format characters, such as ZWJ and ZWNJ, are kept.
  */
 function stripControlChars(text: string): string {
-  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f; then every \p{Cf}
-  return text.replace(/[^\P{Cc}\t\n]|\p{Cf}/gu, '');
+  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f; then the bidi controls
+  return text.replace(/[^\P{Cc}\t\n]|[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, '');
 }
 
 /** Runs one command and returns its exit code. Never throws. */
