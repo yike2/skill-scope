@@ -1,4 +1,5 @@
-// Made-up Grader outputs for the mock GET /api/report (docs/tech/web.md 1.10). No real Session content.
+// Made-up Grader outputs for the mock GET /api/report and GET /api/uploads (docs/tech/web.md 1.10).
+// No real Session content.
 import type { GradeOutput } from '@skill-scope/grader';
 
 const GRADER = { model: 'sonnet', promptVersion: 'mock00000001' };
