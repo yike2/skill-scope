@@ -1,11 +1,29 @@
 // Runtimes and their tokens over Postgres (docs/tech/web.md 1.3).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
+import type { WebSocket } from 'ws';
 import { NextResponse } from 'next/server.js';
 import type { Runtime } from '../api.ts';
 import { requireUser } from './auth.ts';
 import { query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE } from './http.ts';
+
+/** One open Runtime WebSocket and the grading requests sent on it that are not finished yet. */
+export interface RuntimeSocket {
+  socket: WebSocket;
+  sent: Set<string>; // request ids
+}
+
+/** The open sockets by Runtime id, one map on globalThis (Symbol.for('skill-scope.runtime-sockets')). */
+export function runtimeSockets(): Map<string, RuntimeSocket> {
+  throw new Error('not implemented');
+}
+
+/** The registry entry of a Runtime whose socket is OPEN, else undefined. */
+export function openSocket(runtimeId: string): RuntimeSocket | undefined {
+  void runtimeId;
+  throw new Error('not implemented');
+}
 
 /** The Runtime a valid token belongs to. */
 export interface RuntimeAuth {

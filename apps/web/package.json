@@ -21,7 +21,8 @@
     "pg": "8.23.1",
     "radix-ui": "1.8.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
@@ -31,6 +32,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
     "jsdom": "31.2.0",
     "node-pg-migrate": "9.0.1",
     "tailwindcss": "4.3.5"
