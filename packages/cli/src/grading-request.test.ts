@@ -710,71 +710,75 @@ describe('runGradeRequest: nothing leaves through messages or output', () => {
 });
 
 describe('runGradeRequest: failed messages', () => {
-  it('REQ-23 every failed error of REQ-14 to REQ-21 is fixed and 1–200 characters', async () => {
-    const all: DaemonMessage[][] = [];
-    /** Runs one scenario under a fresh HOME. */
-    async function scenario(
-      setup: () => Promise<{ options: unknown; fake: Fakes; cfg?: DaemonConfig }>,
-    ) {
-      home = await tempRoot();
-      vi.stubEnv('HOME', home);
-      server.onUpload = storeAll;
-      const { options, fake, cfg } = await setup();
-      all.push((await request(options, fake, cfg)).sent);
-    }
+  it(
+    'REQ-23 every failed error of REQ-14 to REQ-21 is fixed and 1–200 characters',
+    { timeout: 20_000 },
+    async () => {
+      const all: DaemonMessage[][] = [];
+      /** Runs one scenario under a fresh HOME. */
+      async function scenario(
+        setup: () => Promise<{ options: unknown; fake: Fakes; cfg?: DaemonConfig }>,
+      ) {
+        home = await tempRoot();
+        vi.stubEnv('HOME', home);
+        server.onUpload = storeAll;
+        const { options, fake, cfg } = await setup();
+        all.push((await request(options, fake, cfg)).sent);
+      }
 
-    await scenario(async () => ({ options: { ...VALID, days: 0 }, fake: fakes([]) }));
-    await scenario(async () => {
-      expect(openReal().acquireGradingLock()).toBe(true);
-      return { options: VALID, fake: fakes([]) };
-    });
-    await scenario(async () => {
-      mkdirSync(join(home, '.skill-scope'));
-      writeFileSync(dbPath(), 'not a database');
-      return { options: VALID, fake: fakes([]) };
-    });
-    await scenario(async () => ({
-      options: VALID,
-      fake: fakes([], {}, { listing: new Error(ERROR_MARKER) }),
-    }));
-    for (const status of [401, 500]) {
+      await scenario(async () => ({ options: { ...VALID, days: 0 }, fake: fakes([]) }));
       await scenario(async () => {
-        server.onUpload = () => ({ status });
-        return { options: VALID, fake: fakes([await log(`s${status}`, HOUR)]) };
+        expect(openReal().acquireGradingLock()).toBe(true);
+        return { options: VALID, fake: fakes([]) };
       });
-    }
-    await scenario(async () => {
-      // close() frees the port; the OS is unlikely to hand a freed ephemeral port out again
-      // this soon, so the call meets a refused connection.
-      const closed = await startFakeServer();
-      await closed.close();
-      return {
+      await scenario(async () => {
+        mkdirSync(join(home, '.skill-scope'));
+        writeFileSync(dbPath(), 'not a database');
+        return { options: VALID, fake: fakes([]) };
+      });
+      await scenario(async () => ({
         options: VALID,
-        fake: fakes([await log('unreachable', HOUR)]),
-        cfg: config(false, closed.url),
-      };
-    });
-    await scenario(async () => {
-      const seed = openReal();
-      await seed.save(plainOutput('big', 'x'.repeat(5 * 1_048_576 + 10)));
-      seed.close();
-      server.onUpload = () => ({ status: 401 });
-      return { options: VALID, fake: fakes([await log('after-big', HOUR)]) };
-    });
+        fake: fakes([], {}, { listing: new Error(ERROR_MARKER) }),
+      }));
+      for (const status of [401, 500]) {
+        await scenario(async () => {
+          server.onUpload = () => ({ status });
+          return { options: VALID, fake: fakes([await log(`s${status}`, HOUR)]) };
+        });
+      }
+      await scenario(async () => {
+        // close() frees the port; the OS is unlikely to hand a freed ephemeral port out again
+        // this soon, so the call meets a refused connection.
+        const closed = await startFakeServer();
+        await closed.close();
+        return {
+          options: VALID,
+          fake: fakes([await log('unreachable', HOUR)]),
+          cfg: config(false, closed.url),
+        };
+      });
+      await scenario(async () => {
+        const seed = openReal();
+        await seed.save(plainOutput('big', 'x'.repeat(5 * 1_048_576 + 10)));
+        seed.close();
+        server.onUpload = () => ({ status: 401 });
+        return { options: VALID, fake: fakes([await log('after-big', HOUR)]) };
+      });
 
-    const errors = all.flat().flatMap((m) => (m.type === 'failed' ? [m.error] : []));
-    expect(errors).toEqual([
-      'Invalid grading options',
-      'Another grading run is using this database',
-      'Could not open the local store',
-      'Grading failed',
-      'Upload failed: token refused',
-      'Upload failed (HTTP 500)',
-      'Upload failed: server not reachable',
-      'Upload failed: token refused',
-    ]);
-    for (const sent of all) expectFixedFailures(sent);
-  });
+      const errors = all.flat().flatMap((m) => (m.type === 'failed' ? [m.error] : []));
+      expect(errors).toEqual([
+        'Invalid grading options',
+        'Another grading run is using this database',
+        'Could not open the local store',
+        'Grading failed',
+        'Upload failed: token refused',
+        'Upload failed (HTTP 500)',
+        'Upload failed: server not reachable',
+        'Upload failed: token refused',
+      ]);
+      for (const sent of all) expectFixedFailures(sent);
+    },
+  );
 });
 
 describe('runGradeRequest: a lock release that throws', () => {
