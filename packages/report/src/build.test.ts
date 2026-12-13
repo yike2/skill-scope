@@ -37,8 +37,16 @@ function graded(
   results: EvaluationResult[],
   grader: Grader = SONNET_V1,
   usage: ModelUsage[] = [],
+  costUsd?: number,
 ): GradedSession {
-  return { status: 'graded', sessionId, grader, usage, results };
+  return {
+    status: 'graded',
+    sessionId,
+    grader,
+    usage,
+    ...(costUsd === undefined ? {} : { estimatedCostUsd: costUsd }),
+    results,
+  };
 }
 
 function skipped(sessionId: string, chars = 500001, limit = 400000): SkippedSession {
@@ -570,6 +578,26 @@ describe('merging and problems', () => {
       subagents: [],
       ruleFiles: [],
     });
+  });
+
+  it('T7.31 gives the estimated cost of each graded Session in the order of gradedSessionIds', () => {
+    const report = buildReport([
+      graded('s-1', [], SONNET_V1, [], 0.3),
+      skipped('k-1'),
+      graded('s-2', []),
+      graded('s-3', [], SONNET_V1, [], 0.12),
+    ]);
+
+    expect(report.conditions.gradedSessionIds).toEqual(['s-1', 's-2', 's-3']);
+    expect(report.conditions.gradedSessionCostsUsd).toEqual([0.3, 0, 0.12]);
+  });
+
+  it('T7.32 keeps the cost of a repeated Session id twice', () => {
+    const output = graded('s-1', [], SONNET_V1, [], 0.3);
+
+    const report = buildReport([output, output]);
+
+    expect(report.conditions.gradedSessionCostsUsd).toEqual([0.3, 0.3]);
   });
 
   it('T7.20 lists distinct Grader models and prompt versions, first seen first', () => {

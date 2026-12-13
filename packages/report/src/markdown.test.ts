@@ -285,6 +285,62 @@ describe('layout', () => {
     expect(text).not.toContain('Prompt version:');
   });
 
+  it('T8.29 writes the total estimated cost right after the Graded Sessions line', () => {
+    const all = lines(
+      renderMarkdown(
+        report({
+          conditions: {
+            ...report().conditions,
+            gradedSessionIds: ['s-1', 's-2'],
+            gradedSessionCostsUsd: [0.1, 0.2],
+          },
+        }),
+      ),
+    );
+
+    const graded = all.findIndex((l) => l.startsWith('- Graded Sessions (2): '));
+    expect(graded).toBeGreaterThan(-1);
+    expect(all[graded + 1]).toBe(
+      '- Estimated cost: `$0.30`, the API price of the tokens; with a Claude subscription it is not money charged.',
+    );
+  });
+
+  it('T8.30 puts every $ of the Conditions inside a code span', () => {
+    const text = section(
+      renderMarkdown(
+        report({
+          conditions: {
+            ...report().conditions,
+            gradedSessionIds: ['s-1', 's-2'],
+            gradedSessionCostsUsd: [0.3, 12.345],
+          },
+        }),
+      ),
+      'Conditions',
+    );
+
+    expect(text).toContain('`$0.30`');
+    expect(text).toContain('`$12.35`');
+    for (const line of lines(text)) {
+      expect(line.replace(/(`+)[^`][\s\S]*?\1/g, '')).not.toContain('$');
+    }
+  });
+
+  it('T8.31 writes the same Conditions with the dev option', () => {
+    const r = report({
+      conditions: {
+        ...report().conditions,
+        gradedSessionIds: ['s-1', 's-2'],
+        gradedSessionCostsUsd: [0.3, 0.12],
+      },
+    });
+
+    const plain = section(renderMarkdown(r), 'Conditions');
+
+    expect(section(renderMarkdown(r, { dev: true }), 'Conditions')).toBe(plain);
+    expect(plain).toContain('- Estimated cost: `$0.42`, ');
+  });
+
   it('T8.6 renders the Report of no outputs', () => {
     const expected = [
       '# Evaluation Results',
