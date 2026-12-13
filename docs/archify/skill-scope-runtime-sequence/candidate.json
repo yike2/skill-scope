@@ -68,45 +68,116 @@
   "segments": [
     {
       "from": 150,
-      "to": 340,
-      "label": "Connect"
+      "to": 366,
+      "label": "Connect: authorize in the browser"
     },
     {
-      "from": 360,
-      "to": 448,
+      "from": 386,
+      "to": 494,
+      "label": "or: copied token"
+    },
+    {
+      "from": 502,
+      "to": 582,
+      "label": "Then: start the daemon"
+    },
+    {
+      "from": 600,
+      "to": 688,
       "label": "Start from the web page"
     },
     {
-      "from": 466,
-      "to": 674,
+      "from": 706,
+      "to": 914,
       "label": "Grade locally"
     },
     {
-      "from": 694,
-      "to": 940,
+      "from": 934,
+      "to": 1180,
       "label": "Upload"
     }
   ],
   "messages": [
     {
+      "id": "auth-connect",
+      "from": "author",
+      "to": "cli",
+      "y": 160,
+      "label": "connect (Runtime name)"
+    },
+    {
+      "id": "auth-request",
+      "from": "cli",
+      "to": "server",
+      "y": 188,
+      "label": "new authorization request"
+    },
+    {
+      "id": "auth-codes",
+      "from": "server",
+      "to": "cli",
+      "y": 216,
+      "label": "device code + user code",
+      "variant": "return"
+    },
+    {
+      "id": "auth-open",
+      "from": "cli",
+      "to": "web",
+      "y": 244,
+      "label": "open /authorize?code=…"
+    },
+    {
+      "id": "auth-check",
+      "from": "author",
+      "to": "web",
+      "y": 272,
+      "label": "check code · Authorize",
+      "variant": "emphasis"
+    },
+    {
+      "id": "auth-authorize",
+      "from": "web",
+      "to": "server",
+      "y": 300,
+      "label": "authorize (login cookie)",
+      "variant": "security"
+    },
+    {
+      "id": "auth-poll",
+      "from": "cli",
+      "to": "server",
+      "y": 328,
+      "label": "poll with device code",
+      "variant": "security"
+    },
+    {
+      "id": "auth-token",
+      "from": "server",
+      "to": "cli",
+      "y": 356,
+      "label": "Runtime token + email, once",
+      "variant": "security"
+    },
+    {
       "id": "create",
       "from": "author",
       "to": "web",
-      "y": 160,
+      "y": 400,
       "label": "create Runtime token"
     },
     {
       "id": "post-runtime",
       "from": "web",
       "to": "server",
-      "y": 188,
+      "y": 428,
       "label": "new Runtime"
     },
     {
       "id": "token",
       "from": "server",
       "to": "web",
-      "y": 216,
+      "y": 456,
       "label": "token, shown once",
       "variant": "return"
     },
@@ -114,21 +185,21 @@
       "id": "connect",
       "from": "author",
       "to": "cli",
-      "y": 244,
+      "y": 484,
       "label": "give token to CLI"
     },
     {
       "id": "spawn",
       "from": "cli",
       "to": "daemon",
-      "y": 272,
+      "y": 512,
       "label": "start daemon"
     },
     {
       "id": "ws",
       "from": "daemon",
       "to": "server",
-      "y": 300,
+      "y": 540,
       "label": "WebSocket + token",
       "variant": "security"
     },
@@ -136,7 +207,7 @@
       "id": "online",
       "from": "server",
       "to": "daemon",
-      "y": 328,
+      "y": 568,
       "label": "connected",
       "variant": "return",
       "note": "Runtime shows online"
@@ -145,7 +216,7 @@
       "id": "start",
       "from": "author",
       "to": "web",
-      "y": 376,
+      "y": 616,
       "label": "pick Runtime, model, limits · start",
       "variant": "emphasis"
     },
@@ -153,14 +224,14 @@
       "id": "post-run",
       "from": "web",
       "to": "server",
-      "y": 404,
+      "y": 644,
       "label": "start run"
     },
     {
       "id": "run",
       "from": "server",
       "to": "daemon",
-      "y": 432,
+      "y": 672,
       "label": "grade (model, limits)",
       "variant": "security",
       "note": "over the WebSocket"
@@ -169,21 +240,21 @@
       "id": "lock",
       "from": "daemon",
       "to": "lstore",
-      "y": 480,
+      "y": 720,
       "label": "take grading lock"
     },
     {
       "id": "started",
       "from": "daemon",
       "to": "server",
-      "y": 508,
+      "y": 748,
       "label": "started"
     },
     {
       "id": "select",
       "from": "daemon",
       "to": "session-reader",
-      "y": 536,
+      "y": 776,
       "label": "select + read Sessions",
       "variant": "emphasis",
       "note": "from agent logs on disk"
@@ -192,7 +263,7 @@
       "id": "session",
       "from": "session-reader",
       "to": "grader",
-      "y": 576,
+      "y": 816,
       "label": "Session",
       "variant": "emphasis"
     },
@@ -200,14 +271,14 @@
       "id": "prompt",
       "from": "grader",
       "to": "model",
-      "y": 604,
+      "y": 844,
       "label": "prompt"
     },
     {
       "id": "response",
       "from": "model",
       "to": "grader",
-      "y": 632,
+      "y": 872,
       "label": "response",
       "variant": "return"
     },
@@ -215,7 +286,7 @@
       "id": "save",
       "from": "grader",
       "to": "lstore",
-      "y": 660,
+      "y": 900,
       "label": "save results",
       "variant": "emphasis"
     },
@@ -223,14 +294,14 @@
       "id": "pending",
       "from": "daemon",
       "to": "lstore",
-      "y": 712,
+      "y": 952,
       "label": "read not yet uploaded"
     },
     {
       "id": "outputs",
       "from": "lstore",
       "to": "daemon",
-      "y": 740,
+      "y": 980,
       "label": "Grader outputs",
       "variant": "return",
       "note": "CLI runs included"
@@ -239,7 +310,7 @@
       "id": "upload",
       "from": "daemon",
       "to": "server",
-      "y": 768,
+      "y": 1008,
       "label": "upload results",
       "variant": "security",
       "note": "results only, no raw Session"
@@ -248,7 +319,7 @@
       "id": "stored",
       "from": "server",
       "to": "daemon",
-      "y": 826,
+      "y": 1066,
       "label": "stored",
       "variant": "return"
     },
@@ -256,7 +327,7 @@
       "id": "done",
       "from": "daemon",
       "to": "server",
-      "y": 854,
+      "y": 1094,
       "label": "done + counts",
       "note": "or failed with error"
     },
@@ -264,7 +335,7 @@
       "id": "poll",
       "from": "web",
       "to": "server",
-      "y": 896,
+      "y": 1136,
       "label": "poll run status",
       "variant": "dashed"
     },
@@ -272,7 +343,7 @@
       "id": "status",
       "from": "server",
       "to": "web",
-      "y": 924,
+      "y": 1164,
       "label": "done · counts",
       "variant": "return"
     }
@@ -281,97 +352,127 @@
     {
       "participant": "author",
       "from": 155,
-      "to": 249,
+      "to": 277,
       "type": "external"
-    },
-    {
-      "participant": "author",
-      "from": 371,
-      "to": 381,
-      "type": "external"
-    },
-    {
-      "participant": "web",
-      "from": 155,
-      "to": 221,
-      "type": "frontend"
-    },
-    {
-      "participant": "web",
-      "from": 371,
-      "to": 409,
-      "type": "frontend"
-    },
-    {
-      "participant": "web",
-      "from": 891,
-      "to": 929,
-      "type": "frontend"
     },
     {
       "participant": "cli",
-      "from": 239,
-      "to": 277,
+      "from": 155,
+      "to": 361,
       "type": "frontend"
     },
     {
       "participant": "server",
       "from": 183,
-      "to": 333,
+      "to": 221,
+      "type": "backend"
+    },
+    {
+      "participant": "web",
+      "from": 239,
+      "to": 305,
+      "type": "frontend"
+    },
+    {
+      "participant": "server",
+      "from": 295,
+      "to": 361,
+      "type": "backend"
+    },
+    {
+      "participant": "author",
+      "from": 395,
+      "to": 489,
+      "type": "external"
+    },
+    {
+      "participant": "author",
+      "from": 611,
+      "to": 621,
+      "type": "external"
+    },
+    {
+      "participant": "web",
+      "from": 395,
+      "to": 461,
+      "type": "frontend"
+    },
+    {
+      "participant": "web",
+      "from": 611,
+      "to": 649,
+      "type": "frontend"
+    },
+    {
+      "participant": "web",
+      "from": 1131,
+      "to": 1169,
+      "type": "frontend"
+    },
+    {
+      "participant": "cli",
+      "from": 479,
+      "to": 517,
+      "type": "frontend"
+    },
+    {
+      "participant": "server",
+      "from": 423,
+      "to": 573,
       "type": "backend"
     },
     {
       "participant": "server",
-      "from": 399,
-      "to": 437,
+      "from": 639,
+      "to": 677,
       "type": "backend"
     },
     {
       "participant": "server",
-      "from": 763,
-      "to": 929,
+      "from": 1003,
+      "to": 1169,
       "type": "backend"
     },
     {
       "participant": "daemon",
-      "from": 267,
-      "to": 859,
+      "from": 507,
+      "to": 1099,
       "type": "backend"
     },
     {
       "participant": "lstore",
-      "from": 475,
-      "to": 485,
+      "from": 715,
+      "to": 725,
       "type": "database"
     },
     {
       "participant": "lstore",
-      "from": 655,
-      "to": 745,
+      "from": 895,
+      "to": 985,
       "type": "database"
     },
     {
       "participant": "session-reader",
-      "from": 531,
-      "to": 581,
+      "from": 771,
+      "to": 821,
       "type": "backend"
     },
     {
       "participant": "grader",
-      "from": 571,
-      "to": 665,
+      "from": 811,
+      "to": 905,
       "type": "backend"
     },
     {
       "participant": "model",
-      "from": 599,
-      "to": 637,
+      "from": 839,
+      "to": 877,
       "type": "external"
     },
     {
       "participant": "server",
-      "from": 503,
-      "to": 513,
+      "from": 743,
+      "to": 753,
       "type": "backend"
     }
   ]
