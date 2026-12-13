@@ -1,10 +1,10 @@
 'use client';
 
-import { ReportList } from '../../components/report-list.tsx';
-import { useReport } from '../../components/use-report.ts';
+import { ReportList } from '../../../components/report-list.tsx';
+import { useReport } from '../../../components/use-report.ts';
 
 // The list page: the Skills, Subagents and Rule Files of the Report.
-export default function HomePage() {
+export default function ResultsPage() {
   const { report, failed } = useReport();
 
   if (report === null && !failed) return null;

@@ -1,5 +1,12 @@
 import { CredentialsForm } from '../../components/credentials-form.tsx';
+import { safeNext } from '../../src/safe-next.ts';
 
-export default function LoginPage() {
-  return <CredentialsForm mode="login" next="/results" />;
+// next is read on the server, so the form needs no useSearchParams (docs/tech/web.md 1.2).
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { next } = await searchParams;
+  return <CredentialsForm mode="login" next={safeNext(next)} />;
 }

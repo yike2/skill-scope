@@ -25,7 +25,7 @@ import {
 
 function isResultsPage(pathname: string): boolean {
   return (
-    pathname === '/' ||
+    pathname === '/results' ||
     pathname.startsWith('/skills/') ||
     pathname.startsWith('/subagents/') ||
     pathname === '/rule-files'
@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
                   isActive={active}
                   className={cn(!active && 'text-muted-foreground')}
                 >
-                  <Link href="/" aria-current={active ? 'page' : undefined}>
+                  <Link href="/results" aria-current={active ? 'page' : undefined}>
                     <ListIcon aria-hidden />
                     <span>Evaluation Results</span>
                   </Link>
