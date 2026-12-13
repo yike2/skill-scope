@@ -261,6 +261,21 @@ describe('createAuthorization', () => {
     expect(created.userCode).not.toBe(pending.userCode);
     expect(created.userCode).not.toBe(expired.userCode);
   });
+
+  it.each([
+    ['\u0007bell'], // bell, a control character
+    ['a\u0085b'], // next line, a C1 control character
+    ['\u202eevil'], // right-to-left override, a format character
+    ['a\u2066b'], // left-to-right isolate, a format character
+    ['zero\u200bwidth'], // zero-width space, a format character
+  ])(
+    'CREATE-08: a name holding a control or format character answers 400 naming name: %j',
+    async (name) => {
+      const before = storedCount();
+      await expectError(await createRaw(JSON.stringify({ name })), 400, 'bad_request', 'name');
+      expect(storedCount()).toBe(before);
+    },
+  );
 });
 
 describe('pollToken', () => {
@@ -413,6 +428,16 @@ describe('pollToken', () => {
     const [first] = authorized;
     if (first === undefined) throw new Error('no authorized answer');
     expectAuthorizedPoll(first, A);
+  });
+
+  it('POLL-15: the authorized poll answer carries Cache-Control: no-store', async () => {
+    const created = await create();
+    const a = await logIn(A);
+    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    const response = await pollRaw(JSON.stringify({ deviceCode: created.deviceCode }));
+    expect(response.status).toBe(200);
+    expectAuthorizedPoll((await response.json()) as TokenPoll, A);
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 });
 
