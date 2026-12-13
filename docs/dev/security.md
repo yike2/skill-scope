@@ -33,7 +33,7 @@ TLS only between the browser, the daemon and the server, WebSocket included. Pas
 Parameterized SQL only, in both the local SQLite store and server Postgres. No shell
 interpolation of Session paths in Session Readers or the CLI. Session content passed to the Grader is
 untrusted input (prompt injection) and must not drive tool calls or uploads. The same holds for pull request content read by the Claude review workflow: it must not drive anything but review comments. The CLI strips terminal
-control characters (other than `\n` and `\t`) from everything it prints. The web UI renders every Grader output field, Rule File path and Runtime name as plain text, never as HTML or Markdown.
+control characters (other than `\n` and `\t`) from everything it prints. The web UI renders every Grader output field, Rule File path, Runtime name and grading request option and error as plain text, never as HTML or Markdown.
 
 **A06 Insecure Design**
 Raw Sessions stay local by design. Uploads go through an explicit allowlist of fields
