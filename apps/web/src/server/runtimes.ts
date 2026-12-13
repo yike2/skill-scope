@@ -8,6 +8,8 @@ import { requireUser } from './auth.ts';
 import { query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE } from './http.ts';
 
+const SOCKETS = Symbol.for('skill-scope.runtime-sockets');
+
 /** One open Runtime WebSocket and the grading requests sent on it that are not finished yet. */
 export interface RuntimeSocket {
   socket: WebSocket;
@@ -16,13 +18,16 @@ export interface RuntimeSocket {
 
 /** The open sockets by Runtime id, one map on globalThis (Symbol.for('skill-scope.runtime-sockets')). */
 export function runtimeSockets(): Map<string, RuntimeSocket> {
-  throw new Error('not implemented');
+  // server.ts and the Next.js route handlers load separate copies of this module.
+  const global = globalThis as { [SOCKETS]?: Map<string, RuntimeSocket> };
+  return (global[SOCKETS] ??= new Map());
 }
 
 /** The registry entry of a Runtime whose socket is OPEN, else undefined. */
 export function openSocket(runtimeId: string): RuntimeSocket | undefined {
-  void runtimeId;
-  throw new Error('not implemented');
+  const entry = runtimeSockets().get(runtimeId);
+  if (entry === undefined || entry.socket.readyState !== entry.socket.OPEN) return undefined;
+  return entry;
 }
 
 /** The Runtime a valid token belongs to. */
@@ -57,16 +62,15 @@ function invalidToken(): undefined {
   return undefined;
 }
 
-function noSuchRuntime(): NextResponse {
+export function noSuchRuntime(): NextResponse {
   return error(404, 'not_found', 'No such Runtime');
 }
 
-// `online` stays false until the Runtime WebSocket exists (3.2).
 function toRuntime({ id, name, created_at, last_upload_at }: RuntimeRow): Runtime {
   return {
     id,
     name,
-    online: false,
+    online: openSocket(id) !== undefined,
     createdAt: created_at.toISOString(),
     lastUploadAt: last_upload_at?.toISOString() ?? null,
   };
@@ -139,6 +143,8 @@ export async function revokeRuntime(request: NextRequest, id: string): Promise<N
       console.warn('runtimes: revoke of an unknown Runtime', { userId: user.id });
       return noSuchRuntime();
     }
+    // Its requests are failed already, so the close finds none open (3.2).
+    runtimeSockets().get(id)?.socket.close(4401, 'Runtime revoked');
     console.info('runtimes: revoked', { userId: user.id, runtimeId: id });
     return new NextResponse(null, { status: 204 });
   } catch (cause) {
