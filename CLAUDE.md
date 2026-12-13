@@ -45,6 +45,8 @@ pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls t
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
+pnpm skill-scope connect --server <url>  # saves the server and a Runtime token (read from a prompt or stdin) in ~/.skill-scope/config.json
+pnpm skill-scope daemon                  # stays connected to the server; grades and uploads when a run is started on the web page; calls the model
 pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
 pnpm --filter @skill-scope/web build   # what CI runs for apps/web

@@ -2,8 +2,11 @@ import type { RunGradingOptions } from '@skill-scope/core';
 import { openSqliteStorage } from '@skill-scope/store';
 
 import { parseCliArgs, USAGE } from './args.ts';
+import { runConnectCommand } from './connect.ts';
+import { runDaemonCommand } from './daemon.ts';
 import { runGradeCommand } from './grade.ts';
 import { runReportCommand } from './report.ts';
+import { terminalInput } from './terminal.ts';
 import type { TerminalInput } from './terminal.ts';
 
 export interface CliIo {
@@ -31,10 +34,13 @@ function errorCode(error: unknown): string {
   return 'unknown';
 }
 
-/** Removes terminal control characters except `\n` and `\t`: other C0 (incl. ESC and `\r`), DEL and C1. */
+/**
+ * Removes terminal control characters except `\n` and `\t`: other C0 (incl. ESC and `\r`), DEL
+ * and C1; and Unicode format characters (`\p{Cf}`, such as the bidi controls U+202E and U+2066).
+ */
 function stripControlChars(text: string): string {
-  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f
-  return text.replace(/[^\P{Cc}\t\n]/gu, '');
+  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f; then every \p{Cf}
+  return text.replace(/[^\P{Cc}\t\n]|\p{Cf}/gu, '');
 }
 
 /** Runs one command and returns its exit code. Never throws. */
@@ -55,7 +61,14 @@ export async function main(args: string[], rawIo: CliIo): Promise<number> {
   }
 
   try {
-    if (parsed.kind === 'connect' || parsed.kind === 'daemon') throw new Error('not implemented');
+    if (parsed.kind === 'connect') {
+      return await runConnectCommand(parsed.options.server, {
+        stdout: io.stdout,
+        stderr: io.stderr,
+        input: io.input ?? terminalInput(process.stdin),
+      });
+    }
+    if (parsed.kind === 'daemon') return await runDaemonCommand(io);
     const storage = openSqliteStorage(parsed.options.db);
     try {
       return parsed.kind === 'grade'
