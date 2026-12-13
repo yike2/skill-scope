@@ -69,11 +69,11 @@ The theme also sets `--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sa
 
 ## 4. Label colours
 
-| Tone    | Labels                                                             | Badge                                                                                                  |
-| ------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| bad     | `missed`, `unwarranted`, `not_followed`, `done_poorly`, `violated` | `Badge variant="bad"`: dot `bg-bad`, background `bad-bg`, border `bad-border`, text `bad-foreground`   |
-| good    | `used_as_needed`, `followed`, `done_well`                          | `variant="good"`, the same with `good-*`                                                               |
-| neutral | `not_relevant`, `not_applicable` (`cannot_judge` is never shown)   | `variant="neutral"`: dot `bg-neutral`, no background, border `neutral-border`, text `muted-foreground` |
+| Tone    | Labels                                                                                  | Badge                                                                                                  |
+| ------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| bad     | `missed`, `unwarranted`, `not_followed`, `done_poorly`, `violated`                      | `Badge variant="bad"`: dot `bg-bad`, background `bad-bg`, border `bad-border`, text `bad-foreground`   |
+| good    | `used_as_needed`, `followed`, `done_well`                                               | `variant="good"`, the same with `good-*`                                                               |
+| neutral | `not_relevant`, `not_applicable` (`cannot_judge` only in the History panel, section 20) | `variant="neutral"`: dot `bg-neutral`, no background, border `neutral-border`, text `muted-foreground` |
 
 The text is `labelText` (underscores become spaces, lower case: "not applicable") and the tone is `labelTone`, both from `src/report-view.ts`; a raw value never reaches the page. A count follows the text after a space, in `font-semibold` ("missed 1").
 
@@ -106,7 +106,7 @@ Counts use `tabular-nums`. Nothing is larger than `text-lg`, except on the landi
 Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`), with no edit to `sidebar.tsx`:
 
 - Header: a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`.
-- Two menu entries, each a `SidebarMenuButton asChild isActive={…}` around a `Link`, with `aria-current="page"` when active: "Evaluation Results" (`/results`, active on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`) and "Runtimes" (`/runtimes`, `ServerIcon`). Upload history is added only when its page exists.
+- Three menu entries, each a `SidebarMenuButton asChild isActive={…}` around a `Link`, with `aria-current="page"` when active: "Evaluation Results" (`/results`, active on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`), "Runtimes" (`/runtimes`, `ServerIcon`) and "History" (`/history`, `HistoryIcon`).
 - Footer, top to bottom: the theme switch (section 8), then the user's email (`truncate`, `text-xs text-sidebar-foreground` for AA contrast) and a Log out icon button (`aria-label="Log out"`).
 - From `md` up the sidebar is always open: `SidebarProvider` gets `open` (true) and an `onOpenChange` that ignores changes, so Ctrl/Cmd+B cannot collapse it and there is no trigger. The `sidebar_state` cookie it may write stays as shadcn ships it.
 - Below `md` a top bar shows `SidebarTrigger` and the product name, and the sidebar opens as a sheet.
@@ -166,7 +166,7 @@ No theme switch on these pages or on the landing page (`/`).
 ## 14. Components
 
 - Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
-- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `Empty`; forms `Field`, `Input` and `Button`; dialogs `Dialog`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
+- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `Empty`; forms `Field`, `Input` and `Button`; dialogs `Dialog`; side panels `Sheet`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
 - Two generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`. If the CLI regenerates them, carry these edits over.
 - On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
 - Built-in variants come before custom classes.
@@ -191,9 +191,9 @@ Before a UI change is done:
   - images, media and animation (the app has none);
   - language detection (English only);
   - font preloading (`@fontsource` serves the fonts from the app);
-  - the skip link (two sidebar entries before the content, so it saves no real navigation);
+  - the skip link (three sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, and `/runtimes` with a long Runtime name and each dialog open.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/history` with the details panel open.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
 
@@ -220,3 +220,12 @@ The signed-in page at `/runtimes` (`components/runtimes-page.tsx`). Table frame,
 - Buttons: Start grading `variant="outline" size="sm"`, Revoke `variant="ghost" size="sm"`; the confirm in the revoke `AlertDialog` is a `Button variant="destructive"`, and its error is a `role="alert"` paragraph inside the dialog.
 - Dialogs: `Dialog` with `DialogHeader` (`DialogTitle`, `DialogDescription`) and `DialogFooter`; every dialog has a description (the create dialog: "Name the machine you want to connect.", then the shown-once note once the token is there); a name in a title or description has `break-all`; range hints in `FieldDescription`; the model is a `NativeSelect` with `className="w-full"`. The create dialog uses `showCloseButton={false}` and its own `DialogClose` icon button (named by an `sr-only` "Close"), so it can be disabled while the create runs.
 - Token and command: each in its own `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 break-all`, under a `text-xs font-medium` caption ("Token", "Connect the machine"); "Copy token" `variant="outline" size="sm"` with `CopyIcon` as `data-icon`; the copied note `text-muted-foreground` with `aria-live="polite"`.
+
+## 20. History page
+
+The signed-in page at `/history` (`components/history-page.tsx`). Table frame, header row, row borders, the stretched row target, its focus ring, the chevron and the mobile stacking rule are as in section 9; cards, the quote `pre` and the cause and suggestion `dl` as in section 11; the empty state as in section 12; status badges, times and "Revoked Runtime" as in section 19; every value is plain text (section 15). What is new:
+
+- Layout: the `h1` "Upload history" with a `text-muted-foreground` note under it (each row holds everything uploaded for one Session; raw Sessions and code are never uploaded), then the table, the empty state or the `role="alert"` message. Nothing renders before the load answers.
+- Rows: the row target is a `button type="button"` in the Session cell, holding the full Session id (`font-mono text-xs break-all`), stretched over the row as in section 9 and wrapped in a `SheetTrigger`. Status `graded` `good`, `skipped` `neutral`. Below `md` a row is a two-line grid: the Session id button and the status badge, then the Runtime and the time, each after a `text-muted-foreground` label ("Runtime", "Uploaded") hidden from `md` up.
+- Panel: `Sheet` with `side="right"`; `SheetContent` gets `className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"` (the width classes carry the shipped `data-[side=right]` variant, or the shipped ones win), so it is full width below `sm` and at most 576 px from `sm`. `SheetHeader` gets `pr-12`, so a long id never runs under the close button; `SheetTitle` is "Session" plus the id in `font-mono break-all`; `SheetDescription` names the Runtime ("a revoked Runtime" for `null`) and the upload time. `sheet.tsx` is used as shadcn ships it, including its shadow, like the sidebar's mobile sheet.
+- Panel body (`components/upload-details.tsx`): a skipped Session shows why in one sentence. A graded one first shows a 130 px `dl` with Grader model, Prompt version and Usage (one line per model); then per kind an `h3` in the uppercase header style (section 5), only for kinds with results; one section 11 card per object, its `h4` the name or path in `font-mono text-sm font-medium break-all`. Label rows (Invocation, Execution, Adherence) sit in a `dl` with 90 px terms; the Content hash (on a Rule File, `font-mono break-all`), Likely cause, Suggested change, Cannot judge because, Grader failure and Evidence (paths as text in `font-mono text-xs break-all`, or "none") rows in the section 11 130 px `dl`. Rule File instructions are separated by `border-t border-row-border`. `cannot_judge` shows as a neutral "cannot judge" badge. An object without a quote shows no quote line (unlike section 11).
