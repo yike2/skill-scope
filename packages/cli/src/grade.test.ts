@@ -39,6 +39,9 @@ const OSC = '\x1b]52;c;aGk=\x07';
 // Any control character other than \n and \t.
 const CONTROL = /[^\P{Cc}\t\n]/u;
 
+// The cost line of a run that spent nothing, under the default $5 cap.
+const COST0 = 'Estimated cost: $0.00 of the $5.00 cap.\n';
+
 // Temp folders and extra stores the tests create; closed and removed after each test.
 const roots: string[] = [];
 const stores: SqliteStorage[] = [];
@@ -247,7 +250,7 @@ describe('summary and exit code', () => {
 
     expect(result).toEqual({
       code: 0,
-      stdout: 'Saved 3 Sessions (2 graded, 1 skipped).\n',
+      stdout: 'Saved 3 Sessions (2 graded, 1 skipped).\n' + COST0,
       stderr: '',
     });
     expect(fake.readPaths).toEqual([a, b, c]);
@@ -260,7 +263,7 @@ describe('summary and exit code', () => {
 
     const result = await run(gradeArgs(), fakes({ paths: [a], behaviour: { a: 'skipped' } }));
 
-    expect(result.stdout).toBe('Saved 1 Session (0 graded, 1 skipped).\n');
+    expect(result.stdout).toBe('Saved 1 Session (0 graded, 1 skipped).\n' + COST0);
     expect(result.code).toBe(0);
   });
 
@@ -286,7 +289,8 @@ describe('summary and exit code', () => {
         'Failed 3 Sessions:\n' +
         '- d read_failed\n' +
         '- e grade_failed\n' +
-        '- f grade_failed\n',
+        '- f grade_failed\n' +
+        COST0,
       stderr: '',
     });
     expect(fake.gradeCalls.map(([id]) => id)).not.toContain('d');
@@ -300,7 +304,7 @@ describe('summary and exit code', () => {
 
     const result = await run(gradeArgs(), fakes({ paths: [d], behaviour: { d: 'read_rejects' } }));
 
-    expect(result.stdout).toBe('Saved 0 Sessions.\nFailed 1 Session:\n- d read_failed\n');
+    expect(result.stdout).toBe('Saved 0 Sessions.\nFailed 1 Session:\n- d read_failed\n' + COST0);
     expect(result.code).toBe(1);
   });
 
@@ -320,7 +324,7 @@ describe('summary and exit code', () => {
     expect(fake.gradeCalls.map(([id]) => id)).toEqual(['h']);
     expect(result).toEqual({
       code: 0,
-      stdout: 'Saved 1 Session (1 graded, 0 skipped).\n',
+      stdout: 'Saved 1 Session (1 graded, 0 skipped).\n' + COST0,
       stderr: '',
     });
   });
@@ -328,7 +332,7 @@ describe('summary and exit code', () => {
   it('GRADE-06 nothing listed', async () => {
     const result = await run(gradeArgs(), fakes());
 
-    expect(result).toEqual({ code: 0, stdout: 'Saved 0 Sessions.\n', stderr: '' });
+    expect(result).toEqual({ code: 0, stdout: 'Saved 0 Sessions.\n' + COST0, stderr: '' });
   });
 });
 
@@ -360,10 +364,10 @@ describe('options reach runGrading and the Grader', () => {
 
     expect(fake.readPaths).toEqual([m90, h3]);
     expect(fake.gradeCalls).toEqual([
-      ['m90', { model: 'sonnet' }],
-      ['h3', { model: 'sonnet' }],
+      ['m90', { model: 'sonnet', onNoCost: expect.any(Function) }],
+      ['h3', { model: 'sonnet', onNoCost: expect.any(Function) }],
     ]);
-    expect(result.stdout).toBe('Saved 2 Sessions (2 graded, 0 skipped).\n');
+    expect(result.stdout).toBe('Saved 2 Sessions (2 graded, 0 skipped).\n' + COST0);
     expect(result.code).toBe(0);
     expect(await open(dbPath).isGraded('h5')).toBe(false);
   });
@@ -379,7 +383,9 @@ describe('options reach runGrading and the Grader', () => {
 
     expect(fake.readPaths).toEqual([m40, d6]);
     expect(fake.gradeCalls).toHaveLength(2);
-    for (const [, options] of fake.gradeCalls) expect(options).toEqual({ model: 'haiku' });
+    for (const [, options] of fake.gradeCalls) {
+      expect(options).toEqual({ model: 'haiku', onNoCost: expect.any(Function) });
+    }
   });
 
   it('GRADE-11 a Session saved in one run is not graded in a second run on the same --db', async () => {
@@ -387,12 +393,12 @@ describe('options reach runGrading and the Grader', () => {
     const fake = fakes({ paths: [a] });
 
     const first = await run(gradeArgs(), fake);
-    expect(first.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n');
+    expect(first.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n' + COST0);
     expect(first.code).toBe(0);
     const gradedBefore = fake.gradeCalls.length;
 
     const second = await run(gradeArgs(), fake);
-    expect(second.stdout).toBe('Saved 0 Sessions.\n');
+    expect(second.stdout).toBe('Saved 0 Sessions.\n' + COST0);
     expect(second.code).toBe(0);
     expect(fake.gradeCalls).toHaveLength(gradedBefore);
   });
@@ -417,7 +423,7 @@ describe('warnings', () => {
         '- cannot read line\n' +
         `- ${missingPath()}: cannot read last-modified time (ENOENT)\n`,
     );
-    expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n');
+    expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n' + COST0);
     expect(result.code).toBe(0);
   });
 
@@ -428,7 +434,7 @@ describe('warnings', () => {
 
     expect(result).toEqual({
       code: 0,
-      stdout: 'Saved 0 Sessions.\n',
+      stdout: 'Saved 0 Sessions.\n' + COST0,
       stderr: 'Warnings (1):\n- cannot read project folder: EACCES\n',
     });
   });
@@ -441,7 +447,7 @@ describe('warnings', () => {
 
     expect(result).toEqual({
       code: 1,
-      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- d read_failed\n',
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- d read_failed\n' + COST0,
       stderr: `Warnings (1):\n- ${missingPath()}: cannot read last-modified time (ENOENT)\n`,
     });
   });
@@ -583,7 +589,7 @@ describe('grading lock', () => {
     const result = await run(gradeArgs(), fake);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n');
+    expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n' + COST0);
     expect(fake.readPaths).toEqual([a]);
   });
 });
@@ -604,7 +610,7 @@ describe('control characters', () => {
 
     expect(result).toEqual({
       code: 1,
-      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- [2J]52;c;aGk= read_failed\n',
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- [2J]52;c;aGk= read_failed\n' + COST0,
       stderr: '',
     });
     expect(result.stdout).not.toMatch(CONTROL);
@@ -622,7 +628,7 @@ describe('control characters', () => {
 
     expect(result).toEqual({
       code: 0,
-      stdout: 'Saved 0 Sessions.\n',
+      stdout: 'Saved 0 Sessions.\n' + COST0,
       stderr: `Warnings (1):\n- ${join(root, 'project-a', '[2J]52;c;aGk=.jsonl')}: cannot read last-modified time (ENOENT)\n`,
     });
     expect(result.stderr).not.toMatch(CONTROL);
