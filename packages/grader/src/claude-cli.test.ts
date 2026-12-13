@@ -194,6 +194,24 @@ describe('success', () => {
 
     expect(response).toEqual({ output: OUTPUT, usage: [], costUsd: 0.0123 });
   });
+
+  it.each(['no-cost', 'cost-string', 'cost-negative', 'cost-null', 'cost-infinite'])(
+    'T5.22 resolves without costUsd when total_cost_usd is missing or invalid (%s)',
+    async (mode) => {
+      const response = await run(mode);
+
+      expect(response.output).toEqual(OUTPUT);
+      expect(response.usage).toEqual(USAGE);
+      expect('costUsd' in response).toBe(false);
+    },
+  );
+
+  it('T5.23 keeps a total_cost_usd of 0 as costUsd 0', async () => {
+    const response = await run('cost-zero');
+
+    expect('costUsd' in response).toBe(true);
+    expect(response.costUsd).toBe(0);
+  });
 });
 
 describe('failures', () => {

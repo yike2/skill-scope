@@ -6,6 +6,8 @@
 // read. The ANTHROPIC_API_KEY value is echoed to stderr in every mode, inside the stdout text in
 // 'not-json' and 'exit1', and as an extra top-level field of the success JSON. A key without the
 // test prefix (for example a real one) makes it exit 2 before it saves or echoes anything.
+// The success JSON carries total_cost_usd 0.0123; the cost-* and no-cost modes replace or remove
+// it, and 'cost-infinite' writes it as the raw text 1e400, which JSON.parse reads as Infinity.
 // 'grandchild' starts a detached process that inherits stdout and records its pid as
 // grandchildPid, then hangs, so stdout stays open after the fake itself is killed.
 import { spawn } from 'node:child_process';
@@ -124,6 +126,31 @@ switch (mode) {
     break;
   case 'bad-subtype':
     print({ ...success, subtype: 'Error: <script>' });
+    break;
+  case 'no-cost': {
+    const rest = { ...success };
+    delete rest.total_cost_usd;
+    print(rest);
+    break;
+  }
+  case 'cost-string':
+    print({ ...success, total_cost_usd: '0.5' });
+    break;
+  case 'cost-negative':
+    print({ ...success, total_cost_usd: -1 });
+    break;
+  case 'cost-null':
+    print({ ...success, total_cost_usd: null });
+    break;
+  case 'cost-infinite': {
+    // JSON.stringify cannot write a number that parses to Infinity, so the text is joined by hand.
+    const rest = { ...success };
+    delete rest.total_cost_usd;
+    print(`${JSON.stringify(rest).slice(0, -1)},"total_cost_usd":1e400}`);
+    break;
+  }
+  case 'cost-zero':
+    print({ ...success, total_cost_usd: 0 });
     break;
   case 'no-structured': {
     const rest = { ...success };

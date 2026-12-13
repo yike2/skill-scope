@@ -287,8 +287,9 @@ function validOutput(request: ModelRequest, known: Known): unknown {
 
 const USAGE: ModelUsage = { model: 'fake-model', input: 3, output: 2, cacheRead: 1, cacheWrite: 0 };
 
-function respond(output: unknown, usage: ModelUsage[] = [USAGE]): ModelResponse {
-  return { output, usage };
+/** A model answer; `costUsd` is set only when given. */
+function respond(output: unknown, usage: ModelUsage[] = [USAGE], costUsd?: number): ModelResponse {
+  return { output, usage, ...(costUsd === undefined ? {} : { costUsd }) };
 }
 
 /** A fake ModelCall that records each request and the most calls ever in flight at once. */
@@ -1314,5 +1315,79 @@ describe('integration with the Session Readers', () => {
     const grilling = model.requests.filter(isGrilling);
     expect(grilling).toHaveLength(1);
     expect(sessionBlock(grilling[0]?.prompt ?? '')).toContain('Placeholder Skill body.');
+  });
+});
+
+describe('estimated cost', () => {
+  /** The T6.13 Session: used Skills alpha and beta, Subagent explorer and CLAUDE.md, four calls. */
+  function fourCallSession(): Session {
+    return session(
+      [
+        user('Go.'),
+        call('Skill', { input: { skill: ALPHA.name } }),
+        call('Skill', { input: { skill: BETA.name } }),
+        spawn(AGENT_X.name, session([user('Sub.', true)])),
+      ],
+      {
+        ruleFiles: [load(CLAUDE_MD, 'Always run the linter.', 0)],
+        skillInvocations: [invoked(ALPHA.name, 1), invoked(BETA.name, 2)],
+      },
+    );
+  }
+
+  /** A fake answering each of the four calls; the Rule File call rejects. */
+  function fourCallModel(costs: { alpha?: number; beta?: number; subagent?: number }) {
+    return fakeModel((request) => {
+      const kind = kindOf(request);
+      if (kind === 'rule_file') throw new Error('model call failed');
+      if (kind === 'subagent') {
+        return respond(validOutput(request, CC_KNOWN), [USAGE], costs.subagent);
+      }
+      if (subject(request, [ALPHA.name, BETA.name]) === ALPHA.name) {
+        return respond(validOutput(request, CC_KNOWN), [USAGE], costs.alpha);
+      }
+      return respond({ reason: 'Invalid: no labels.' }, [USAGE], costs.beta);
+    });
+  }
+
+  it('T6.32 sums costUsd over every call that returned, invalid output included', async () => {
+    const model = fourCallModel({ alpha: 0.25, beta: 0.5, subagent: 1.25 });
+
+    const output = graded(
+      await grade(fourCallSession(), { model: MODEL, callModel: model.callModel }),
+    );
+
+    expect(model.requests).toHaveLength(4);
+    expect(output.estimatedCostUsd).toBe(2);
+  });
+
+  it('T6.33 calls onNoCost once per answer without costUsd and stores no count', async () => {
+    const model = fourCallModel({ subagent: 0 });
+    const onNoCost = vi.fn();
+
+    const output = graded(
+      await grade(fourCallSession(), { model: MODEL, callModel: model.callModel, onNoCost }),
+    );
+
+    expect(model.requests).toHaveLength(4);
+    expect(onNoCost).toHaveBeenCalledTimes(2);
+    expect(output.estimatedCostUsd).toBe(0);
+    const allowed = ['status', 'sessionId', 'grader', 'usage', 'estimatedCostUsd', 'results'];
+    for (const key of Object.keys(output)) expect(allowed).toContain(key);
+  });
+
+  it('T6.34 gives the same results with and without costs', async () => {
+    const withCosts = fakeModel((request) => respond(validOutput(request, CC_KNOWN), [USAGE], 0.1));
+    const withoutCosts = fakeModel((request) => respond(validOutput(request, CC_KNOWN)));
+
+    const a = graded(
+      await grade(fourCallSession(), { model: MODEL, callModel: withCosts.callModel }),
+    );
+    const b = graded(
+      await grade(fourCallSession(), { model: MODEL, callModel: withoutCosts.callModel }),
+    );
+
+    expect(a.results.length).toBeGreaterThan(0);
+    expect(a.results).toEqual(b.results);
   });
 });
