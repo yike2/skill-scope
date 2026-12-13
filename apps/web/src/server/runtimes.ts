@@ -1,7 +1,7 @@
 // Runtimes and their tokens over Postgres (docs/tech/web.md 1.3).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import { NextResponse } from 'next/server.js';
 import type { Runtime } from '../api.ts';
 import { requireUser } from './auth.ts';
 import { query } from './db.ts';
@@ -34,9 +34,9 @@ function tokenHash(token: string): string {
 }
 
 // Never logs the header, token or hash.
-function invalidToken(): NextResponse {
+function invalidToken(): undefined {
   console.warn('runtimes: invalid token');
-  return unauthorized(INVALID_TOKEN);
+  return undefined;
 }
 
 function noSuchRuntime(): NextResponse {
@@ -128,19 +128,30 @@ export async function revokeRuntime(request: NextRequest, id: string): Promise<N
   }
 }
 
+/**
+ * The Runtime of an Authorization header value, or undefined when it is missing, malformed,
+ * unknown or revoked. Warns (never the header, token or hash) for a malformed, unknown or revoked
+ * one; no warning and no query for a missing or empty one. Throws on a database error.
+ */
+export async function runtimeForAuthorization(
+  header: string | null | undefined,
+): Promise<RuntimeAuth | undefined> {
+  if (!header) return undefined;
+  const token = BEARER_RE.exec(header)?.[1];
+  if (token === undefined) return invalidToken();
+  const [row] = await query<{ id: string; user_id: string }>(
+    'SELECT id, user_id FROM runtimes WHERE token_hash = $1',
+    [tokenHash(token)],
+  );
+  if (row === undefined) return invalidToken();
+  return { id: row.id, userId: row.user_id };
+}
+
 /** The Runtime of `Authorization: Bearer <token>`, or the 401 or 500 to answer. */
 export async function requireRuntime(request: NextRequest): Promise<RuntimeAuth | NextResponse> {
   try {
-    const header = request.headers.get('authorization');
-    if (!header) return unauthorized(INVALID_TOKEN);
-    const token = BEARER_RE.exec(header)?.[1];
-    if (token === undefined) return invalidToken();
-    const [row] = await query<{ id: string; user_id: string }>(
-      'SELECT id, user_id FROM runtimes WHERE token_hash = $1',
-      [tokenHash(token)],
-    );
-    if (row === undefined) return invalidToken();
-    return { id: row.id, userId: row.user_id };
+    const runtime = await runtimeForAuthorization(request.headers.get('authorization'));
+    return runtime ?? unauthorized(INVALID_TOKEN);
   } catch (cause) {
     return internalError('runtimes', cause);
   }

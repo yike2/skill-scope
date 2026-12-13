@@ -1,6 +1,6 @@
 // The JSON body reader and error answers shared by the server modules (docs/tech/web.md 1.2, 1.8).
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import { NextResponse } from 'next/server.js';
 import type { ErrorBody } from '../api.ts';
 import { loggableError } from './db.ts';
 
