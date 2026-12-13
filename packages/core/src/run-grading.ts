@@ -9,7 +9,7 @@ import type { StorageAdapter } from './storage.ts';
 
 /** `now`, `days`, `skipChangedWithinMinutes` and `limit` are passed to `selectSessions` as is. */
 export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
-  /** Passed to the Grader as `{ model }`. */
+  /** Passed to the Grader as `{ model, onNoCost }`. */
   model: string;
   storage: StorageAdapter;
   /** Spending cap of this run in US dollars. Absent: no cap. */
@@ -58,6 +58,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
   const {
     model,
     storage,
+    maxCostUsd,
     listSessions = () => listClaudeCodeSessions(),
     readSession = readClaudeCodeSession,
     gradeSession = grade,
@@ -73,10 +74,22 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
 
   const saved: SavedSession[] = [];
   const failed: FailedSession[] = [];
+  const notStarted: SelectedSession[] = [];
+  let spent = 0;
+  let answersWithoutCost = 0;
+  const onNoCost = () => {
+    answersWithoutCost += 1;
+  };
   const seen = new Set<string>();
   for (const { sessionId, path } of selection.sessions) {
     if (seen.has(sessionId)) continue;
     seen.add(sessionId);
+
+    // Whole cents, so a float sum such as 0.7 + 0.1 reaches a 0.8 cap.
+    if (maxCostUsd !== undefined && Math.round(spent * 100) >= Math.round(maxCostUsd * 100)) {
+      notStarted.push({ sessionId, path });
+      continue;
+    }
 
     let session: Session;
     try {
@@ -88,11 +101,12 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
 
     let output: GradeOutput;
     try {
-      output = await gradeSession(session, { model });
+      output = await gradeSession(session, { model, onNoCost });
     } catch {
       failed.push({ sessionId, path, reason: 'grade_failed' });
       continue;
     }
+    spent += output.status === 'graded' ? (output.estimatedCostUsd ?? 0) : 0;
     if (allGraderFailed(output)) {
       failed.push({ sessionId, path, reason: 'grade_failed' });
       continue;
@@ -105,9 +119,9 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
   return {
     saved,
     failed,
-    notStarted: [],
-    estimatedCostUsd: 0,
-    answersWithoutCost: 0,
+    notStarted,
+    estimatedCostUsd: spent,
+    answersWithoutCost,
     warnings: [...listing.warnings, ...selection.warnings],
   };
 }
