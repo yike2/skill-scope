@@ -762,6 +762,7 @@ describe('startGrading', () => {
   it('START-11: a Runtime revoked while the body is read answers 404 and stores nothing', async () => {
     const a = await logIn(A);
     const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const idsBefore = (await requestsOf(a.cookie)).map((r) => r.id);
     let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
     const body = new ReadableStream<Uint8Array>({
       start(c) {
@@ -785,8 +786,7 @@ describe('startGrading', () => {
     controller.close();
     await expectError(await pending, 404, 'not_found');
     const requests = await requestsOf(a.cookie);
-    expect(requests).toHaveLength(4);
-    expect(requests.map((r) => r.status)).not.toContain('waiting');
+    expect(requests.map((r) => r.id)).toEqual(idsBefore);
   });
 
   it('START-12: two starts at once cannot both pass', async () => {
