@@ -92,6 +92,7 @@ describe('report route', () => {
       graderModels: [],
       promptVersions: [],
       gradedSessionIds: [],
+      gradedSessionCostsUsd: [],
       skippedSessions: [],
     });
   });
