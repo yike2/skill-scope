@@ -9,6 +9,7 @@ import type {
   SubagentResult,
   Suggestion,
 } from '@skill-scope/grader';
+import { estimatedCostUsd, formatUsd } from '@skill-scope/report';
 import type { ReactNode } from 'react';
 import { LabelBadge } from './label-badge.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
@@ -196,6 +197,9 @@ export function UploadDetails({ output }: { output: GradeOutput }): ReactNode {
                   {`: input ${u.input.toLocaleString('en')}, output ${u.output.toLocaleString('en')}, cache read ${u.cacheRead.toLocaleString('en')}, cache write ${u.cacheWrite.toLocaleString('en')}`}
                 </div>
               ))}
+        </Term>
+        <Term term="Estimated cost">
+          <span className="tabular-nums">{formatUsd(estimatedCostUsd(output))}</span>
         </Term>
       </dl>
       {results.length === 0 ? (

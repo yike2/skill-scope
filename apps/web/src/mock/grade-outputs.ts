@@ -12,6 +12,7 @@ export const MOCK_GRADE_OUTPUTS: GradeOutput[] = [
     sessionId: '00000000-0000-4000-8000-000000000001',
     grader: GRADER,
     usage: [],
+    estimatedCostUsd: 0.31,
     results: [
       {
         target: { kind: 'skill', name: 'example-plugin:grilling' },
@@ -99,6 +100,7 @@ export const MOCK_GRADE_OUTPUTS: GradeOutput[] = [
     sessionId: '00000000-0000-4000-8000-000000000002',
     grader: GRADER,
     usage: [],
+    estimatedCostUsd: 0.47,
     results: [
       {
         target: { kind: 'skill', name: 'example-plugin:grilling' },

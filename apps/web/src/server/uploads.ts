@@ -30,7 +30,7 @@ const ADHERENCES = ['followed', 'violated', 'not_applicable', 'cannot_judge'];
 const CANNOT_JUDGE_CAUSES = ['grader_failed', 'insufficient_evidence'];
 
 // The keys of each GradeOutput object: any other key is refused (docs/dev/security.md A06).
-const GRADED_KEYS = ['status', 'sessionId', 'grader', 'usage', 'results'];
+const GRADED_KEYS = ['status', 'sessionId', 'grader', 'usage', 'estimatedCostUsd', 'results'];
 const SKIPPED_KEYS = ['status', 'sessionId', 'reason', 'chars', 'limit'];
 const GRADER_KEYS = ['model', 'promptVersion'];
 const USAGE_KEYS = ['model', 'input', 'output', 'cacheRead', 'cacheWrite'];
@@ -98,6 +98,12 @@ function text(value: unknown, path: string): void {
 
 function number(value: unknown, path: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value)) fail(path, 'must be a number');
+}
+
+function costUsd(value: unknown, path: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    fail(path, 'must be a number of at least 0');
+  }
 }
 
 function label(value: unknown, path: string, allowed: readonly string[]): string {
@@ -202,6 +208,7 @@ function output(value: unknown, path: string): void {
   string(grader.model, `${path}.grader.model`);
   string(grader.promptVersion, `${path}.grader.promptVersion`);
   each(fields.usage, `${path}.usage`, usage);
+  optional(fields, 'estimatedCostUsd', path, costUsd);
   each(fields.results, `${path}.results`, result);
 }
 

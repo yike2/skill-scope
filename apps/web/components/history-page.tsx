@@ -1,5 +1,6 @@
 'use client';
 
+import { estimatedCostUsd, formatUsd } from '@skill-scope/report';
 import { ChevronRightIcon, InboxIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -75,9 +76,13 @@ function UploadRow({ upload }: { upload: Upload }) {
         )}
       </TableCell>
       <TableCell className={`${CELL} col-span-2`}>
-        <div className="flex items-center justify-between gap-3">
+        <span className={ROW_LABEL}>Uploaded</span> <LocalTime iso={uploadedAt} />
+      </TableCell>
+      <TableCell className={`${CELL} col-span-2 text-right`}>
+        <div className="flex items-center justify-between gap-3 md:justify-end">
           <span>
-            <span className={ROW_LABEL}>Uploaded</span> <LocalTime iso={uploadedAt} />
+            <span className={ROW_LABEL}>Estimated cost</span>{' '}
+            <span className="tabular-nums">{formatUsd(estimatedCostUsd(output))}</span>
           </span>
           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </div>
@@ -122,6 +127,15 @@ export function HistoryPage(): ReactNode {
           Each row holds everything uploaded for one Session: its Grader output, shown in full when
           you open it. Raw Sessions and code are never uploaded.
         </p>
+        {uploads !== null && uploads.length > 0 && (
+          <p className="text-muted-foreground">
+            Estimated cost of these Sessions:{' '}
+            <span className="tabular-nums">
+              {formatUsd(uploads.reduce((sum, u) => sum + estimatedCostUsd(u.output), 0))}
+            </span>
+            . It is the API price of the tokens; with a Claude subscription it is not money charged.
+          </p>
+        )}
       </div>
       {failed && (
         <p role="alert" className="text-destructive">
@@ -149,6 +163,7 @@ export function HistoryPage(): ReactNode {
                 <TableHead className={HEAD}>Status</TableHead>
                 <TableHead className={HEAD}>Runtime</TableHead>
                 <TableHead className={HEAD}>Uploaded</TableHead>
+                <TableHead className={`${HEAD} text-right`}>Estimated cost</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="block md:table-row-group">

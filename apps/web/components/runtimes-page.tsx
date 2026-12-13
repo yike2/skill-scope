@@ -1,5 +1,6 @@
 'use client';
 
+import { formatUsd } from '@skill-scope/report';
 import { InboxIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -198,10 +199,10 @@ function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: 
 
 function Result({ request }: { request: GradingRequest }) {
   if (request.status === 'done' && request.counts !== undefined) {
-    const { graded, skipped, failed, uploaded } = request.counts;
+    const { graded, skipped, failed, uploaded, estimatedCostUsd } = request.counts;
     return (
       <span className="tabular-nums">
-        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded`}
+        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded, estimated cost ${formatUsd(estimatedCostUsd)}`}
       </span>
     );
   }
