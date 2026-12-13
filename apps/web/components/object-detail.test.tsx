@@ -125,7 +125,7 @@ function expectTitle(name: string): void {
 function expectBackLink(): void {
   const backs = screen.queryAllByRole('link', { name: 'Evaluation Results' });
   expect(backs, 'a link named Evaluation Results').toHaveLength(1);
-  expect(backs[0]?.getAttribute('href')).toBe('/');
+  expect(backs[0]?.getAttribute('href')).toBe('/results');
 }
 
 function occurrenceOf(occurrences: Occurrence[], sessionId: string): Occurrence {
@@ -143,7 +143,7 @@ function breadcrumbOf(container: HTMLElement): HTMLElement {
   return nav;
 }
 
-/** The breadcrumb: Evaluation Results › Kind › name, with one link back to / and the name current. */
+/** The breadcrumb: Evaluation Results › Kind › name, with one link back to /results and the name current. */
 function expectBreadcrumb(container: HTMLElement, kindTitle: string, name: string): void {
   const nav = breadcrumbOf(container);
   expect(seen(nav)).toMatch(
@@ -151,7 +151,7 @@ function expectBreadcrumb(container: HTMLElement, kindTitle: string, name: strin
   );
   const links = Array.from(nav.querySelectorAll('a[href]'));
   expect(links.map((a) => [seen(a), a.getAttribute('href')])).toEqual([
-    ['Evaluation Results', '/'],
+    ['Evaluation Results', '/results'],
   ]);
   const current = Array.from(nav.querySelectorAll('[aria-current="page"]'));
   expect(current.map(seen)).toEqual([name]);

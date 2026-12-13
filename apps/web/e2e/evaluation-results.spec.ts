@@ -51,7 +51,7 @@ test('E2E-01: log in, open the list page, open a Skill page with HTML shown as t
   await page.getByLabel('Password').fill(password('full@example.com'));
   await page.getByRole('button', { name: 'Log in' }).click();
 
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/results$/);
   const link = page.getByRole('link', { name: 'example-plugin:grilling', exact: true });
   await expect(link).toBeVisible();
   await link.click();
@@ -73,7 +73,7 @@ async function logIn(page: Page): Promise<void> {
   await page.getByLabel('Email').fill('full@example.com');
   await page.getByLabel('Password').fill(password('full@example.com'));
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/results$/);
 }
 
 /** Neither the page nor any quote scrolls sideways. */
@@ -106,11 +106,11 @@ test.describe('at 390 px', () => {
     // The list page.
     const nameLink = page.getByRole('link', { name: 'example-plugin:grilling', exact: true });
     await expect(nameLink).toBeVisible();
-    await expectNoSidewaysScroll(page, '/');
+    await expectNoSidewaysScroll(page, '/results');
     const tableContainer = page.locator('[data-slot="table-container"]');
     await expect(tableContainer).toHaveCount(1);
     const tableFits = await tableContainer.evaluate((el) => el.scrollWidth <= el.clientWidth);
-    expect(tableFits, '/: table container scroll width').toBe(true);
+    expect(tableFits, '/results: table container scroll width').toBe(true);
     const row = page.locator('tr').filter({ has: nameLink });
     const name = await boxOf(nameLink, 'name link');
     const count = await boxOf(row.getByText('1 problem', { exact: true }), 'problem count');
