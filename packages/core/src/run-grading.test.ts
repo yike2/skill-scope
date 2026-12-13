@@ -194,13 +194,19 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: saved(['session-b', newer], ['session-a', older]),
         failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
       expect(fake.reads).toEqual([newer, older]);
       expect(fake.grades).toHaveLength(2);
       expect(fake.grades[0]?.session).toBe(fake.sessions[0]);
       expect(fake.grades[1]?.session).toBe(fake.sessions[1]);
-      expect(fake.grades.map((g) => g.options)).toEqual([{ model: MODEL }, { model: MODEL }]);
+      expect(fake.grades.map((g) => g.options)).toEqual([
+        { model: MODEL, onNoCost: expect.any(Function) },
+        { model: MODEL, onNoCost: expect.any(Function) },
+      ]);
       expect(storage.outputs.get('session-b')).toBe(fake.outputs[0]);
       expect(storage.outputs.get('session-a')).toBe(fake.outputs[1]);
     });
@@ -220,7 +226,14 @@ describe('runGrading', () => {
         gradeSession: fake.steps.gradeSession,
       });
 
-      expect(result).toEqual({ saved: saved(['session-a', path]), failed: [], warnings: [] });
+      expect(result).toEqual({
+        saved: saved(['session-a', path]),
+        failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
+        warnings: [],
+      });
       expect(fake.grades).toHaveLength(1);
       expect(fake.grades[0]?.session.agent).toBe('claude-code');
       expect(fake.grades[0]?.session.sessionId).toBe('session-a');
@@ -240,7 +253,14 @@ describe('runGrading', () => {
 
       const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
 
-      expect(result).toEqual({ saved: saved(['session-b', fresh]), failed: [], warnings: [] });
+      expect(result).toEqual({
+        saved: saved(['session-b', fresh]),
+        failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
+        warnings: [],
+      });
       expect(fake.reads).toEqual([fresh]);
       expect(fake.grades.map((g) => g.session.sessionId)).toEqual(['session-b']);
       expect(storage.outputs.get('session-a')).toBe(earlier);
@@ -255,7 +275,14 @@ describe('runGrading', () => {
 
       const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
 
-      expect(result).toEqual({ saved: saved(['session-a', newerCopy]), failed: [], warnings: [] });
+      expect(result).toEqual({
+        saved: saved(['session-a', newerCopy]),
+        failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
+        warnings: [],
+      });
       expect(fake.reads).toEqual([newerCopy]);
       expect(fake.grades).toHaveLength(1);
       expect(storage.outputs.size).toBe(1);
@@ -273,6 +300,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: [],
         failed: [{ sessionId: 'session-a', path: newerCopy, reason: 'read_failed' }],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
       expect(fake.reads).toEqual([newerCopy]);
@@ -294,6 +324,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: saved(['session-c', c], ['session-a', a]),
         failed: [{ sessionId: 'session-b', path: b, reason: 'read_failed' }],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
       expect(fake.grades.map((g) => g.session.sessionId)).toEqual(['session-c', 'session-a']);
@@ -313,6 +346,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: saved(['session-c', c], ['session-a', a]),
         failed: [{ sessionId: 'session-b', path: b, reason: 'grade_failed' }],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
       expect(fake.grades.map((g) => g.session.sessionId)).toEqual([
@@ -377,6 +413,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: saved(['session-c', c], ['session-a', a]),
         failed: [{ sessionId: 'session-b', path: b, reason: 'grade_failed' }],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
       expect(await storage.isGraded('session-b')).toBe(false);
@@ -414,6 +453,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: [{ sessionId: 'session-a', path, status: 'skipped' }],
         failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
       expect(storage.outputs.get('session-a')).toBe(fake.outputs[0]);
@@ -428,7 +470,14 @@ describe('runGrading', () => {
 
       const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
 
-      expect(result).toEqual({ saved: saved(['session-a', path]), failed: [], warnings: [] });
+      expect(result).toEqual({
+        saved: saved(['session-a', path]),
+        failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
+        warnings: [],
+      });
       expect(storage.outputs.get('session-a')).toBe(fake.outputs[0]);
       expect(await storage.isGraded('session-a')).toBe(true);
     });
@@ -443,7 +492,14 @@ describe('runGrading', () => {
 
       const result = await runGrading({ model: MODEL, storage, now: NOW, ...fake.steps });
 
-      expect(result).toEqual({ saved: saved(['session-a', path]), failed: [], warnings: [] });
+      expect(result).toEqual({
+        saved: saved(['session-a', path]),
+        failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
+        warnings: [],
+      });
       expect(storage.outputs.get('session-a')).toBe(fake.outputs[0]);
       expect(await storage.isGraded('session-a')).toBe(true);
     });
@@ -467,6 +523,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: saved(['session-a', path]),
         failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [listWarning, { path: gone, reason: 'cannot read last-modified time (ENOENT)' }],
       });
     });
@@ -493,6 +552,9 @@ describe('runGrading', () => {
       expect(result).toEqual({
         saved: saved(['finished', finished], ['ten-days', tenDays]),
         failed: [],
+        notStarted: [],
+        estimatedCostUsd: 0,
+        answersWithoutCost: 0,
         warnings: [],
       });
     });
