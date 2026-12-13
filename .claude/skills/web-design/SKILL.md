@@ -90,7 +90,7 @@ Inter Variable for text (`font-sans`); JetBrains Mono Variable (`font-mono`) for
 | Table and panel headers: uppercase, `tracking-[0.08em]`, `text-muted-foreground` | `text-xs`               | 12 px |
 | Badges, Session ids (`font-mono text-muted-foreground`)                          | `text-xs`               | 12 px |
 
-Counts use `tabular-nums`. Nothing is larger than `text-lg`.
+Counts use `tabular-nums`. Nothing is larger than `text-lg`, except on the landing page (section 18).
 
 ## 6. Spacing and density
 
@@ -103,10 +103,10 @@ Counts use `tabular-nums`. Nothing is larger than `text-lg`.
 
 ## 7. App shell
 
-Signed-in pages only (`app/(signed-in)/layout.tsx`); `/login` and `/register` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`), with no edit to `sidebar.tsx`:
+Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`), with no edit to `sidebar.tsx`:
 
 - Header: a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`.
-- One menu entry, "Evaluation Results": `SidebarMenuButton asChild isActive={…}` around a `Link` to `/`, with `aria-current="page"` when active (on `/`, `/skills/*`, `/subagents/*` and `/rule-files`). Runtimes and Upload history are added only when their pages exist.
+- One menu entry, "Evaluation Results": `SidebarMenuButton asChild isActive={…}` around a `Link` to `/results`, with `aria-current="page"` when active (on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`). Runtimes and Upload history are added only when their pages exist.
 - Footer, top to bottom: the theme switch (section 8), then the user's email (`truncate`, `text-xs text-sidebar-foreground` for AA contrast) and a Log out icon button (`aria-label="Log out"`).
 - From `md` up the sidebar is always open: `SidebarProvider` gets `open` (true) and an `onOpenChange` that ignores changes, so Ctrl/Cmd+B cannot collapse it and there is no trigger. The `sidebar_state` cookie it may write stays as shadcn ships it.
 - Below `md` a top bar shows `SidebarTrigger` and the product name, and the sidebar opens as a sheet.
@@ -114,7 +114,7 @@ Signed-in pages only (`app/(signed-in)/layout.tsx`); `/login` and `/register` ha
 
 ## 8. Theme switch
 
-- `next-themes` with `attribute="class"`, `defaultTheme="system"`, `enableSystem` and `disableTransitionOnChange`, in `components/theme-provider.tsx`. It is used in the root layout, so login and register follow it too. `<html>` has `suppressHydrationWarning`, which `next-themes` requires.
+- `next-themes` with `attribute="class"`, `defaultTheme="system"`, `enableSystem` and `disableTransitionOnChange`, in `components/theme-provider.tsx`. It is used in the root layout, so the landing, login, register and authorization pages follow it too. `<html>` has `suppressHydrationWarning`, which `next-themes` requires.
 - In the sidebar footer: a `ToggleGroup type="single" variant="outline"` with the items "System", "Light" and "Dark". The selected item uses `data-[state=on]:bg-sidebar-accent data-[state=on]:text-sidebar-accent-foreground`, because the default `data-[state=on]:bg-muted` cannot be seen on `--sidebar`.
 - It renders its value only after mount (the saved choice is unknown on the server). Clicking the item that is already selected leaves it selected.
 - `next-themes` keeps the choice in `localStorage` under `theme`.
@@ -136,7 +136,7 @@ One shadcn `Table` in a `rounded-lg border bg-card` frame.
 ## 10. Detail page
 
 - Order: the `Breadcrumb`, then the `h1`, then the two-column grid.
-- `Breadcrumb`: "Evaluation Results" (link to `/`) › Kind › the name (`BreadcrumbPage`, `font-mono`).
+- `Breadcrumb`: "Evaluation Results" (link to `/results`) › Kind › the name (`BreadcrumbPage`, `font-mono`).
 - `h1`: the name, in Inter `text-lg font-semibold` with `break-all`.
 - Grid from `lg`: a main column and a properties panel `aside` of 280 px (`lg:w-70`, `lg:sticky lg:top-6`). The panel comes first in the DOM with `lg:order-last`, so on mobile it sits above the problems.
 - Panel: `rounded-lg border bg-card p-4`; an `h2` "Properties" in the uppercase header style; then a `dl` with terms 90 px wide. Its rows are Kind, Sessions (the bare number), one row per field that has counts (Invocation, Execution or Adherence) holding label badges, and Problems (as in the table).
@@ -155,9 +155,13 @@ A `Card` (`rounded-lg border`, no ring or shadow).
 
 shadcn `Empty` (`rounded-lg`) with an icon (`EmptyMedia variant="icon"`) and one line of text, in the content area. The empty list keeps its sentence. The not-found page keeps the breadcrumb, which is its link back.
 
-## 13. Forms (login, register)
+## 13. Forms and the authorization page
 
-A centred `Card` `max-w-sm` with the product name above it (`font-mono`). `FieldGroup` + `Field` + `FieldLabel` + `Input`; the error message in a `role="alert"` paragraph in `text-destructive`; the email input has `spellCheck={false}` and `autoComplete`. The submit button is the default (green) `Button`, disabled while the request runs. No theme switch here.
+A centred `Card` `max-w-sm` with the product name above it (`font-mono`). `FieldGroup` + `Field` + `FieldLabel` + `Input`; the error message in a `role="alert"` paragraph in `text-destructive`; the email input has `spellCheck={false}` and `autoComplete`. The submit button is the default (green) `Button`, disabled while the request runs.
+
+`/authorize` uses the same centred card. The Runtime name and the code sit in a `dl` (`dt` in `text-xs text-muted-foreground`); the name has `break-all`, so a 100-character name with no spaces fits 390 px, and the code is in `font-mono`. The warning is a `text-muted-foreground` paragraph. Authorize is the default `Button` and Deny `variant="outline"`, both disabled while a request runs. State messages are plain paragraphs; errors are in `role="alert"`.
+
+No theme switch on these pages or on the landing page (`/`).
 
 ## 14. Components
 
@@ -189,6 +193,18 @@ Before a UI change is done:
   - font preloading (`@fontsource` serves the fonts from the app);
   - the skip link (one sidebar entry before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, and `/authorize` with a long Runtime name.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
+
+## 18. Landing page
+
+The public page at `/` (`components/landing-page.tsx`), outside the app shell.
+
+- Header: `h-14 border-b`, its content `max-w-5xl mx-auto px-4 md:px-8`. The product name on the left as in the app shell (search icon in `text-primary`, "Skill Scope" in `font-mono font-semibold`); the actions on the right as `Button size="sm"`: logged out a ghost "Log in" and a default "Register", logged in one "Open Evaluation Results". At 390 px everything stays on one line.
+- Hero: the `h1` in `text-3xl font-semibold tracking-tight md:text-4xl`, the only text larger than `text-lg`; the lede `text-base text-muted-foreground max-w-2xl`; the actions in `flex flex-wrap gap-3` (logged out: Register default, Log in outline); `pt-12 pb-8 md:pt-20`.
+- Sections: `py-12 md:py-16`, separated by `border-t`; the section `h2` in `text-xl font-semibold`; `gap-4` inside a section.
+- Product frame: a `figure` holding a `div inert` with `rounded-lg border bg-muted p-2 md:p-3` around the unchanged `ReportList`; the `figcaption` in `text-xs text-muted-foreground`. No shadow, no gradient, no drawn browser chrome.
+- Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; commands in `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 break-words` (they wrap at spaces, and a long word still breaks at 390 px).
+- Footer: `border-t py-6 text-sm text-muted-foreground`; the GitHub link, in the footer only, is a plain `a` (external, same tab).
+- Only semantic tokens, so light and dark follow.
