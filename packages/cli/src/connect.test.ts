@@ -105,6 +105,18 @@ describe('runConnectCommand on a TTY', () => {
     expect(input.readAllCalls).toBe(0);
   });
 
+  it('CONN-15 the consent prompt says it also covers results of earlier local grade runs', async () => {
+    const result = await connect(fakeInput(true, [TOKEN, 'n']));
+
+    expect(result.stderr).toBe(
+      'Runtime token: \n' +
+        'Upload the model-written text of Evaluation Results (quote, reason, cause, suggestion)? ' +
+        'It can hold text from your Sessions. ' +
+        'This also covers results saved by earlier "skill-scope grade" runs: ' +
+        'the daemon uploads every result not uploaded yet. [y/N] ',
+    );
+  });
+
   it.each(['yes', ' YES ', 'Y', 'Yes'])('CONN-03 consent %j means yes', async (answer) => {
     const result = await connect(fakeInput(true, [TOKEN, answer]));
 
