@@ -106,7 +106,7 @@ Counts use `tabular-nums`. Nothing is larger than `text-lg`, except on the landi
 Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`), with no edit to `sidebar.tsx`:
 
 - Header: a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`.
-- One menu entry, "Evaluation Results": `SidebarMenuButton asChild isActive={…}` around a `Link` to `/results`, with `aria-current="page"` when active (on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`). Runtimes and Upload history are added only when their pages exist.
+- Two menu entries, each a `SidebarMenuButton asChild isActive={…}` around a `Link`, with `aria-current="page"` when active: "Evaluation Results" (`/results`, active on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`) and "Runtimes" (`/runtimes`, `ServerIcon`). Upload history is added only when its page exists.
 - Footer, top to bottom: the theme switch (section 8), then the user's email (`truncate`, `text-xs text-sidebar-foreground` for AA contrast) and a Log out icon button (`aria-label="Log out"`).
 - From `md` up the sidebar is always open: `SidebarProvider` gets `open` (true) and an `onOpenChange` that ignores changes, so Ctrl/Cmd+B cannot collapse it and there is no trigger. The `sidebar_state` cookie it may write stays as shadcn ships it.
 - Below `md` a top bar shows `SidebarTrigger` and the product name, and the sidebar opens as a sheet.
@@ -166,7 +166,7 @@ No theme switch on these pages or on the landing page (`/`).
 ## 14. Components
 
 - Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
-- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `Empty`; forms `Field`, `Input` and `Button`.
+- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `Empty`; forms `Field`, `Input` and `Button`; dialogs `Dialog`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
 - Two generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`. If the CLI regenerates them, carry these edits over.
 - On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
 - Built-in variants come before custom classes.
@@ -191,9 +191,9 @@ Before a UI change is done:
   - images, media and animation (the app has none);
   - language detection (English only);
   - font preloading (`@fontsource` serves the fonts from the app);
-  - the skip link (one sidebar entry before the content, so it saves no real navigation);
+  - the skip link (two sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, and `/authorize` with a long Runtime name.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, and `/runtimes` with a long Runtime name and each dialog open.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
 
@@ -208,3 +208,15 @@ The public page at `/` (`components/landing-page.tsx`), outside the app shell.
 - Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; commands in `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 break-words` (they wrap at spaces, and a long word still breaks at 390 px).
 - Footer: `border-t py-6 text-sm text-muted-foreground`; the GitHub link, in the footer only, is a plain `a` (external, same tab).
 - Only semantic tokens, so light and dark follow.
+
+## 19. Runtimes page
+
+The signed-in page at `/runtimes` (`components/runtimes-page.tsx`). Table frame, header row, row borders and the mobile stacking rule are as in section 9, forms and `role="alert"` errors as in section 13, and every name, option and error is plain text (section 15). What is new:
+
+- Layout: the `h1` row as `flex items-center justify-between gap-4`, with "Create Runtime" (`Button size="sm"`, `PlusIcon` as `data-icon`) on the right; then two `section`s, "Runtimes" and "Grading requests", each with an `h2` in the uppercase header style (section 5). Nothing renders before the first load answers; when it fails, the `h1` row and the `role="alert"` message show, with no tables.
+- Tables: as section 9, but rows are not links (no hover, no chevron). Below `md` a Runtime row shows the name and status, then the times, each after a `text-muted-foreground` label ("Created", "Last upload") hidden from `md` up, then the buttons; a request row shows the status and time, then the Runtime and options, then the result. A request whose Runtime is gone shows "Revoked Runtime" in `text-muted-foreground`. From `md` up the request's Runtime cell has `min-w-36`, so a short name does not break inside a word, and its start time stays on one line (`whitespace-nowrap`).
+- Status badges: online `good`, offline `neutral`; request `done` `good`, `failed` `bad`, `waiting` and `running` `neutral`; the text is the status in lower case.
+- Times: `<time>` in `text-muted-foreground tabular-nums`; "Never" for no upload. A request with no result yet shows a `text-faint` "—" with an `sr-only` "None yet".
+- Buttons: Start grading `variant="outline" size="sm"`, Revoke `variant="ghost" size="sm"`; the confirm in the revoke `AlertDialog` is a `Button variant="destructive"`, and its error is a `role="alert"` paragraph inside the dialog.
+- Dialogs: `Dialog` with `DialogHeader` (`DialogTitle`, `DialogDescription`) and `DialogFooter`; every dialog has a description (the create dialog: "Name the machine you want to connect.", then the shown-once note once the token is there); a name in a title or description has `break-all`; range hints in `FieldDescription`; the model is a `NativeSelect` with `className="w-full"`. The create dialog uses `showCloseButton={false}` and its own `DialogClose` icon button (named by an `sr-only` "Close"), so it can be disabled while the create runs.
+- Token and command: each in its own `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 break-all`, under a `text-xs font-medium` caption ("Token", "Connect the machine"); "Copy token" `variant="outline" size="sm"` with `CopyIcon` as `data-icon`; the copied note `text-muted-foreground` with `aria-live="polite"`.
