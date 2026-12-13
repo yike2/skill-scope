@@ -12,6 +12,10 @@ export interface SqliteStorage extends StorageAdapter {
   acquireGradingLock(): boolean;
   /** Releases the grading lock if this process holds it. */
   releaseGradingLock(): void;
+  /** Every saved output whose Session id is not marked uploaded to `server`, ordered by Session id. */
+  listNotUploaded(server: string): Promise<GradeOutput[]>;
+  /** Marks these Session ids uploaded to `server`. Ids already marked stay marked. */
+  markUploaded(server: string, sessionIds: string[]): Promise<void>;
   close(): void;
 }
 
@@ -83,6 +87,12 @@ export function openSqliteStorage(path: string): SqliteStorage {
       },
       releaseGradingLock: () => {
         releaseLockStmt.run(process.pid);
+      },
+      listNotUploaded: async () => {
+        throw new Error('not implemented');
+      },
+      markUploaded: async () => {
+        throw new Error('not implemented');
       },
       close: () => {
         db.close();
