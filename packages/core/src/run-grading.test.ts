@@ -147,6 +147,10 @@ interface FakeOptions {
   failGrade?: string[];
   /** The Grader output for a Session. Default: a graded Session with one result. */
   output?: (session: Session) => GradeOutput;
+  /** The `estimatedCostUsd` of a graded output, per Session id; no key: no field. */
+  cost?: Record<string, number>;
+  /** How many times the fake Grader calls `options.onNoCost` for a Session id. */
+  noCost?: Record<string, number>;
 }
 
 /** Fake list, read and grade steps that record their calls. */
@@ -172,7 +176,13 @@ function fakeSteps(paths: string[], fake: FakeOptions = {}) {
         if (fake.failGrade?.includes(read.sessionId)) {
           return Promise.reject(new Error(`grading failed: ${ERROR_MARKER}`));
         }
-        const output = fake.output?.(read) ?? graded(read.sessionId);
+        for (let i = 0; i < (fake.noCost?.[read.sessionId] ?? 0); i++) options.onNoCost?.();
+        const base = fake.output?.(read) ?? graded(read.sessionId);
+        const cost = fake.cost?.[read.sessionId];
+        const output =
+          cost === undefined || base.status !== 'graded'
+            ? base
+            : { ...base, estimatedCostUsd: cost };
         outputs.push(output);
         return Promise.resolve(output);
       },
@@ -607,6 +617,318 @@ describe('runGrading', () => {
       expect(text).not.toContain(LOG_MARKER);
       expect(text).not.toContain(MODEL_MARKER);
       expect(text).not.toContain(ERROR_MARKER);
+    });
+  });
+
+  describe('spending cap', () => {
+    /** Logs `session-<id>` for each id, newest first, an hour apart. */
+    async function logs(root: string, ids: string[]): Promise<string[]> {
+      const paths: string[] = [];
+      for (const [i, id] of ids.entries())
+        paths.push(await log(root, `session-${id}`, (i + 1) * HOUR));
+      return paths;
+    }
+
+    /** `{ 'session-<id>': cost }` from `{ <id>: cost }`. */
+    function costs(byId: Record<string, number>): Record<string, number> {
+      return Object.fromEntries(Object.entries(byId).map(([id, c]) => [`session-${id}`, c]));
+    }
+
+    it('PIPE-19 grades every selected Session without maxCostUsd, whatever the costs', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+      const fake = fakeSteps([a, b, c], { cost: costs({ a: 2, b: 2, c: 2 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        ...fake.steps,
+      });
+
+      expect(fake.reads).toEqual([a, b, c]);
+      expect(result.saved).toEqual(saved(['session-a', a], ['session-b', b], ['session-c', c]));
+      expect(result.estimatedCostUsd).toBe(6);
+      expect(result.notStarted).toEqual([]);
+      expect(result.answersWithoutCost).toBe(0);
+    });
+
+    it('PIPE-20 lets the Session in progress finish over the cap and starts no later Session', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = '', d = ''] = await logs(root, ['a', 'b', 'c', 'd']);
+      const fake = fakeSteps([a, b, c, d], { cost: costs({ a: 2, b: 2, c: 2, d: 2 }) });
+      const storage = createMemoryStorage();
+
+      const result = await runGrading({
+        model: MODEL,
+        storage,
+        now: NOW,
+        maxCostUsd: 3,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual(saved(['session-a', a], ['session-b', b]));
+      expect(result.notStarted).toEqual([
+        { sessionId: 'session-c', path: c },
+        { sessionId: 'session-d', path: d },
+      ]);
+      expect(result.failed).toEqual([]);
+      expect(result.estimatedCostUsd).toBe(4);
+      expect(fake.reads).toEqual([a, b]);
+      expect(fake.grades.map((g) => g.session.sessionId)).toEqual(['session-a', 'session-b']);
+      expect(await storage.isGraded('session-c')).toBe(false);
+    });
+
+    it('PIPE-21 starts no further Session once the cost reaches the cap exactly', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+      const fake = fakeSteps([a, b, c], { cost: costs({ a: 1, b: 2, c: 1 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 3,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual(saved(['session-a', a], ['session-b', b]));
+      expect(result.notStarted).toEqual([{ sessionId: 'session-c', path: c }]);
+      expect(result.estimatedCostUsd).toBe(3);
+      expect(fake.reads).toEqual([a, b]);
+    });
+
+    it('PIPE-22 with maxCostUsd 0 reads nothing and leaves every selected Session not started', async () => {
+      const root = await tempRoot();
+      const [a = '', b = ''] = await logs(root, ['a', 'b']);
+      const done = await log(root, 'session-done', 3 * HOUR);
+      const inUse = await log(root, 'session-in-use', 10 * MINUTE);
+      const old = await log(root, 'session-old', 8 * DAY);
+      const storage = createMemoryStorage();
+      await storage.save(graded('session-done'));
+      const fake = fakeSteps([old, b, done, inUse, a], { cost: costs({ a: 1, b: 1 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage,
+        now: NOW,
+        maxCostUsd: 0,
+        ...fake.steps,
+      });
+
+      expect(result.notStarted).toEqual([
+        { sessionId: 'session-a', path: a },
+        { sessionId: 'session-b', path: b },
+      ]);
+      expect(result.saved).toEqual([]);
+      expect(result.failed).toEqual([]);
+      expect(result.estimatedCostUsd).toBe(0);
+      expect(fake.reads).toEqual([]);
+      expect(fake.grades).toEqual([]);
+    });
+
+    it('PIPE-23 counts the cost of a grade_failed output toward the cap', async () => {
+      const root = await tempRoot();
+      const [a = '', b = ''] = await logs(root, ['a', 'b']);
+      const fake = fakeSteps([a, b], {
+        output: (s) =>
+          s.sessionId === 'session-a'
+            ? graded(s.sessionId, [failedSkillResult(), failedRuleFileResult()])
+            : graded(s.sessionId),
+        cost: costs({ a: 2, b: 1 }),
+      });
+      const storage = createMemoryStorage();
+
+      const result = await runGrading({
+        model: MODEL,
+        storage,
+        now: NOW,
+        maxCostUsd: 2,
+        ...fake.steps,
+      });
+
+      expect(result.failed).toEqual([{ sessionId: 'session-a', path: a, reason: 'grade_failed' }]);
+      expect(result.saved).toEqual([]);
+      expect(result.notStarted).toEqual([{ sessionId: 'session-b', path: b }]);
+      expect(result.estimatedCostUsd).toBe(2);
+      expect(await storage.isGraded('session-a')).toBe(false);
+    });
+
+    it('PIPE-24 adds nothing for a read failure or a rejected gradeSession', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = '', d = ''] = await logs(root, ['a', 'b', 'c', 'd']);
+      const fake = fakeSteps([a, b, c, d], {
+        failRead: [a],
+        failGrade: ['session-b'],
+        cost: costs({ b: 5, c: 1, d: 1 }),
+      });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 1,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual(saved(['session-c', c]));
+      expect(result.notStarted).toEqual([{ sessionId: 'session-d', path: d }]);
+      expect(result.estimatedCostUsd).toBe(1);
+      expect(result.failed).toEqual([
+        { sessionId: 'session-a', path: a, reason: 'read_failed' },
+        { sessionId: 'session-b', path: b, reason: 'grade_failed' },
+      ]);
+    });
+
+    it('PIPE-25 sums the onNoCost calls across Sessions into answersWithoutCost', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+      const fake = fakeSteps([a, b, c], {
+        output: (s) =>
+          s.sessionId === 'session-b'
+            ? graded(s.sessionId, [failedSkillResult()])
+            : graded(s.sessionId),
+        noCost: costs({ a: 2, b: 1 }),
+      });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual(saved(['session-a', a], ['session-c', c]));
+      expect(result.failed).toEqual([{ sessionId: 'session-b', path: b, reason: 'grade_failed' }]);
+      expect(result.answersWithoutCost).toBe(3);
+    });
+
+    it('PIPE-26 adds nothing for an output without estimatedCostUsd or a skipped output', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = '', d = ''] = await logs(root, ['a', 'b', 'c', 'd']);
+      const fake = fakeSteps([a, b, c, d], {
+        output: (s) => (s.sessionId === 'session-a' ? skipped(s.sessionId) : graded(s.sessionId)),
+        cost: costs({ c: 1, d: 1 }),
+      });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 1,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual([
+        { sessionId: 'session-a', path: a, status: 'skipped' },
+        ...saved(['session-b', b], ['session-c', c]),
+      ]);
+      expect(result.notStarted).toEqual([{ sessionId: 'session-d', path: d }]);
+      expect(result.estimatedCostUsd).toBe(1);
+    });
+
+    it('PIPE-27 lists a Session id found in two project folders once when the cap is reached', async () => {
+      const root = await tempRoot();
+      const a = await log(root, 'session-a', HOUR);
+      const newerCopy = await log(root, 'session-x', 2 * HOUR, { project: 'project-b' });
+      const olderCopy = await log(root, 'session-x', 3 * HOUR, { project: 'project-c' });
+      const fake = fakeSteps([olderCopy, a, newerCopy], { cost: costs({ a: 3, x: 1 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 3,
+        ...fake.steps,
+      });
+
+      expect(result.notStarted).toEqual([{ sessionId: 'session-x', path: newerCopy }]);
+      expect(result.failed).toEqual([]);
+      expect(result.saved).toEqual(saved(['session-a', a]));
+      expect(fake.reads).toEqual([a]);
+    });
+
+    it('PIPE-28 grades a Session left not started in a later run on the same storage', async () => {
+      const root = await tempRoot();
+      const [a = '', b = ''] = await logs(root, ['a', 'b']);
+      const storage = createMemoryStorage();
+      const first = fakeSteps([a, b], { cost: costs({ a: 1, b: 1 }) });
+
+      const run1 = await runGrading({
+        model: MODEL,
+        storage,
+        now: NOW,
+        maxCostUsd: 1,
+        ...first.steps,
+      });
+
+      expect(run1.saved).toEqual(saved(['session-a', a]));
+      expect(run1.notStarted).toEqual([{ sessionId: 'session-b', path: b }]);
+      expect(await storage.isGraded('session-b')).toBe(false);
+
+      const second = fakeSteps([a, b], { cost: costs({ a: 1, b: 1 }) });
+      const run2 = await runGrading({ model: MODEL, storage, now: NOW, ...second.steps });
+
+      expect(second.reads).toEqual([b]);
+      expect(run2.saved).toEqual(saved(['session-b', b]));
+      expect(run2.notStarted).toEqual([]);
+      expect(await storage.isGraded('session-b')).toBe(true);
+    });
+
+    it('PIPE-29 puts only Session ids and paths in notStarted', async () => {
+      const root = await tempRoot();
+      const [a = '', b = ''] = await logs(root, ['a', 'b']);
+      const fake = fakeSteps([a, b], { cost: costs({ a: 1, b: 1 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 1,
+        ...fake.steps,
+      });
+
+      expect(result.notStarted).toHaveLength(1);
+      expect(Object.keys(result.notStarted[0] ?? {}).sort()).toEqual(['path', 'sessionId']);
+      const text = JSON.stringify(result);
+      expect(text).not.toContain(LOG_MARKER);
+      expect(text).not.toContain(MODEL_MARKER);
+      expect(text).not.toContain(ERROR_MARKER);
+    });
+
+    it('PIPE-30 compares the cap in whole cents, so 0.7 + 0.1 reaches a 0.8 cap', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+      const fake = fakeSteps([a, b, c], { cost: costs({ a: 0.7, b: 0.1, c: 0.01 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 0.8,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual(saved(['session-a', a], ['session-b', b]));
+      expect(result.notStarted).toEqual([{ sessionId: 'session-c', path: c }]);
+    });
+
+    it('PIPE-31 compares the cap in whole cents, so 79 cents does not reach a 0.8 cap', async () => {
+      const root = await tempRoot();
+      const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+      const fake = fakeSteps([a, b, c], { cost: costs({ a: 0.7, b: 0.094, c: 0.01 }) });
+
+      const result = await runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        maxCostUsd: 0.8,
+        ...fake.steps,
+      });
+
+      expect(result.saved).toEqual(saved(['session-a', a], ['session-b', b], ['session-c', c]));
+      expect(result.notStarted).toEqual([]);
+      expect(result.estimatedCostUsd).toBeCloseTo(0.804, 10);
     });
   });
 });
