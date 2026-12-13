@@ -212,6 +212,12 @@ describe('mock Grader outputs', () => {
     }
   });
 
+  it('DATA-10: the Mock Report gives the estimated cost of each graded Session', () => {
+    const { conditions } = mockReport();
+    expect(conditions.gradedSessionIds).toEqual([S1, S2]);
+    expect(conditions.gradedSessionCostsUsd).toEqual([0.31, 0.47]);
+  });
+
   it('DATA-09: the Mock Report merges problems across Sessions', () => {
     const { skills, subagents, ruleFiles } = mockReport();
     const grilling = skills.find((s) => s.name === 'example-plugin:grilling');

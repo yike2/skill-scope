@@ -498,4 +498,29 @@ describe('UploadDetails', () => {
     cleanup();
     expect(value(show(graded([skill('one')])), 'Usage')).toBe('none');
   });
+
+  it('UPD-16: a graded output shows its estimated cost right after Usage', () => {
+    const shown = show({ ...graded([skill('one')]), estimatedCostUsd: 0.47 });
+    expect(value(shown, 'Estimated cost')).toBe('$0.47');
+    const [usage] = terms(shown, 'Usage');
+    const next = usage?.nextElementSibling?.nextElementSibling;
+    expect(next?.tagName).toBe('DT');
+    expect((next?.textContent ?? '').trim()).toBe('Estimated cost');
+  });
+
+  it('UPD-17: a graded output without estimatedCostUsd shows $0.00', () => {
+    expect(value(show(graded([skill('one')])), 'Estimated cost')).toBe('$0.00');
+  });
+
+  it('UPD-18: a skipped output shows no estimated cost', () => {
+    const shown = show({
+      status: 'skipped',
+      sessionId: SESSION_ID,
+      reason: 'session_too_long',
+      chars: 612480,
+      limit: 400000,
+    });
+    expect(hasTerm(shown, 'Estimated cost')).toBe(false);
+    expect(text(shown)).not.toContain('Estimated cost');
+  });
 });

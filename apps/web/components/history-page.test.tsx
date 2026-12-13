@@ -72,6 +72,23 @@ const UA = upload(ID_A, 'work-laptop', WORK_TIME, graded(ID_A, REASON_A));
 const UB = upload(ID_B, 'work-laptop', WORK_TIME, skipped(ID_B));
 const UC = upload(ID_C, null, REVOKED_TIME, graded(ID_C, REASON_C));
 
+const ID_D = 'dddddddd-0000-4000-8000-00000000000d';
+const TOTAL =
+  'Estimated cost of these Sessions: $0.78. It is the API price of the tokens; with a Claude subscription it is not money charged.';
+// Graded at $0.31 and $0.47, skipped, and graded with no estimatedCostUsd (saved before it existed).
+const COSTED: [Upload, string][] = [
+  [
+    upload(ID_A, 'work-laptop', WORK_TIME, { ...graded(ID_A, REASON_A), estimatedCostUsd: 0.31 }),
+    '$0.31',
+  ],
+  [
+    upload(ID_C, null, REVOKED_TIME, { ...graded(ID_C, REASON_C), estimatedCostUsd: 0.47 }),
+    '$0.47',
+  ],
+  [UB, '$0.00'],
+  [upload(ID_D, 'work-laptop', REVOKED_TIME, graded(ID_D, REASON_A)), '$0.00'],
+];
+
 type Handler = () => Promise<Response>;
 
 let replace: Mock<(url: string) => void>;
@@ -366,5 +383,46 @@ describe('HistoryPage', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('HIST-14: the total estimated cost of the uploads, with the note that it is an estimate', async () => {
+    serve(COSTED.map(([item]) => item));
+    await renderPage();
+    const total = Array.from(document.querySelectorAll('p')).filter((p) => p.textContent === TOTAL);
+    expect(total).toHaveLength(1);
+    const [paragraph] = total;
+    if (paragraph === undefined) throw new Error('no total paragraph');
+    const amount = within(paragraph).getByText('$0.78', { exact: true });
+    expect(amount.closest('.tabular-nums')).not.toBeNull();
+  });
+
+  it('HIST-15: each row shows its estimated cost in a right-aligned column', async () => {
+    serve(COSTED.map(([item]) => item));
+    await renderPage();
+    const header = screen.getByRole('columnheader', { name: 'Estimated cost' });
+    expect(header.className).toContain('text-right');
+    for (const [item, amount] of COSTED) {
+      const row = rowOf(item.sessionId);
+      const shown = within(row).getByText(amount, { exact: true });
+      expect(shown.closest('.tabular-nums'), item.sessionId).not.toBeNull();
+      const aligned = shown.closest('.text-right');
+      expect(aligned !== null && row.contains(aligned), item.sessionId).toBe(true);
+      const label = within(row).getByText('Estimated cost', { exact: true });
+      expect(label.className, item.sessionId).toContain('md:hidden');
+    }
+  });
+
+  it('HIST-16: no total in the empty or the failed state', async () => {
+    serve([]);
+    await renderPage();
+    expect(screen.getByText(EMPTY_NOTE)).toBeDefined();
+    expect(document.body.textContent ?? '').not.toContain('Estimated cost of these Sessions');
+    cleanup();
+
+    uploadsHandler = () =>
+      Promise.resolve(answer(500, { error: { code: 'x', message: 'answered 500' } }));
+    await renderPage();
+    expect(screen.getByRole('alert').textContent).toBe(LOAD_ERROR);
+    expect(document.body.textContent ?? '').not.toContain('Estimated cost of these Sessions');
   });
 });

@@ -182,6 +182,17 @@ describe('Upload history mock', () => {
     await expectError(getUploads(value), 401, 'unauthorized');
   });
 
+  it('UPL-12: the graded uploads carry made-up estimated costs and the skipped one none', async () => {
+    const uploads = await fullUploads();
+    const s1 = uploadOf(uploads, S1).output;
+    const s2 = uploadOf(uploads, S2).output;
+    const s3 = uploadOf(uploads, S3).output;
+    expect(s1.status === 'graded' && s1.estimatedCostUsd).toBe(0.31);
+    expect(s2.status === 'graded' && s2.estimatedCostUsd).toBe(0.47);
+    expect(s3.status).toBe('skipped');
+    expect('estimatedCostUsd' in s3).toBe(false);
+  });
+
   describe('production', () => {
     afterEach(() => {
       vi.unstubAllEnvs();

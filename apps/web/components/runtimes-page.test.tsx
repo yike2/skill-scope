@@ -642,4 +642,14 @@ describe('RuntimesPage', () => {
     expect(runtimeNames()).toEqual(['new-laptop', 'work-laptop', 'home-desktop']);
     expectGets(2);
   });
+
+  it('RTPAGE-26: a done request shows its estimated cost with the counts', async () => {
+    serve([WORK, HOME], [WAITING, RUNNING, DONE, FAILED]);
+    await renderPage();
+    const result = within(requestRow(2)).getByText(
+      '12 graded, 3 skipped, 1 failed, 15 uploaded, estimated cost $1.84',
+      { exact: true },
+    );
+    expect(result.className).toContain('tabular-nums');
+  });
 });

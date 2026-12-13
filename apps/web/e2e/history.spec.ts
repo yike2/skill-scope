@@ -213,3 +213,16 @@ test.describe('with a dark system colour scheme', () => {
     expect(Math.round(wideBox.x + wideBox.width)).toBe(1280);
   });
 });
+
+test('E2E-15: the estimated cost of each Session and their total', async ({ page }) => {
+  await logIn(page, 'full@example.com');
+  await openHistory(page);
+
+  await expect(page.getByText('Estimated cost of these Sessions: $0.78.')).toBeVisible();
+  await expect(rowOf(page, S2).getByText('$0.47', { exact: true })).toBeVisible();
+  await expect(rowOf(page, S3).getByText('$0.00', { exact: true })).toBeVisible();
+
+  const panel = await openPanel(page, S2);
+  await expect(panel.getByText('Estimated cost', { exact: true })).toBeVisible();
+  await expect(panel.getByText('$0.47', { exact: true })).toBeVisible();
+});
