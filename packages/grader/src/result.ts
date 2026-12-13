@@ -7,6 +7,8 @@ export interface GradeOptions {
   callModel?: ModelCall;
   /** Default 400_000. */
   maxSessionChars?: number;
+  /** Called once for each model answer without a usable cost (`costUsd` absent), so the caller can report it. */
+  onNoCost?: () => void;
 }
 
 /** One plain function per way of reaching a model. Rejects when the call fails. */
@@ -45,6 +47,12 @@ export interface GradedSession {
   grader: { model: string; promptVersion: string };
   /** Summed per model over every call that returned. */
   usage: ModelUsage[];
+  /**
+   * Estimated cost in US dollars, summed over every call that returned (the API price of the
+   * tokens, not money charged with a subscription). The Grader always sets it; absent only in
+   * outputs saved before it existed, and then read as 0.
+   */
+  estimatedCostUsd?: number;
   results: EvaluationResult[];
 }
 

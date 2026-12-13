@@ -574,6 +574,7 @@ describe('calls and results', () => {
       sessionId: 'session-1',
       grader: { model: MODEL, promptVersion },
       usage: [],
+      estimatedCostUsd: 0,
       results: [],
     });
   });
