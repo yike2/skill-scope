@@ -29,7 +29,7 @@ Each Skill author has their own account and sees only their own results. There a
 
 **US1 · Install once, grade when I choose**
 As a Skill author who codes with Claude Code or Codex every day, I want to connect my machine once and then start grading whenever I choose, from the command line or from the web page, so that I keep working as usual and still see how my skills and rules perform.
-- [ ] I register on the web page with an email and a password, create a token for my machine there, and one command installs Skill Scope and connects it with that token.
+- [ ] I register on the web page with an email and a password, and one command installs Skill Scope and connects my machine: I authorize it on a web page the command opens, or create a token for it on the web page and give it that token.
 - [ ] It finds the agents installed on my machine and their session logs without manual configuration.
 - [ ] One command, or one button on the web page, grades my recent sessions, newest first: by default those from the last 7 days, at most 20 per run; I can change both limits.
 - [ ] A session whose log changed in the last 30 minutes is skipped in that run, because it may still be in use; I can change this time.
@@ -70,7 +70,7 @@ As a Skill author, I want to choose the model used for grading and cap the spend
 - Runtime connected mode data-flow sequence diagram (connecting to the server, then collecting data, grading and uploading): [archify/skill-scope-runtime-sequence](archify/skill-scope-runtime-sequence/index.html)
 - Two run modes:
   - **Local mode**: the user starts grading manually through the CLI; the CLI calls Skill Scope's grading pipeline (session selection, Session Reader, Grader, storage), enforces the spending cap, results stay local, and no background process is needed.
-  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The user creates a token for the machine on the web page and gives it to the CLI; the daemon stays connected to the server. Grading can also be started from the web page: the server passes the request to the daemon, which grades on the machine and then uploads every result in the local store that it has not uploaded yet.
+  - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The user connects the machine from the CLI by authorizing it on a web page the CLI opens, or by creating a token for the machine on the web page and giving it to the CLI; the daemon stays connected to the server. Grading can also be started from the web page: the server passes the request to the daemon, which grades on the machine and then uploads every result in the local store that it has not uploaded yet.
 - Grading runs on the user's machine and raw sessions never leave it; the server receives only evaluation results and excerpts the user approved.
 - Grading is started by hand, from the CLI or from the web page, and starting it is the user's consent to grade the selected sessions; the daemon never starts grading on its own. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
 - Each graded session's id is recorded so that it is never graded twice. That record and the evaluation results are kept through a storage interface (has this session been graded; save its evaluation results, which marks it graded).

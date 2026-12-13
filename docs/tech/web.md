@@ -1,6 +1,6 @@
 # Web
 
-`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, creates a Runtime token for each machine, starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. The web UI is built first over a mock API in the route handlers (1.10); the real server later replaces the handlers without changing the pages. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (PRD §5); #47 decides which fields of a Grader output may be uploaded (1.5).
+`apps/web` is the server and the web UI in one Next.js app. A Skill author registers, connects each machine (by authorizing it in the browser or with a Runtime token), starts grading on a connected Runtime, and reads the Evaluation Results that their own Runtimes uploaded. The pages call only the JSON API in this doc, so the pages and the API can be built apart against it. The web UI is built first over a mock API in the route handlers (1.10); the real server later replaces the handlers without changing the pages. Raw Sessions never reach the server: it receives only Evaluation Results and excerpts the user approved (PRD §5); #47 decides which fields of a Grader output may be uploaded (1.5).
 
 ## 1. Functional Definition
 
@@ -8,8 +8,9 @@
 
 | Does | Does not |
 | ---- | -------- |
+| Show a public landing page at `/` | Pricing, analytics or a docs site |
 | Register and log in Skill authors with an email and a password | Teams, roles, sharing, password reset or email verification |
-| Create, list and revoke Runtime tokens; show whether each Runtime is online | Install, start or update the CLI or the daemon |
+| Create, list and revoke Runtime tokens; authorize a machine from the browser (1.3); show whether each Runtime is online | Install, start or update the CLI or the daemon |
 | Start a grading run on an online Runtime and show its status | Grade, read Sessions or call a model: the Runtime does that on the user's machine |
 | Accept uploads of Grader outputs from a Runtime, at most once per Session | Accept uploads from the browser; take raw Session content |
 | Show the Evaluation Results built by `buildReport` from `@skill-scope/report` | Compare versions, filter, rank, or show live per-Session progress |
@@ -20,17 +21,35 @@
 - A user registers with an email and a password of 8 to 72 bytes in UTF-8 (bcrypt reads only the first 72 bytes). The email is trimmed of surrounding whitespace and must contain an `@`, otherwise register answers `400 bad_request` naming `email`; the trimmed email is stored and compared in lower case and is unique. Passwords are hashed with bcrypt (cost 12) and never logged or returned.
 - Register and login set a login JWT (HS256, signed with `AUTH_SECRET`, `sub` = user id, expires after 30 days) in the `skill_scope_login` cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`. Logout clears the cookie. Changing `AUTH_SECRET` logs everyone out.
 - A failed login answers `401` with one message whether or not the email is registered.
-- Every page except `/login` and `/register`, and every API route except register and login, needs a valid login cookie. A page without one redirects to `/login`; an API route answers `401`.
+- Every page except `/`, `/login` and `/register`, and every API route except register, login and the two CLI routes of the browser authorization (1.3), needs a valid login cookie. A page without one redirects to `/login?next=<path and query>`; after login or register the page goes to `next` when it is a same-site relative path (`safeNext`: starts with one `/`, no `\`, no control characters or spaces, and still a path on the site once dot segments are resolved), otherwise to `/results`. An API route answers `401`.
 - Every query is scoped to the logged-in user. Another user's Runtime or grading request answers `404`, never `403`, so its id is not revealed.
 - Until the real server exists, these routes are mocked; 1.10 says how the mock differs.
 
 ### 1.3 Runtimes and Tokens
 
-- A Runtime is created on the web page with a name of 1–100 characters after trimming. The API answers its token once, in that response only.
+- A Runtime is created on the web page with a name of 1–100 characters after trimming, with no control or format character (`/[\p{Cc}\p{Cf}]/u`, so no terminal escapes or invisible direction marks). The API answers its token once, in that response only.
 - A token is `ssr_` followed by 32 random bytes in base64url. The server stores only its SHA-256 hash.
 - The daemon sends the token as `Authorization: Bearer <token>` on the upload request and on the WebSocket upgrade. An unknown or revoked token answers `401`.
 - Revoking deletes the Runtime row: its token stops working, a grading request still `waiting` or `running` on it becomes `failed` with `Runtime revoked`, and then its open WebSocket is closed with code `4401`. Outputs it uploaded are kept.
 - A Runtime is online while its WebSocket is open. A second connection with the same token closes the first with code `4409`.
+
+#### Browser authorization
+
+A machine can also be connected without copying a token, by the device authorization flow of RFC 8628. The flow is RFC 8628's, the wire format is not: bodies are JSON and camelCase like the rest of 3.1, and there is no `slow_down`.
+
+1. The CLI creates an authorization request with the Runtime name (`POST /api/authorizations`) and gets a device code, which it keeps secret, and a user code.
+2. The CLI prints the user code and opens `/authorize?code=<user code>` in the browser.
+3. The logged-in user checks the Runtime name and the code on the page and clicks Authorize or Deny.
+4. The CLI polls with the device code (`POST /api/authorizations/token`) and receives the Runtime token once, with the email of the account that authorized it.
+
+- **User code**: 8 letters from the RFC 8628 alphabet `BCDFGHJKLMNPQRSTVWXZ` (no vowels, so no words and no `0`/`O` or `1`/`I` confusion), shown and stored as `XXXX-XXXX`, e.g. `WDJB-MJHT`: 20^8 ≈ 2.6 × 10^10 codes. Each letter is drawn with `randomInt` from `node:crypto`; a code is drawn again while any stored request, expired, used or denied included, already has it, so a user code always names one request.
+- **User code input** (`normaliseUserCode`): input with any non-ASCII character is malformed (so `ſ` cannot upper-case into `S`); otherwise it is upper-cased and whitespace and `-` are removed, and the result must be 8 letters of the alphabet. `wdjb mjht`, `WDJBMJHT` and ` wdjb-mjht ` are accepted; vowels, digits, 7 or 9 letters and non-ASCII letters are malformed.
+- **Device code**: 32 random bytes in base64url. It is never sent to the page.
+- **Expiry and interval**: a request expires 600 seconds (10 minutes) after it was created, for authorizing and for collecting the token alike; it is expired when the time is at or past `expiresAt`. The CLI is told to poll every 5 seconds.
+- **Runtime name**: the Runtime name rule above; stored trimmed and shown as plain text.
+- **Statuses**: a request is stored as `pending`, `authorized`, `denied` or `used`. The answered status adds `expired`: `used` and `denied` are final and answered as they are; otherwise an expired request answers `expired`; otherwise `pending` or `authorized`.
+- **Ownership**: a `pending` request belongs to no one, so any logged-in user with its user code can read it. Authorize or Deny binds it to the logged-in user; a bound request answers `404` to every other user. Authorize or Deny on a request that is no longer pending and unexpired changes nothing and answers its current state with `200`. Loading a page or a `GET` never changes a request: Authorize and Deny are `POST` only.
+- **Token**: created when the CLI collects it, the same kind as a token created on the web page, and answered once together with the email of the account that authorized the request, in an answer with `Cache-Control: no-store` so no cache keeps it; the request becomes `used` in the same step. On the real server collecting creates the Runtime with the name and the user and stores only the token hash. The page never sees the device code or the token.
 
 ### 1.4 Grading Requests
 
@@ -67,16 +86,18 @@ The options are the CLI's `grade` options with the same defaults and rules (`doc
 
 | Path | Shows |
 | ---- | ----- |
-| `/register`, `/login` | The forms; on success, go to `/` |
-| `/` | Skills, Subagents and Rule Files from the `Report` in one table grouped by kind, each with its Sessions, counts per label and number of problems; when there are none yet, a note that results appear after the first grading run |
-| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: a breadcrumb back to `/`, a properties panel (kind, Sessions, counts per label, problems) and each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion); a name not in the `Report` says so |
+| `/` | Public landing page: the hero, the `ReportList` over the mock Report as a non-interactive picture, how it works, the privacy promise, a GitHub link. The header shows Log in and Register without the login cookie, and Open Evaluation Results with it |
+| `/register`, `/login` | The forms; on success, go to `next` (1.2), or `/results` |
+| `/results` | Skills, Subagents and Rule Files from the `Report` in one table grouped by kind, each with its Sessions, counts per label and number of problems; when there are none yet, a note that results appear after the first grading run |
+| `/skills/[name]`, `/subagents/[name]` | One Skill or Subagent: a breadcrumb back to `/results`, a properties panel (kind, Sessions, counts per label, problems) and each problem with its quote and occurrences (Session id, labels, reason, cause, suggestion); a name not in the `Report` says so |
 | `/rule-files?path=<path>` | One Rule File, as above, including a path not in the `Report`. The path is a query parameter because it holds `/` |
 | `/runtimes` | The Runtimes with online status, created time and last upload; create one (its token shown once, with the command to connect); revoke one; start grading on an online one with the model and the limits; the latest grading requests with their status, refreshed every 3 seconds while one is `waiting` or `running` |
+| `/authorize` | Needs login. With `?code=`, the request's Runtime name and code with Authorize and Deny, or its state (authorized, denied, expired, already used, unknown code, malformed code); without a code, a field to type it (1.3) |
 | `/history` | Upload history: every stored output, newest first, with its Session id, status, Runtime name and upload time; each opens to show the stored output in full (PRD US2) |
 
 The Evaluation Result pages read `GET /api/report` in the browser and go to `/login` on `401`.
 
-Every page except `/login` and `/register` sits in the app shell: a sidebar with the product name, Evaluation Results, a System / Light / Dark theme switch kept in the browser (`localStorage`; the shadcn sidebar also sets a `sidebar_state` UI cookie), the user's email from `GET /api/auth/me` and Log out. Every page, login and register included, follows the system colour scheme until a choice is saved. Labels show as readable text (`not applicable`, not `not_applicable`). How the pages look is set by the [`web-design` skill](../../.claude/skills/web-design/SKILL.md), not restated here.
+Every page except `/`, `/login`, `/register` and `/authorize` sits in the app shell: a sidebar with the product name, Evaluation Results, a System / Light / Dark theme switch kept in the browser (`localStorage`; the shadcn sidebar also sets a `sidebar_state` UI cookie), the user's email from `GET /api/auth/me` and Log out. Every page, the landing, login, register and authorization pages included, follows the system colour scheme until a choice is saved. Labels show as readable text (`not applicable`, not `not_applicable`). How the pages look is set by the [`web-design` skill](../../.claude/skills/web-design/SKILL.md), not restated here.
 
 The web UI has no upload form: only a Runtime uploads. Every field of a Grader output, a Rule File path and a Runtime name is rendered as plain text: no HTML or Markdown rendering, because it is model-written or local text that may carry injected markup.
 
@@ -88,7 +109,7 @@ Every error answers `{ "error": { "code": string, "message": string } }`.
 | ------ | ---- | ---- |
 | 400 | `bad_request` | A body or query that fails its checks; the message names the field |
 | 401 | `unauthorized` | No valid login cookie, Runtime token or password |
-| 404 | `not_found` | An id that does not exist or belongs to another user; any mocked route in a production build (1.10) |
+| 404 | `not_found` | An id or user code that does not exist or belongs to another user; any mocked route in a production build (1.10) |
 | 409 | `email_taken` | Register with an email that is already registered |
 | 409 | `runtime_offline`, `run_in_progress` | Starting a grading request (1.4) |
 | 413 | `payload_too_large` | An upload over 5 MB, or any other body over 1 MB |
@@ -144,16 +165,18 @@ The partial unique index backs `run_in_progress` (1.4), so two starts at once ca
 
 ### 1.10 Mock API
 
-Until the real server exists, the auth routes and `GET /api/report` are a mock in the Next.js route handlers, so the pages can be built and tested against the API of 3.1. The mock is for local development only: its test accounts are public default credentials (`docs/dev/security.md`, A02). In a production build (`NODE_ENV=production`, as `next build` makes) every mock route answers `404 not_found`, so no one can log in with them, and the app is not deployed until the real server exists.
+Until the real server exists, the auth routes, the browser authorization routes and `GET /api/report` are a mock in the Next.js route handlers, so the pages can be built and tested against the API of 3.1. The mock is for local development only: its test accounts are public default credentials (`docs/dev/security.md`, A02). In a production build (`NODE_ENV=production`, as `next build` makes) every mock route answers `404 not_found`, so no one can log in with them, and the app is not deployed until the real server exists.
 
-- Mocked routes: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`. Each `app/api/auth/*/route.ts` delegates to `register`, `login`, `logout` or `me` in `src/mock/auth.ts`, which answers the shapes of 3.1 and the errors of 1.8. `GET /api/report`: `app/api/report/route.ts` delegates to `report` in `src/mock/report.ts`, which answers `buildReport` over the mock Grader outputs of the logged-in user.
+- Mocked routes: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`. Each `app/api/auth/*/route.ts` delegates to `register`, `login`, `logout` or `me` in `src/mock/auth.ts`, which answers the shapes of 3.1 and the errors of 1.8. `GET /api/report`: `app/api/report/route.ts` delegates to `report` in `src/mock/report.ts`, which answers `buildReport` over the mock Grader outputs of the logged-in user. The five browser authorization routes of 3.1: each `app/api/authorizations/**/route.ts` delegates to `createAuthorization`, `pollToken`, `readAuthorization`, `authorize` or `deny` in `src/mock/authorizations.ts`, which applies the rules of 1.3; the page routes use `requireUser` from `src/mock/auth.ts`.
 - Mock Grader outputs: `src/mock/grade-outputs.ts`, made up for the mock and holding no real Session content. `full@example.com` and users registered on the page get them, `empty@example.com` none. They include a Skill that was never relevant, a Rule File instruction that does not apply, `cannot_judge` results, a Grader failure, a skipped Session and a field holding HTML.
 - Test accounts: `src/mock/test-accounts.json`, an array of `{ id, email, password, createdAt }` with fixed ids and times. It is committed and only read (imported as a JSON module). The passwords are plain text: public test values committed on purpose. `full@example.com` and `empty@example.com` are there.
 - Users registered on the page and the logins are kept in memory, in one object on `globalThis` shared by all route handlers. A restart forgets them and logs everyone out. Nothing is written to a file.
+- Authorization requests are kept in memory the same way, in their own object on `globalThis`, keyed by device code. Expired requests are not pruned; a restart forgets them. Collecting a token creates no Runtime and keeps no copy of the token, since no Runtime store exists yet.
+- The landing page renders the mock Grader outputs through `buildReport` as a picture, also in a production build; only the mock routes answer `404` there.
 - Register applies the email and password rules of 1.2 and answers `409 email_taken` for an email a test account or a registered user has. Login trims and lower-cases the email but applies neither rule: a malformed email or a wrong-length password is just a failed login (`401`, one message).
 - The `skill_scope_login` cookie holds a random login id (`crypto.randomUUID()`) instead of the JWT of 1.2, so it carries no user id and stops working on logout or restart. Its attributes are those of 1.2 plus `Max-Age=2592000` (30 days, the JWT expiry); logout clears it with the same attributes and `Max-Age=0`. WebKit may refuse a `Secure` cookie on `http://localhost`, so browser tests use Chromium.
-- The login check in `proxy.ts` (`loginCheck` in `src/login-check.ts`) redirects every page other than `/login` and `/register` to `/login` when the cookie is missing or empty. It checks only that the cookie is there, so it holds no mock state and stays when the real server replaces the mock. A stale cookie still reaches `/`, whose `GET /api/report` answers `401`, and the page then goes to `/login`.
-- Not mocked: bcrypt, the JWT, Postgres, `413 payload_too_large` and the `500 internal` wrapper of 1.8.
+- The login check in `proxy.ts` (`loginCheck` in `src/login-check.ts`) redirects every page other than `/`, `/login` and `/register` to `/login?next=<path and query>` when the cookie is missing or empty. It checks only that the cookie is there, so it holds no mock state and stays when the real server replaces the mock. A stale cookie still reaches `/results`, whose `GET /api/report` answers `401`, and the page then goes to `/login`. The landing page reads the cookie on the server by the same rule, so a stale cookie also shows Open Evaluation Results on `/`.
+- Not mocked: bcrypt, the JWT, Postgres, `413 payload_too_large` and the `500 internal` wrapper of 1.8; for the browser authorization, poll-interval enforcement (`slow_down`), rate limits and a configured base URL (`verificationUri` is built from the request's origin).
 
 ## 2. Internal Flow
 
@@ -192,6 +215,11 @@ All bodies are JSON. Times are ISO 8601 strings in UTC.
 | `POST /api/auth/login` | none | `Credentials` | `200 { user: User }`, sets the cookie |
 | `POST /api/auth/logout` | cookie | none | `204`, clears the cookie |
 | `GET /api/auth/me` | cookie | none | `200 { user: User }` |
+| `POST /api/authorizations` | none (CLI) | `{ name: string }` | `201 NewAuthorization` |
+| `POST /api/authorizations/token` | device code in the body (CLI) | `{ deviceCode: string }` | `200 TokenPoll` |
+| `GET /api/authorizations/:userCode` | cookie | none | `200 { authorization: Authorization }` |
+| `POST /api/authorizations/:userCode/authorize` | cookie | none | `200 { authorization: Authorization }` |
+| `POST /api/authorizations/:userCode/deny` | cookie | none | `200 { authorization: Authorization }` |
 | `GET /api/runtimes` | cookie | none | `200 { runtimes: Runtime[] }`, newest first |
 | `POST /api/runtimes` | cookie | `{ name: string }` | `201 { runtime: Runtime, token: string }` |
 | `DELETE /api/runtimes/:id` | cookie | none | `204` |
@@ -215,6 +243,29 @@ interface User {
   email: string;
   createdAt: string;
 }
+
+type AuthorizationStatus = 'pending' | 'authorized' | 'denied' | 'expired' | 'used';
+
+/** What the page sees: never the device code or a token. */
+interface Authorization {
+  userCode: string; // XXXX-XXXX
+  name: string; // the Runtime name the CLI sent
+  status: AuthorizationStatus;
+  expiresAt: string;
+}
+
+interface NewAuthorization {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string; // <origin>/authorize
+  verificationUriComplete: string; // <origin>/authorize?code=<userCode>
+  expiresIn: number; // seconds, 600
+  interval: number; // seconds, 5
+}
+
+type TokenPoll =
+  | { status: 'pending' | 'denied' | 'expired' | 'used' }
+  | { status: 'authorized'; token: string; email: string }; // email of the account that authorized it
 
 interface Runtime {
   id: string;
@@ -255,7 +306,13 @@ interface UploadResult {
 }
 ```
 
-These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. It currently holds `Credentials`, `User` and `ErrorBody` (the error body of 1.8); the others are added with the routes that use them. Where the daemon keeps its copy of the messages belongs to the daemon's design.
+Browser authorization answers (rules in 1.3, errors in the 1.8 shape):
+
+- Create: a body that is not a JSON object answers `400` naming the body; a `name` that is missing, not a string or breaks the Runtime name rule of 1.3 answers `400` naming `name`.
+- Poll: a body that is not a JSON object, or a `deviceCode` that is not a string, answers `400`; an unknown device code (a user code sent as one included) answers `404`; otherwise `200` with the answered status. Only the `authorized` answer holds the token and the email, and carries `Cache-Control: no-store`; the request becomes `used`, so a second poll answers `used`.
+- Page routes: no valid login cookie answers `401`; a `:userCode` that `normaliseUserCode` rejects answers `400` naming `code`; no request with that code, or one bound to another user, answers `404`. Only `POST` is exported for Authorize and Deny, so a `GET` to them answers `405`.
+
+These types live in `apps/web/src/api.ts`, used by the pages and the route handlers. It currently holds `Credentials`, `User`, `ErrorBody` (the error body of 1.8), `AuthorizationStatus`, `Authorization`, `NewAuthorization` and `TokenPoll`; the others are added with the routes that use them. Where the daemon keeps its copy of the messages belongs to the daemon's design.
 
 ### 3.2 Runtime WebSocket
 
@@ -290,21 +347,23 @@ type DaemonMessage =
 | `src/server/grading-requests.ts` | Option checks, status changes, start-up cleanup |
 | `src/server/uploads.ts` | Shape check of `GradeOutput`, at-most-once store, Upload history |
 | `src/server/socket.ts` | Online Runtimes, sending `grade`, handling daemon messages |
-| `app/api/**/route.ts` | One thin route handler per row of 3.1; for now the auth and report handlers delegate to the mock (1.10) |
-| `app/**/page.tsx` | The pages of 1.7. The signed-in pages live in the `app/(signed-in)/` route group, whose `layout.tsx` adds `AppShell`; `app/layout.tsx` imports the `@fontsource-variable` fonts and adds the `ThemeProvider` |
+| `app/api/**/route.ts` | One thin route handler per row of 3.1; for now the auth, browser authorization and report handlers delegate to the mock (1.10) |
+| `app/**/page.tsx` | The pages of 1.7. The signed-in pages live in the `app/(signed-in)/` route group, whose `layout.tsx` adds `AppShell`, with the list at `app/(signed-in)/results/`; `app/layout.tsx` imports the `@fontsource-variable` fonts and adds the `ThemeProvider`. `app/page.tsx` is the landing page and reads the login cookie on the server; `app/authorize/page.tsx` renders `AuthorizeCard`; `/login` and `/register` read `next` on the server and pass it through `safeNext` |
 | `app/globals.css` | The light and dark theme tokens of the `web-design` skill |
-| `proxy.ts` | Runs `loginCheck` on every page request: the redirect to `/login` (1.2) |
+| `proxy.ts` | Runs `loginCheck` on every page request: the redirect to `/login?next=…` (1.2) |
 | `src/login-check.ts` | `loginCheck` and `LOGIN_COOKIE` |
-| `src/mock/auth.ts`, `src/mock/test-accounts.json`, `src/mock/report.ts`, `src/mock/grade-outputs.ts` | The mock auth API, its test accounts, the mock `GET /api/report` and its Grader outputs (1.10) |
+| `src/safe-next.ts` | `safeNext` (the `next` value when it is a same-site relative path, otherwise `/results`) and `RESULTS_PATH`; no Node or Next.js imports, so client code may use it |
+| `src/user-code.ts` | `normaliseUserCode` and `USER_CODE_ALPHABET` (1.3); client-safe, while drawing codes stays in the mock because it needs `node:crypto` |
+| `src/mock/auth.ts`, `src/mock/test-accounts.json`, `src/mock/report.ts`, `src/mock/grade-outputs.ts`, `src/mock/authorizations.ts` | The mock auth API, its test accounts, the mock `GET /api/report` and its Grader outputs, and the mock browser authorization API (1.10) |
 | `src/report-view.ts` | `findObject` (a Skill or Subagent by name, a Rule File by path), `labelCounts` (the counts per field as the default Markdown lists them, without `cannot_judge` or empty fields), `labelText` (a label as readable lower-case text) and `labelTone` (`bad`, `good` or `neutral`) |
-| `components/` | The login and register form shared by both pages; `useReport` (reads `GET /api/report`, `401` goes to `/login`), `ReportList` (the list page), `ObjectDetail` (a detail page), `LabelBadge` (a label in its tone's badge), `AppShell` (the sidebar, the email and Log out), and `ThemeProvider` and `ThemeSwitch` (`next-themes`) |
+| `components/` | The login and register form shared by both pages; `useReport` (reads `GET /api/report`, `401` goes to `/login`), `ReportList` (the list page), `ObjectDetail` (a detail page), `LabelBadge` (a label in its tone's badge), `AppShell` (the sidebar, the email and Log out), `ThemeProvider` and `ThemeSwitch` (`next-themes`), `LandingPage` (the landing page) and `AuthorizeCard` (the authorization page) |
 | `components/ui/` | shadcn components, written by the shadcn CLI: `pnpm dlx shadcn@4.23.1 add <name> -y` in `apps/web` (with `--overwrite` when it asks to replace an existing file), then pinned and formatted. `badge.tsx` and `card.tsx` are edited after the CLI (the `web-design` skill says how). Vitest resolves the `@/` imports of these files through the alias in `vitest.config.ts` |
 | `hooks/use-mobile.ts` | Written by the shadcn CLI with the sidebar; kept as it ships, so `eslint.config.js` turns off `react-hooks/set-state-in-effect` for it |
 | `lib/utils.ts` | `cn`, written by the shadcn CLI |
 | `components.json` | shadcn CLI config |
-| `next.config.ts` | `agentRules: false`, so `next dev` writes no `AGENTS.md`; the shadcn CLI also needs the file to detect Next.js |
+| `next.config.ts` | `agentRules: false`, so `next dev` writes no `AGENTS.md`, and `headers()`, which sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on every response (`docs/dev/security.md` A02); the shadcn CLI also needs the file to detect Next.js |
 | `playwright.config.ts` | Playwright config: Chromium, against `next dev` (started by Playwright, or one already running on port 3000) |
-| `e2e/` | The Playwright E2E test |
+| `e2e/` | The Playwright E2E tests |
 
 ### 4.2 Directory Layout
 
@@ -315,17 +374,20 @@ apps/web/
 ├── e2e/
 ├── migrations/
 ├── app/
-│   ├── login/  register/
+│   ├── page.tsx  login/  register/  authorize/
 │   ├── (signed-in)/
-│   │   └── layout.tsx  page.tsx  skills/[name]/  subagents/[name]/  rule-files/  runtimes/  history/
+│   │   └── layout.tsx  results/  skills/[name]/  subagents/[name]/  rule-files/  runtimes/  history/
 │   ├── layout.tsx  globals.css
 │   └── api/
 │       ├── auth/
 │       │   └── register/  login/  logout/  me/
+│       ├── authorizations/
+│       │   └── token/  [userCode]/ (authorize/  deny/)
 │       └── runtimes/  grading-requests/  report/  uploads/
 ├── components/
 │   ├── credentials-form.tsx  use-report.ts  report-list.tsx  object-detail.tsx
 │   ├── app-shell.tsx  label-badge.tsx  theme-provider.tsx  theme-switch.tsx
+│   ├── landing-page.tsx  authorize-card.tsx
 │   ├── *.test.tsx
 │   └── ui/
 ├── hooks/
@@ -333,9 +395,11 @@ apps/web/
 └── src/
     ├── api.ts
     ├── login-check.ts  login-check.test.ts
+    ├── safe-next.ts  safe-next.test.ts
+    ├── user-code.ts  user-code.test.ts
     ├── report-view.ts  report-view.test.ts
     ├── mock/
-    │   ├── auth.ts  test-accounts.json  report.ts  grade-outputs.ts
+    │   ├── auth.ts  test-accounts.json  report.ts  grade-outputs.ts  authorizations.ts
     │   └── *.test.ts
     └── server/
         ├── db.ts  auth.ts  runtimes.ts  grading-requests.ts  uploads.ts  socket.ts
@@ -348,8 +412,8 @@ Tests and coverage cover `src/` and `components/`, except `components/ui/` (writ
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), all four routes answering `404 not_found` with no cookie in a production build, the test accounts file; the login check (redirects without the cookie or with an empty one, `/login` and `/register` pass, a non-empty cookie passes, a cookie of another name does not); the report mock (each test account and a registered user, missing, empty, unknown and logged-out cookies answering `401`, `404 not_found` in a production build, the mock Grader outputs holding each filtered-out item, the skipped Session only in the conditions); `findObject` (per kind, unknown names and paths), `labelCounts`, `labelText` and `labelTone` (readable lower-case text for every label, tones, `cannot_judge` and Grader failures left out, the counts matching the default Markdown, every problem holding a bad label) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts`, `apps/web/src/mock/report.test.ts`, `apps/web/src/report-view.test.ts` |
+| Unit | The mock auth API: register (201 with the cookie, email trimmed and lower-cased, bodies that are not a JSON object, missing or non-string fields, an email without `@`, passwords of 7 and 73 bytes counted in bytes, `409` for a test account's or an earlier email in any case or spacing, two registers of one email at once, test accounts never changed), login (each test account, mixed case and spaces, one `401` body for a wrong password and an unknown email, no length or `@` rule), `me` and logout (missing, empty, unknown and logged-out cookies), all four routes answering `404 not_found` with no cookie in a production build, the test accounts file; the login check (redirects without the cookie or with an empty one, `/`, `/login` and `/register` pass, also with a `next` query, a non-empty cookie passes, a cookie of another name does not, the redirect's `next` keeps the path, the query and the percent-encoding); `safeNext` (same-site paths answered as they are or in their resolved form; refused, answering `/results`: non-strings, empty and relative values, protocol-relative values, backslashes, absolute URLs and other schemes, control characters and spaces, and dot-segment values that resolve to `//host`); `normaliseUserCode` (every letter of the alphabet, case, spaces and hyphens normalised; malformed: vowels, digits, 7 or 9 letters, other separators, markup, and non-ASCII input that upper-cases into the alphabet); the browser authorization mock (create with every field, the name trimmed, bad names (also with a control or format character) and bodies, distinct codes and a taken user code drawn again, also an expired one's; poll pending, authorized with the token and the authorizing email once and `Cache-Control: no-store`, then `used`, denied, expired at 600 s, a final status winning over expiry, two polls at once giving one token, unknown device codes and a user code sent as one, bad bodies, no user id in any answer and an email only in the authorized one; read, authorize and deny without a valid login, with a malformed or unknown code, by the binding user and by another user answering `404`, on expired, denied and used requests, a name holding HTML answered unchanged, no device code or token in a page answer; every route answering `404` in a production build); the report mock (each test account and a registered user, missing, empty, unknown and logged-out cookies answering `401`, `404 not_found` in a production build, the mock Grader outputs holding each filtered-out item, the skipped Session only in the conditions); `findObject` (per kind, unknown names and paths), `labelCounts`, `labelText` and `labelTone` (readable lower-case text for every label, tones, `cannot_judge` and Grader failures left out, the counts matching the default Markdown, every problem holding a bad label) | `apps/web/src/mock/auth.test.ts`, `apps/web/src/login-check.test.ts`, `apps/web/src/safe-next.test.ts`, `apps/web/src/user-code.test.ts`, `apps/web/src/mock/authorizations.test.ts`, `apps/web/src/mock/report.test.ts`, `apps/web/src/report-view.test.ts` |
 | Unit | Option checks and defaults, including a `model` that starts with `-` or is over 100 characters and a string where a number belongs; token format and hashing; password rules, including one over 72 bytes; status changes of a grading request, including messages in the wrong status; the `GradeOutput` shape check with outputs that must be rejected | `apps/web/src/server/*.test.ts` |
 | Integration | Each route of 3.1 against a test Postgres: logged out, another user's ids answering `404`, a repeated upload skipped, a revoked token refused; the WebSocket with a fake daemon: online status, `grade` sent, `started` / `done` / `failed`, disconnect and reconnect, a second connection, a bad message; two starts at once, one refused by the unique index; revoke turning a `running` request into `failed` with `Runtime revoked` | `apps/web/src/server/*.test.ts` |
-| Component | React Testing Library in jsdom: the list page as a grouped table (the empty note, group rows and counts, `None graded.`, label badges with readable text and tone, "—" for an object with only `cannot_judge` or a Grader failure, no raw label values, problem count and dash, links with encoded names and paths, conditions, skipped Sessions, Grader failures and `cannot_judge` not shown, a path holding HTML as text), the detail page (breadcrumb, `h1`, properties panel, one card per problem with its quote and occurrences, a problem without a quote, Grader failures and `cannot_judge` not shown, an unknown name or path, HTML in the name and in Grader output as text), `useReport` (`200`, `401` going to `/login`, `500` and a network error), `AppShell` (email, an email holding HTML shown as text, `me` failing, Log out also when the request fails, `aria-current` on the active entry) and `ThemeSwitch` (system default, each choice applied and saved, a saved choice winning) | `apps/web/components/*.test.tsx` |
-| E2E | Playwright in Chromium against `next dev` (the mock answers `404` in a build): log in as `full@example.com`, open the list page and a Skill page, where a reason holding HTML shows as plain text and no alert fires (E2E-01); at 390 px no page, table container or quote scrolls sideways, list rows stack and the sidebar opens from its trigger (E2E-02); with a dark system scheme, pages follow it until Light is chosen, the choice survives a reload and logging out, and System follows the system again (E2E-03). Run by hand with `pnpm --filter @skill-scope/web e2e`, not in CI | `apps/web/e2e/` |
+| Component | React Testing Library in jsdom: the list page as a grouped table (the empty note, group rows and counts, `None graded.`, label badges with readable text and tone, "—" for an object with only `cannot_judge` or a Grader failure, no raw label values, problem count and dash, links with encoded names and paths, conditions, skipped Sessions, Grader failures and `cannot_judge` not shown, a path holding HTML as text), the detail page (breadcrumb, `h1`, properties panel, one card per problem with its quote and occurrences, a problem without a quote, Grader failures and `cannot_judge` not shown, an unknown name or path, HTML in the name and in Grader output as text), `useReport` (`200`, `401` going to `/login`, `500` and a network error), `AppShell` (email, an email holding HTML shown as text, `me` failing, Log out also when the request fails, `aria-current` on the active entry), `ThemeSwitch` (system default, each choice applied and saved, a saved choice winning), `CredentialsForm` (success going to `next`, a failed login shown as text with no navigation, the switch link keeping `next` unless it is `/results`), `LandingPage` (the header and hero actions logged out and logged in, one `h1`, the `ReportList` inside an inert frame with a mock-data caption, no detail link outside it, the three steps with their commands, the privacy text claiming nothing more, the GitHub link in the footer only, an empty Report) and `AuthorizeCard` (no code, malformed codes from the URL and typed, a typed code going to its normalised URL, the `GET` with the normalised code, unknown code, pending with the name as text in a `break-all` element, Authorize and Deny with the buttons disabled while they run, answers of `expired`, `404` and `500`, each final state, `401` going to `/login` with the page as `next`, a network error) | `apps/web/components/*.test.tsx` |
+| E2E | Playwright in Chromium against `next dev` (the mock answers `404` in a build): log in as `full@example.com`, open the list page and a Skill page, where a reason holding HTML shows as plain text and no alert fires (E2E-01); at 390 px no page, table container or quote scrolls sideways, list rows stack and the sidebar opens from its trigger (E2E-02); with a dark system scheme, pages follow it until Light is chosen, the choice survives a reload and logging out, and System follows the system again (E2E-03); E2E-01..03 land on `/results` after login. The landing page logged out and logged in, its framed list inert to clicks and Tab, Register landing on `/results`, and a `next` that leaves the site refused (E2E-04); at 390 px with a dark system scheme, `/` logged out and logged in and `/authorize` without a code and with a 100-character name do not scroll sideways (E2E-05); a cookie-less context plays the CLI: create, open the verification URL logged out, log in and come back, a `GET` to authorize answering `405`, poll `pending`, Authorize, poll the token with the email, then `used`; a new user registering on the way comes back to the request; Deny, then poll `denied` (E2E-06); the framing headers on `/`, `/login`, an API answer and `/authorize` (E2E-07). Run by hand with `pnpm --filter @skill-scope/web e2e`, not in CI | `apps/web/e2e/` |
