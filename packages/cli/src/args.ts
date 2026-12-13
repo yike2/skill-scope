@@ -7,6 +7,8 @@ export interface GradeArgs {
   days: number;
   skipChangedWithinMinutes: number;
   limit: number;
+  /** Spending cap of the run in US dollars. */
+  maxCostUsd: number;
   db: string;
 }
 
@@ -128,6 +130,7 @@ export function parseCliArgs(args: string[]): ParsedArgs {
       days,
       skipChangedWithinMinutes: skip,
       limit,
+      maxCostUsd: 0,
       db: values.db ?? defaultStorePath(),
     },
   };

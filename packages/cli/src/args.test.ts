@@ -68,6 +68,7 @@ describe('parseCliArgs: parsed values', () => {
         days: 7,
         skipChangedWithinMinutes: 30,
         limit: 20,
+        maxCostUsd: 5,
         db: join(home, '.skill-scope', 'skill-scope.db'),
       },
     });
@@ -86,6 +87,8 @@ describe('parseCliArgs: parsed values', () => {
         '45',
         '--limit',
         '5',
+        '--max-cost',
+        '2.5',
         '--db',
         db,
       ],
@@ -98,6 +101,7 @@ describe('parseCliArgs: parsed values', () => {
         '--days=3',
         '--skip-changed-within=45',
         '--limit=5',
+        '--max-cost=2.5',
         `--db=${db}`,
       ],
     ],
@@ -105,7 +109,14 @@ describe('parseCliArgs: parsed values', () => {
     const db = join(dir, 'a.db');
     expect(parseCliArgs(args(db))).toEqual({
       kind: 'grade',
-      options: { model: 'sonnet', days: 3, skipChangedWithinMinutes: 45, limit: 5, db },
+      options: {
+        model: 'sonnet',
+        days: 3,
+        skipChangedWithinMinutes: 45,
+        limit: 5,
+        maxCostUsd: 2.5,
+        db,
+      },
     });
   });
 
