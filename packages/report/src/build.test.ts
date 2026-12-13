@@ -548,6 +548,7 @@ describe('merging and problems', () => {
       graderModels: ['sonnet'],
       promptVersions: ['v1'],
       gradedSessionIds: ['s-1'],
+      gradedSessionCostsUsd: [0],
       skippedSessions: [],
     });
     for (const object of [...report.skills, ...report.subagents, ...report.ruleFiles]) {
@@ -562,6 +563,7 @@ describe('merging and problems', () => {
         graderModels: [],
         promptVersions: [],
         gradedSessionIds: [],
+        gradedSessionCostsUsd: [],
         skippedSessions: [],
       },
       skills: [],

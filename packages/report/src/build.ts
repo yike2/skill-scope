@@ -25,6 +25,8 @@ export interface Conditions {
   promptVersions: string[];
   /** In input order, repeats kept. */
   gradedSessionIds: string[];
+  /** estimatedCostUsd of each graded Session, in the order of gradedSessionIds; 0 when absent. */
+  gradedSessionCostsUsd: number[];
   /** In input order, repeats kept. */
   skippedSessions: Omit<SkippedSession, 'status'>[];
 }
@@ -170,6 +172,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
     graderModels: [],
     promptVersions: [],
     gradedSessionIds: [],
+    gradedSessionCostsUsd: [],
     skippedSessions: [],
   };
   const skills = new Map<string, ObjectSummary>();

@@ -15,6 +15,7 @@ function report(patch: Partial<Report> = {}): Report {
       graderModels: ['sonnet'],
       promptVersions: ['v1'],
       gradedSessionIds: ['s-1'],
+      gradedSessionCostsUsd: [0.3],
       skippedSessions: [],
     },
     skills: [],
@@ -116,6 +117,7 @@ const EXAMPLE_REPORT: Report = {
     graderModels: ['sonnet'],
     promptVersions: ['4b1e07c9a2d3'],
     gradedSessionIds: ['3c8579df-2560-4ab0-9806-00453aca04a3', EXAMPLE_SESSION],
+    gradedSessionCostsUsd: [0.3, 0.12],
     skippedSessions: [
       {
         sessionId: '9d2e41aa-0c3b-4f6e-8a51-6e2f7d1c0b99',
@@ -268,6 +270,7 @@ describe('layout', () => {
           graderModels: ['sonnet', 'haiku'],
           promptVersions: ['v1', 'v2'],
           gradedSessionIds: ['s-1', 's-2'],
+          gradedSessionCostsUsd: [0.3, 0.12],
           skippedSessions: [],
         },
       }),
@@ -722,6 +725,7 @@ describe('untrusted text', () => {
           graderModels: ['m`1'],
           promptVersions: ['v`2'],
           gradedSessionIds: ['s`3'],
+          gradedSessionCostsUsd: [0],
           skippedSessions: [],
         },
         ruleFiles: [
