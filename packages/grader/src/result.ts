@@ -24,6 +24,8 @@ export interface ModelResponse {
   /** Checked by the Grader, never trusted. */
   output: unknown;
   usage: ModelUsage[];
+  /** Estimated cost of the call in US dollars, as the CLI or API reports it. Absent: the answer gave no usable cost; counted as 0. */
+  costUsd?: number;
 }
 
 export interface ModelUsage {

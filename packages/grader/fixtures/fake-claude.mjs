@@ -70,6 +70,7 @@ const success = {
   result: JSON.stringify(structuredOutput),
   structured_output: structuredOutput,
   modelUsage,
+  total_cost_usd: 0.0123,
   fake_echo: key,
 };
 

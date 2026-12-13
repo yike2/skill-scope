@@ -180,18 +180,19 @@ describe('arguments, stdin and working directory', () => {
 });
 
 describe('success', () => {
-  it('T5.4 resolves to exactly output and per-model usage', async () => {
+  it('T5.4 resolves to exactly output, per-model usage and costUsd', async () => {
     const response = await run('success');
 
-    expect(Object.keys(response).sort()).toEqual(['output', 'usage']);
+    expect(Object.keys(response).sort()).toEqual(['costUsd', 'output', 'usage']);
     expect(response.output).toEqual(OUTPUT);
     expect(response.usage).toEqual(USAGE);
+    expect(response.costUsd).toBe(0.0123);
   });
 
   it('T5.5 resolves to empty usage without modelUsage', async () => {
     const response = await run('no-usage');
 
-    expect(response).toEqual({ output: OUTPUT, usage: [] });
+    expect(response).toEqual({ output: OUTPUT, usage: [], costUsd: 0.0123 });
   });
 });
 
