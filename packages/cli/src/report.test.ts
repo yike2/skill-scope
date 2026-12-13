@@ -267,6 +267,37 @@ describe('report: store with outputs', () => {
   });
 });
 
+describe('report: estimated cost', () => {
+  it('REP-11 prints the estimated cost of each graded Session and the total', async () => {
+    const withCost: GradedSession = {
+      status: 'graded',
+      sessionId: 's-cost',
+      grader: GRADER,
+      usage: [],
+      estimatedCostUsd: 0.3,
+      results: [],
+    };
+    const withoutCost: GradedSession = {
+      status: 'graded',
+      sessionId: 's-nocost',
+      grader: GRADER,
+      usage: [],
+      results: [],
+    };
+    await seed([withCost, withoutCost, skipped]);
+
+    const { code, stdout, stderr } = await run(['report', '--db', dbPath]);
+
+    expect(code).toBe(0);
+    expect(stderr).toBe('');
+    expect(stdout).toBe(await expected());
+    expect(stdout).toContain('`s-cost` (`$0.30`)');
+    expect(stdout).toContain('`s-nocost` (`$0.00`)');
+    expect(stdout).toContain('- Estimated cost: `$0.30`');
+    expect(stdout).not.toContain('`s-skipped` (`$');
+  });
+});
+
 describe('report: fatal errors', () => {
   it('REP-07 a corrupt row prints only the error code', async () => {
     await seed([withProblem]);

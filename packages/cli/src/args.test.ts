@@ -343,6 +343,73 @@ describe('rejected: value checks', () => {
   });
 });
 
+describe('--max-cost', () => {
+  const PROBLEM = '--max-cost must be a positive number of US dollars with at most two decimals';
+
+  it.each([
+    ['12.34', 12.34],
+    ['5', 5],
+    ['0.01', 0.01],
+    ['5.5', 5.5],
+    ['007', 7],
+  ])('ARGS-34 accepts --max-cost=%s', (value, usd) => {
+    expect(parseCliArgs(['grade', '--model', 'haiku', `--max-cost=${value}`])).toMatchObject({
+      kind: 'grade',
+      options: { maxCostUsd: usd },
+    });
+  });
+
+  it.each([
+    '0',
+    '0.00',
+    '-1',
+    '1e3',
+    '.5',
+    '5.',
+    '5.123',
+    '$5',
+    '+5',
+    ' 5',
+    '5 ',
+    '0x10',
+    'Infinity',
+    'NaN',
+    '1,5',
+    '',
+    '9'.repeat(400),
+    VALUE_MARKER,
+  ])('ARGS-35 rejects --max-cost=%j without echoing it', async (value) => {
+    const output = await expectUsageError(
+      withDb(['grade', '--model', 'haiku', `--max-cost=${value}`]),
+      PROBLEM,
+    );
+    for (const echoed of [VALUE_MARKER, '0x10', '1e3', '5.123']) {
+      expect(output).not.toContain(echoed);
+    }
+  });
+
+  it.each([[['--max-cost', '-1']], [['--max-cost']]])(
+    'ARGS-36 a missing or invalid --max-cost value: %j',
+    async (costArgs) => {
+      await expectUsageError(
+        withDb(['grade', '--model', 'haiku', ...costArgs]),
+        'an option is missing its value or has an invalid one',
+      );
+    },
+  );
+
+  it('ARGS-37 USAGE names --max-cost, its default and the estimate note', () => {
+    for (const text of [
+      '[--max-cost <usd>]',
+      '--max-cost <usd>',
+      'default 5',
+      "The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost.",
+    ]) {
+      expect(USAGE).toContain(text);
+    }
+  });
+});
+
 describe('report: parsed values', () => {
   it('ARGS-27 report gives the default store path', () => {
     expect(parseCliArgs(['report'])).toEqual({
