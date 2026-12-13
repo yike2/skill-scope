@@ -33,7 +33,7 @@ const RUNTIME: Runtime = {
 };
 
 type Handler = () => Promise<Response>;
-type CloseWay = 'Done' | 'Escape' | 'the close button' | 'a pointer down outside';
+type CloseWay = 'Done' | 'Escape' | 'the close button' | 'a click outside';
 
 let replace: Mock<(url: string) => void>;
 let onCreated: Mock<() => void>;
@@ -103,7 +103,7 @@ async function flush(): Promise<void> {
   await act(async () => {});
 }
 
-/** Lets a macrotask run, so Radix registers its outside-pointer listener. */
+/** Lets a macrotask run, so Radix registers its outside-pointer listener (it closes on the click after the pointer down). */
 async function nextTask(): Promise<void> {
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 }
@@ -173,6 +173,7 @@ async function closeBy(way: CloseWay): Promise<void> {
   } else {
     await nextTask();
     fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
   }
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -266,13 +267,14 @@ describe('CreateRuntimeDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeNull();
     await nextTask();
     fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
     await flush();
     expect(screen.queryByRole('dialog')).not.toBeNull();
     pending.resolve(answer(201, { runtime: RUNTIME, token: TOKEN }));
     expect(await within(dialog()).findByText(TOKEN)).toBeDefined();
   });
 
-  it.each<CloseWay>(['Done', 'Escape', 'the close button', 'a pointer down outside'])(
+  it.each<CloseWay>(['Done', 'Escape', 'the close button', 'a click outside'])(
     'CRDLG-08: closing clears the token: %s',
     async (way) => {
       await createdStep();
