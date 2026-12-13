@@ -285,4 +285,13 @@ describe('AppShell', () => {
     expect(runtimesLink().getAttribute('aria-current')).toBe('page');
     expect(resultsLink().hasAttribute('aria-current')).toBe(false);
   });
+
+  it('SHELL-15: History is current on /history, Evaluation Results and Runtimes are not', async () => {
+    navigation.pathname = '/history';
+    renderShell();
+    await settle();
+    expect(historyLink().getAttribute('aria-current')).toBe('page');
+    expect(resultsLink().hasAttribute('aria-current')).toBe(false);
+    expect(runtimesLink().hasAttribute('aria-current')).toBe(false);
+  });
 });
