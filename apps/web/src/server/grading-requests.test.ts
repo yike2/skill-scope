@@ -357,7 +357,7 @@ describe('unit (no DB)', () => {
       ['markStarted', () => markStarted(runtimeId, requestId)],
       ['markDone', () => markDone(runtimeId, requestId, { graded: 1, skipped: 0, failed: 0 })],
       ['markFailed', () => markFailed(runtimeId, requestId, 'made-up failure')],
-      ['failRequests', () => failRequests(runtimeId, [requestId], 'Runtime disconnected')],
+      ['failRequests', () => failRequests([requestId], 'Runtime disconnected')],
       ['failOpenRequestsAtStartup', () => failOpenRequestsAtStartup()],
     ];
     for (const [name, call] of calls) {
@@ -1147,11 +1147,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     await expectUnchanged(before);
   });
 
-  it('GR-I-23: failRequests fails only the listed open requests of that Runtime', async () => {
+  it('GR-I-23: failRequests fails every listed open request, whatever its runtime_id', async () => {
     const { user, cookie } = await account('gr-i-23');
     const a = await created(cookie, 'made-up a');
     const c = await created(cookie, 'made-up c');
     const d = await created(cookie, 'made-up d');
+    const e = await created(cookie, 'made-up e');
     const waiting = await insertRequest(user.id, a.runtime.id, 'waiting');
     const done = await insertRequest(user.id, a.runtime.id, 'done', {
       counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
@@ -1162,19 +1163,20 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
       finished: true,
     });
     const listedOther = await insertRequest(user.id, c.runtime.id, 'waiting');
-    const unlistedOther = await insertRequest(user.id, d.runtime.id, 'running');
-    const before = await snapshot([done, failed, listedOther, unlistedOther]);
+    // A start that raced a revoke: ON DELETE SET NULL left runtime_id NULL.
+    const nulled = await insertRequest(user.id, d.runtime.id, 'running');
+    await query('UPDATE grading_requests SET runtime_id = NULL WHERE id = $1', [nulled]);
+    const unlisted = await insertRequest(user.id, e.runtime.id, 'running');
+    const before = await snapshot([done, failed, unlisted]);
 
     expect(
-      await failRequests(
-        a.runtime.id,
-        [waiting, done, failed, listedOther],
-        'Runtime disconnected',
-      ),
+      await failRequests([waiting, done, failed, listedOther, nulled], 'Runtime disconnected'),
     ).toBeUndefined();
-    const row = await requestRow(waiting);
-    expect(row).toMatchObject({ status: 'failed', error: 'Runtime disconnected' });
-    expect(row?.finished_at).toBeInstanceOf(Date);
+    for (const id of [waiting, listedOther, nulled]) {
+      const row = await requestRow(id);
+      expect(row, id).toMatchObject({ status: 'failed', error: 'Runtime disconnected' });
+      expect(row?.finished_at, id).toBeInstanceOf(Date);
+    }
     await expectUnchanged(before);
   });
 });

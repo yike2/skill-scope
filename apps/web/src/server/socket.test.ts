@@ -16,7 +16,13 @@ import { LOGIN_COOKIE } from '../login-check.ts';
 import { register } from './auth.ts';
 import { closeDb, query } from './db.ts';
 import { failRequests, markStarted, startGradingRequest } from './grading-requests.ts';
-import { createRuntime, listRuntimes, revokeRuntime, runtimeSockets } from './runtimes.ts';
+import {
+  createRuntime,
+  listRuntimes,
+  revokeRuntime,
+  runtimeForAuthorization,
+  runtimeSockets,
+} from './runtimes.ts';
 import type { RuntimeSocket } from './runtimes.ts';
 import { parseDaemonMessage, runtimeUpgrade } from './socket.ts';
 import { TEST_DATABASE_URL, testDatabaseInCi, usePostgres } from './test-db.ts';
@@ -30,6 +36,12 @@ vi.mock('./grading-requests.ts', async (importOriginal) => {
     markStarted: vi.fn(original.markStarted),
     failRequests: vi.fn(original.failRequests),
   };
+});
+
+// Pass-through, so a test can revoke the Runtime while the upgrade looks up its token.
+vi.mock('./runtimes.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./runtimes.ts')>();
+  return { ...original, runtimeForAuthorization: vi.fn(original.runtimeForAuthorization) };
 });
 
 const BASE = 'http://localhost/api';
@@ -66,6 +78,7 @@ afterEach(() => {
   // Back to the pass-through, also when a test failed before a once-value was used.
   vi.mocked(markStarted).mockReset();
   vi.mocked(failRequests).mockReset();
+  vi.mocked(runtimeForAuthorization).mockReset();
 });
 
 testDatabaseInCi('SOCK-CI-01');
@@ -659,17 +672,17 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     await vi.waitFor(() => expect(ignored()).toHaveLength(count), { timeout: 5_000 });
   }
 
-  /** Waits for the nth failRequests call of the Runtime (a close job) and for it to finish. */
-  async function closeHandled(runtimeId: string, nth = 1): Promise<unknown[]> {
+  /**
+   * Waits for the test's first failRequests call (a close job) and for it to finish. The calls
+   * of earlier tests are reset: their afterEach waits for every close.
+   */
+  async function closeHandled(): Promise<unknown[]> {
     const mock = vi.mocked(failRequests).mock;
-    const indexes = () =>
-      mock.calls.flatMap((call, index) => (call[0] === runtimeId ? [index] : []));
-    await vi.waitFor(() => expect(indexes().length).toBeGreaterThanOrEqual(nth), {
+    await vi.waitFor(() => expect(mock.calls.length).toBeGreaterThanOrEqual(1), {
       timeout: 5_000,
     });
-    const index = indexes()[nth - 1] ?? -1;
-    await Promise.resolve(mock.results[index]?.value).catch(() => undefined);
-    return mock.calls[index] ?? [];
+    await Promise.resolve(mock.results[0]?.value).catch(() => undefined);
+    return mock.calls[0] ?? [];
   }
 
   /** Waits until the server has the registry entry's socket CLOSING (after a takeover). */
@@ -1134,7 +1147,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
 
     const second = await connect(token, runtime.id);
     expect((await first.closed).code).toBe(4409);
-    await closeHandled(runtime.id);
+    await closeHandled();
     expect(registryEntry(runtime.id)).toBeDefined();
     expect((await runtimesOf(cookie)).find((item) => item.id === runtime.id)?.online).toBe(true);
     await waitForRow(request.id, { status: 'failed', error: 'Runtime disconnected' });
@@ -1182,7 +1195,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
 
     first.raw()?.resume();
     await first.closed;
-    expect(await closeHandled(runtime.id)).toEqual([runtime.id, [], 'Runtime disconnected']);
+    expect(await closeHandled()).toEqual([[], 'Runtime disconnected']);
     expect(await requestRow(request.id)).toMatchObject({ status: 'waiting' });
     expect(secondEntry).toBeDefined();
     expect(registryEntry(runtime.id)).toBe(secondEntry);
@@ -1198,12 +1211,47 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     expect((await revoke(cookie, runtime.id)).status).toBe(204);
     expect((await client.closed).code).toBe(4401);
     await vi.waitFor(() => expect(registryEntry(runtime.id)).toBeUndefined());
-    await closeHandled(runtime.id);
+    await closeHandled();
     expect(await requestRow(request.id)).toMatchObject({
       status: 'failed',
       error: 'Runtime revoked',
       runtime_id: null,
     });
+  });
+
+  it('SOCK-I-26: a close fails a request sent on it whose runtime_id a racing revoke nulled', async () => {
+    const { cookie } = await account('sock-i-26');
+    const { runtime, token } = await created(cookie);
+    const client = await connect(token, runtime.id);
+    const request = await started(cookie, runtime.id);
+    // What a revoke committing between the start's lookup and its insert leaves (ON DELETE SET NULL).
+    await query('UPDATE grading_requests SET runtime_id = NULL WHERE id = $1', [request.id]);
+
+    client.ws.close();
+    await client.closed;
+    await closeHandled();
+    expect(await requestRow(request.id)).toMatchObject({
+      status: 'failed',
+      error: 'Runtime disconnected',
+      runtime_id: null,
+    });
+  });
+
+  it('SOCK-I-27: a Runtime revoked during the upgrade’s token lookup is closed with 4401', async () => {
+    const { cookie } = await account('sock-i-27');
+    const { runtime, token } = await created(cookie);
+    const actual = await vi.importActual<typeof import('./runtimes.ts')>('./runtimes.ts');
+    // The token is found, then the revoke commits before the socket is registered.
+    vi.mocked(runtimeForAuthorization).mockImplementationOnce(async (header) => {
+      const found = await actual.runtimeForAuthorization(header);
+      expect((await revoke(cookie, runtime.id)).status).toBe(204);
+      return found;
+    });
+
+    const client = await connect(token, runtime.id);
+    await vi.waitFor(() => expect(registryEntry(runtime.id)).toBeUndefined(), { timeout: 5_000 });
+    expect((await client.closed).code).toBe(4401);
+    expect((await runtimesOf(cookie)).some((item) => item.id === runtime.id)).toBe(false);
   });
 
   // Ping and pong (fake timers)
