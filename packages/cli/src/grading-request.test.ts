@@ -35,7 +35,8 @@ import { main } from './main.ts';
 import type { CliIo } from './main.ts';
 
 // Store-close seam: every store the code under test opens records its close() calls.
-const seam = vi.hoisted(() => ({ opened: [] as { closes: number }[] }));
+// `releaseThrows`: the next releaseGradingLock throws once and leaves the lock row in place.
+const seam = vi.hoisted(() => ({ opened: [] as { closes: number }[], releaseThrows: false }));
 
 vi.mock('@skill-scope/store', async (importOriginal) => {
   const actual = await importOriginal<typeof StoreModule>();
@@ -47,6 +48,13 @@ vi.mock('@skill-scope/store', async (importOriginal) => {
       seam.opened.push(record);
       return {
         ...store,
+        releaseGradingLock: () => {
+          if (seam.releaseThrows) {
+            seam.releaseThrows = false;
+            throw Object.assign(new Error('ERROR-MESSAGE-MARKER'), { code: 'SQLITE_IOERR' });
+          }
+          store.releaseGradingLock();
+        },
         close: () => {
           record.closes += 1;
           store.close();
@@ -82,6 +90,7 @@ beforeEach(async () => {
   vi.stubEnv('HOME', home);
   server = await fakeServer();
   seam.opened.length = 0;
+  seam.releaseThrows = false;
 });
 
 afterEach(async () => {
@@ -765,5 +774,29 @@ describe('runGradeRequest: failed messages', () => {
       'Upload failed: token refused',
     ]);
     for (const sent of all) expectFixedFailures(sent);
+  });
+});
+
+describe('runGradeRequest: a lock release that throws', () => {
+  it('REQ-24 sends only failed Local store error, prints the usual line and never rejects', async () => {
+    seam.releaseThrows = true;
+    const fake = fakes([await log('g1', 1 * HOUR)]);
+
+    // request() awaits runGradeRequest, so a rejection fails here.
+    const result = await request(VALID, fake);
+
+    expect(seam.releaseThrows).toBe(false);
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      failed('Local store error'),
+    ]);
+    expect(result.stdout).toBe('Grading request r1: failed (Local store error).\n');
+    for (const text of [JSON.stringify(result.sent), result.stdout, result.stderr]) {
+      expect(text).not.toContain(ERROR_MARKER);
+      expect(text).not.toContain('SQLITE_IOERR');
+    }
+    expect(FAILED_MESSAGES).toContain('Local store error');
+    expectFixedFailures(result.sent);
+    expectStoresClosed();
   });
 });

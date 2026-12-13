@@ -29,7 +29,8 @@ import { main } from './main.ts';
 import type { CliIo } from './main.ts';
 
 // Store-close seam: every store the code under test opens records its close() calls.
-const seam = vi.hoisted(() => ({ opened: [] as { closes: number }[] }));
+// `releaseThrows`: the next releaseGradingLock throws once and leaves the lock row in place.
+const seam = vi.hoisted(() => ({ opened: [] as { closes: number }[], releaseThrows: false }));
 
 vi.mock('@skill-scope/store', async (importOriginal) => {
   const actual = await importOriginal<typeof StoreModule>();
@@ -41,6 +42,13 @@ vi.mock('@skill-scope/store', async (importOriginal) => {
       seam.opened.push(record);
       return {
         ...store,
+        releaseGradingLock: () => {
+          if (seam.releaseThrows) {
+            seam.releaseThrows = false;
+            throw Object.assign(new Error('ERROR-MESSAGE-MARKER'), { code: 'SQLITE_IOERR' });
+          }
+          store.releaseGradingLock();
+        },
         close: () => {
           record.closes += 1;
           store.close();
@@ -89,6 +97,7 @@ beforeEach(async () => {
   vi.stubEnv('HOME', home);
   server = await fakeServer();
   seam.opened.length = 0;
+  seam.releaseThrows = false;
 });
 
 afterEach(async () => {
@@ -284,6 +293,23 @@ function expectFixedFailures(s: FakeServer): void {
       expect(error.length).toBeGreaterThanOrEqual(1);
       expect(error.length).toBeLessThanOrEqual(200);
     }
+  }
+}
+
+/**
+ * Waits up to `ms` for `condition`; if it does not hold by then, closes `connection` with 4401 so
+ * the daemon stops and the test fails on its assertions rather than on a timeout.
+ */
+async function waitOrRevoke(
+  condition: () => boolean,
+  run: DaemonRun,
+  connection: () => FakeConnection | undefined,
+  ms = 2000,
+): Promise<void> {
+  try {
+    await waitUntil(condition, run.promise, ms);
+  } catch {
+    connection()?.ws.close(4401);
   }
 }
 
@@ -729,6 +755,129 @@ describe('nothing leaves through the daemon output', () => {
       ['r3', 'failed'],
     ]);
     expectFixedFailures(server);
+    expectClean(run);
+  });
+});
+
+describe('after a lock release that throws', () => {
+  it('DMN-22 the daemon keeps running and answers a later grade', { timeout: 10_000 }, async () => {
+    connectTo();
+    seam.releaseThrows = true;
+    const fake = steps([await log('g1', HOUR)]);
+    const queue = [grade('r2')];
+    server.onConnection = (c) => {
+      // When a request ends, send the next one; after the last, close with 4401.
+      c.ws.on('message', (data) => {
+        const message = JSON.parse(String(data)) as { type: string };
+        if (message.type !== 'done' && message.type !== 'failed') return;
+        const next = queue.shift();
+        if (next !== undefined) c.ws.send(next);
+        else c.ws.close(4401);
+      });
+      c.ws.send(grade('r1'));
+    };
+
+    const run = startDaemon({ steps: fake.steps });
+    await waitOrRevoke(
+      () => (server.connections[0]?.messages.length ?? 0) >= 3,
+      run,
+      () => server.connections[0],
+    );
+
+    expect(await run.promise).toBe(1);
+    expect(seam.releaseThrows).toBe(false);
+    expect(server.connections[0]?.messages).toEqual([
+      { type: 'started', requestId: 'r1' },
+      { type: 'failed', requestId: 'r1', error: 'Local store error' },
+      // The failed release left this pid's lock row, so the later request is refused.
+      { type: 'failed', requestId: 'r2', error: 'Another grading run is using this database' },
+    ]);
+    expect(run.stdout).toContain('Grading request r1: failed (Local store error).\n');
+    expect(run.stderr).toBe(REVOKED);
+    expect(server.upgrades).toHaveLength(1);
+    expectStoresClosed();
+    expectFixedFailures(server);
+    expectClean(run);
+  });
+});
+
+describe('message size and compression', () => {
+  it(
+    'DMN-23 a server message over 4096 bytes closes with 1009, starts no run and reconnects',
+    { timeout: 10_000 },
+    async () => {
+      connectTo();
+      const fake = steps([await log('g1', HOUR)]);
+      // A valid grade, padded past the limit with a key the parser ignores.
+      const oversized = JSON.stringify({
+        type: 'grade',
+        requestId: 'r1',
+        options: VALID,
+        pad: 'x'.repeat(5000),
+      });
+      expect(Buffer.byteLength(oversized)).toBeGreaterThan(4096);
+      server.onConnection = (c, n) => {
+        if (n === 0) c.ws.send(oversized);
+        else c.ws.close(4401);
+      };
+
+      const run = startDaemon({ steps: fake.steps });
+      await waitOrRevoke(
+        () => server.connections.length >= 2,
+        run,
+        () => server.connections[0],
+      );
+
+      expect(await run.promise).toBe(1);
+      expect(server.connections).toHaveLength(2);
+      expect(server.connections[0]?.closeCode).toBe(1009);
+      expect(run.delays).toEqual([1000]);
+      expect(server.connections.flatMap((c) => c.messages)).toEqual([]);
+      expect(fake.gradeCalls).toEqual([]);
+      expect(seam.opened).toEqual([]);
+      expect(existsSync(dbPath())).toBe(false);
+      expectClean(run);
+    },
+  );
+
+  it('DMN-24 the upgrade offers no permessage-deflate', async () => {
+    connectTo();
+    server.onConnection = (c) => c.ws.close(4401);
+
+    const run = startDaemon();
+
+    expect(await run.promise).toBe(1);
+    expect(server.upgrades).toHaveLength(1);
+    expect(String(server.upgrades[0]?.headers['sec-websocket-extensions'] ?? '')).not.toContain(
+      'permessage-deflate',
+    );
+  });
+});
+
+describe('Unicode format characters', () => {
+  it('DMN-25 via main: U+202E and U+2066 in a requestId do not reach the terminal', async () => {
+    connectTo();
+    const requestId = 'r\u202Ex\u2066y';
+    const fake = steps([await log('g1', HOUR)]);
+    server.onConnection = (c) => {
+      closeWhen(c, (m) => m.some((x) => x.type === 'done' || x.type === 'failed'));
+      c.ws.send(grade(requestId));
+    };
+
+    const run = startDaemon({ steps: fake.steps }, true);
+
+    expect(await run.promise).toBe(1);
+    for (const text of [run.stdout, run.stderr]) {
+      expect(text).not.toContain('\u202E');
+      expect(text).not.toContain('\u2066');
+      expect(text).not.toMatch(/\p{Cf}/u);
+    }
+    expect(run.stdout).toContain('Grading request rxy: done (');
+    const messages = server.connections[0]?.messages ?? [];
+    expect(messages.map((m) => [m.type, m.requestId])).toEqual([
+      ['started', requestId],
+      ['done', requestId],
+    ]);
     expectClean(run);
   });
 });

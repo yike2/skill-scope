@@ -465,6 +465,8 @@ export interface FakeConnection {
   messages: Loose[];
   pongs: string[];
   closed: boolean;
+  /** The close code the server side saw, once closed. */
+  closeCode?: number;
   /** Resolves when the server sees this connection close. */
   closedEvent: Promise<void>;
 }
@@ -602,8 +604,9 @@ export async function startFakeServer(): Promise<FakeServer> {
         fake.timeline.push(String(message.type));
       });
       ws.on('pong', (data) => connection.pongs.push(String(data)));
-      ws.on('close', () => {
+      ws.on('close', (code) => {
         connection.closed = true;
+        connection.closeCode = code;
         markClosed();
       });
       fake.connections.push(connection);
