@@ -75,7 +75,7 @@ const RUNNING = gradingRequest('gr-2', 'running', HOME.id, {
 const DONE = gradingRequest('gr-3', 'done', WORK.id, {
   createdAt: '2026-12-10T14:00:00.000Z',
   finishedAt: '2026-12-10T14:20:00.000Z',
-  counts: { graded: 12, skipped: 3, failed: 1, uploaded: 15 },
+  counts: { graded: 12, skipped: 3, failed: 1, uploaded: 15, estimatedCostUsd: 1.84 },
 });
 const FAILED = gradingRequest('gr-4', 'failed', WORK.id, {
   options: { model: 'haiku', days: 7, skipChangedWithinMinutes: 30, limit: 5 },
@@ -305,7 +305,7 @@ describe('RuntimesPage', () => {
         gradingRequest('gr-html-1', 'failed', WORK.id, { error: HTML }),
         gradingRequest('gr-html-2', 'done', WORK.id, {
           options: { model: HTML, days: 7, skipChangedWithinMinutes: 30, limit: 20 },
-          counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+          counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1, estimatedCostUsd: 0.5 },
         }),
       ],
     );
@@ -360,7 +360,7 @@ describe('RuntimesPage', () => {
       [
         gradingRequest('gr-null', 'failed', null, { error: 'Runtime revoked' }),
         gradingRequest('gr-gone', 'done', 'rt-gone', {
-          counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+          counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1, estimatedCostUsd: 0.5 },
         }),
       ],
     );
