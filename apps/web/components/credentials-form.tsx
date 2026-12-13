@@ -24,7 +24,7 @@ const MODES = {
 };
 
 // Shared by /login and /register. API messages are shown as React text, never as HTML.
-export function CredentialsForm({ mode }: { mode: keyof typeof MODES }) {
+export function CredentialsForm({ mode }: { mode: keyof typeof MODES; next: string }) {
   const { title, path, other } = MODES[mode];
   const router = useRouter();
   const [message, setMessage] = useState('');
