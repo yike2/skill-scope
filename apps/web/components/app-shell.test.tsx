@@ -126,6 +126,14 @@ function runtimesLink(): HTMLElement {
   return link;
 }
 
+function historyLink(): HTMLElement {
+  const links = within(sidebar()).queryAllByRole('link', { name: 'History' });
+  expect(links, 'the History link').toHaveLength(1);
+  const [link] = links;
+  if (link === undefined) throw new Error('no History link');
+  return link;
+}
+
 /** No email shown, and the rest of the shell still renders. */
 function expectShellWithoutEmail(): void {
   const side = sidebar();
@@ -146,16 +154,19 @@ describe('AppShell', () => {
     expect(side.contains(content)).toBe(false);
   });
 
-  it('SHELL-02: the sidebar links are Evaluation Results and Runtimes, Evaluation Results current on /results', async () => {
+  it('SHELL-02: the sidebar links are Evaluation Results, Runtimes and History, Evaluation Results current on /results', async () => {
     renderShell();
     await settle();
-    expect(within(sidebar()).queryAllByRole('link')).toHaveLength(2);
+    expect(within(sidebar()).queryAllByRole('link')).toHaveLength(3);
     const results = resultsLink();
     expect(results.getAttribute('href')).toBe('/results');
     expect(results.getAttribute('aria-current')).toBe('page');
     const runtimes = runtimesLink();
     expect(runtimes.getAttribute('href')).toBe('/runtimes');
     expect(runtimes.hasAttribute('aria-current')).toBe(false);
+    const history = historyLink();
+    expect(history.getAttribute('href')).toBe('/history');
+    expect(history.hasAttribute('aria-current')).toBe(false);
   });
 
   it('SHELL-03: Evaluation Results is current on the detail pages', async () => {
