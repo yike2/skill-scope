@@ -9,9 +9,9 @@
 | Does | Does not |
 | ---- | -------- |
 | Parse and check the command and its options (`node:util` `parseArgs`) | Select, read, grade or store Sessions itself (`@skill-scope/core`, `@skill-scope/store`) |
-| `grade`: open the SQLite store, take the grading lock, call `runGrading` once, release the lock, print a summary | Let the user pick Sessions, retry, run Sessions in parallel or show progress |
+| `grade`: open the SQLite store, take the grading lock, call `runGrading` once with the spending cap, release the lock, print a summary with the estimated cost | Let the user pick Sessions, retry, run Sessions in parallel or show progress |
 | `report`: open the SQLite store (without the grading lock), call `buildReport` and `renderMarkdown` from `@skill-scope/report`, print the Markdown | Compare versions or filter the report |
-| Return an exit code (1.6) | Log in, run a daemon, upload results or enforce a spending cap (1.7) |
+| Return an exit code (1.6) | Log in, run a daemon or upload results (1.7) |
 
 Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 
@@ -32,7 +32,7 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 ### 1.3 Commands and Options
 
 ```text
-skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--db <path>]
+skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
 skill-scope report [--db <path>]
 skill-scope <command> --help
 ```
@@ -43,15 +43,17 @@ The first argument is the command. The rest goes to `parseArgs` with `strict: tr
 
 | Option | Default | Passed as | Valid values |
 | ------ | ------- | --------- | ------------ |
-| `--model <name>` | none: **required** | `runGrading({ model })`, then `grade(session, { model })` | Non-empty string, such as `haiku` or `sonnet` |
+| `--model <name>` | none: **required** | `runGrading({ model })`, then `grade(session, { model, onNoCost })` | Non-empty string, such as `haiku` or `sonnet` |
 | `--days <n>` | `7` | `days` | Integer ≥ 1 |
 | `--skip-changed-within <minutes>` | `30` | `skipChangedWithinMinutes` | Integer ≥ 0 |
 | `--limit <n>` | `20` | `limit` | Integer ≥ 1 |
+| `--max-cost <usd>` | `5` | `maxCostUsd` | A positive number with at most two decimals (`/^\d+(\.\d{1,2})?$/`, above 0) |
 | `--db <path>` | `defaultStorePath()`: `~/.skill-scope/skill-scope.db` | `openSqliteStorage(path)` | Non-empty string |
 | `-h`, `--help` | | Prints the usage to stdout, exit 0 | |
 
 - The defaults are the PRD's (US1, §5): the last 7 days, skip logs changed in the last 30 minutes, at most 20 Sessions per run. The CLI always passes all three values to `runGrading`, so its defaults table is the one the user sees.
 - `--model` has no default, so no one spends on a model they did not choose (PRD US4). A missing `--model` is a usage error.
+- `--max-cost` caps the estimated cost of one `grade` run, in US dollars; without it the cap is $5. The estimated cost is the API price of the tokens as `claude -p` reports it; with a Claude subscription it is not money charged. Once the run's estimated cost reaches the cap, no new Session starts (`docs/tech/core.md` 1.4); the Session in progress finishes, so a run can go over the cap by at most one Session's cost. `0`, `0.00`, `-1`, `1e3`, `.5`, `5.`, `5.123`, `$5`, `+5`, ` 5`, `5 `, `0x10`, `Infinity`, `NaN`, `1,5`, an empty value and a value too large to be finite are rejected. `--max-cost -1` as two arguments is refused by `parseArgs` as a missing value. The usage text ends the grade options with this note.
 - An integer is written in plain decimal digits (`/^\d+$/`), within `Number.MAX_SAFE_INTEGER`. `1.5`, `-1`, `1e3`, `0x10`, ` 7` and an empty value are rejected. `core` does not check option values (`docs/tech/core.md` 1.1), so the CLI does.
 
 **`report`**
@@ -75,6 +77,11 @@ Saved 3 Sessions (2 graded, 1 skipped).
 Failed 2 Sessions:
 - 3c8579df-2560-4ab0-9806-00453aca04a3 read_failed
 - 7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00 grade_failed
+Not started 2 Sessions, left for a later run:
+- 5b1e8f20-7d3c-4a9e-b6f1-0c2d4e6a8b13
+- 9d2e41aa-0c3b-4f6e-8a51-6e2f7d1c0b99
+Estimated cost: $5.12 of the $5.00 cap. The run stopped at the cap; the Session in progress finished, so the cost can go over the cap by one Session.
+2 model answers gave no cost; counted as $0.00.
 ```
 
 stderr, only when there are warnings:
@@ -87,12 +94,16 @@ Warnings (2):
 
 - "Saved N Sessions" uses `run.saved`; the graded and skipped counts are its `status` values. "Session" is singular for 1. With nothing selected the line is `Saved 0 Sessions.`
 - "Failed …" lists `run.failed` newest first, with the Session id and the fixed `reason`; the line and list are left out when nothing failed.
+- "Not started …" lists `run.notStarted` newest first, one Session id per line; left out when empty. These Sessions are left for a later run.
+- The cost line is always printed, also after `Saved 0 Sessions.`: `Estimated cost: <run.estimatedCostUsd> of the <cap> cap.` When a Session was not started, the sentence "The run stopped at the cap; the Session in progress finished, so the cost can go over the cap by one Session." follows on the same line.
+- The no-cost line follows only when `run.answersWithoutCost` is above 0: `N model answers gave no cost; counted as $0.00.` ("1 model answer …" for 1).
+- A run that stopped at the cap is not a failure: it exits 0 unless a Session failed.
 - A warning is printed as `- <path>: <reason>` when it has a `path` (selection warning) and `- <reason>` otherwise (listing warning, which has no path). Warnings are printed as `runGrading` returns them.
 - Session paths and ids come from local file names; they are printed because the user needs them to find the Session.
 
 ### 1.5 Output of `report`
 
-- A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, with control characters stripped (1.6). `renderMarkdown` escapes only Markdown (`docs/tech/report.md` 1.7).
+- A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, with control characters stripped (1.6). It holds each graded Session's estimated cost and the total (`docs/tech/report.md` 1.6). `renderMarkdown` escapes only Markdown (`docs/tech/report.md` 1.7).
 - The CLI calls `renderMarkdown` without options, so it prints the default text: no `cannot_judge` in any counts line, no "Grader failed: N." and no "Grader Failures" section (`docs/tech/report.md` 1.6). The CLI has no option for `{ dev: true }`.
 - An empty store: `No graded Sessions yet. Run "skill-scope grade" first.` to stdout, exit 0, instead of an empty report.
 - A missing database file is opened (and so created) like any other path, and gives the empty-store message.
@@ -101,9 +112,9 @@ Warnings (2):
 
 | Code | When |
 | ---- | ---- |
-| `0` | `grade` finished with no failed Session (also when nothing was selected); `report` printed the report or the empty-store message; `--help` |
+| `0` | `grade` finished with no failed Session (also when nothing was selected or the run stopped at the cap); `report` printed the report or the empty-store message; `--help` |
 | `1` | `grade` finished with at least one failed Session; or the store could not be opened, or `acquireGradingLock` (including `SQLITE_BUSY`), `runGrading`, `list` or the report threw |
-| `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number or an empty path. Nothing is opened, listed or graded |
+| `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number, an invalid `--max-cost` or an empty path. Nothing is opened, listed or graded |
 | `3` | `grade` refused: another grading run holds the grading lock of this database (1.4). Nothing is listed, read or graded |
 
 - A usage error prints one line `skill-scope: <problem>` (for example `skill-scope: --limit must be an integer ≥ 1`) and then the usage, to stderr. The problem text is fixed per check plus the option name; it never echoes the given value.
@@ -118,13 +129,13 @@ Warnings (2):
 
 ### 1.7 Not Implemented Yet
 
-- **Spending cap** (PRD US4, §5). Not part of Sprint 1; it gets its own issue. For now `--limit` bounds the number of Sessions, and so the model calls, of each run.
 - Login, the Runtime daemon and upload (Runtime connected mode) are out of scope.
 - Waiting for a held grading lock, or a lock timeout: a second `grade` stops at once with exit 3 (1.6).
 
 ### 1.8 Notes
 
 - `grade` uses `runGrading` from `@skill-scope/core` (`packages/core/src/run-grading.ts`) and `openSqliteStorage` from `@skill-scope/store` (#42, `docs/tech/store.md`); `report` uses `buildReport` and `renderMarkdown` from `@skill-scope/report`.
+- `grade` formats amounts with `formatUsd` from `@skill-scope/report`.
 
 ## 2. Internal Flow
 
@@ -152,7 +163,7 @@ flowchart LR
 
 1. Take the command from the first argument; parse and check the rest (1.3). Any problem is a usage error with exit 2, before anything is opened.
 2. Open the store at `--db` or the default path.
-3. `grade`: take the grading lock, or print the refusal and return 3 (1.4). Call `runGrading` with the model, the three limits and the store, print the summary (1.4), release the lock in a `finally`, and return 1 if any Session failed, else 0.
+3. `grade`: take the grading lock, or print the refusal and return 3 (1.4). Call `runGrading` with the model, the three limits, the spending cap and the store, print the summary (1.4), release the lock in a `finally`, and return 1 if any Session failed, else 0.
 4. `report`: `list()` the store and print the empty-store message or the Markdown (1.5), and return 0.
 5. On an error in steps 2–4, print the fixed message (1.6) and return 1. Release the lock if `grade` took it, and close the store, in every case.
 
@@ -222,9 +233,9 @@ packages/cli/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`; the rejected value never appears in the output | `packages/cli/src/args.test.ts` |
-| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr; a failed Session id and a warning path holding escape sequences print without control characters | `packages/cli/src/grade.test.ts` |
-| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock; a `reason`, `quote` and Session id holding escape sequences print without control characters, Markdown escaping unchanged | `packages/cli/src/report.test.ts` |
+| Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20, max-cost 5 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`, the rejected `--max-cost` values of 1.3 (as `--max-cost=<value>`), `--max-cost -1` and `--max-cost` with no value; `--max-cost` accepts `12.34`, `5`, `0.01`, `5.5` and `007`; the usage names `--max-cost`, its default and the estimate note; the rejected value never appears in the output | `packages/cli/src/args.test.ts` |
+| Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr; a failed Session id and a warning path holding escape sequences print without control characters; the cost line follows every summary (`$0.00` with fake outputs without a cost); `--max-cost 3` with costs 2, 2, 2 lists the third under "Not started" with the stopped sentence, never reads it and exits 0; a run over the cap with nothing left has no stopped sentence; the default $5 cap stops a run; costs under the cap print no "Not started" part; an output without `estimatedCostUsd` counts as 0; `onNoCost` called twice and once prints the plural and singular no-cost line; a stopped run with a failed Session exits 1 and prints Failed before Not started; a not-started Session id holding escape sequences prints without control characters; through the real `grade` of `@skill-scope/grader` with a fake `ModelCall`, the cap stops the run and an answer without `costUsd` prints the no-cost line | `packages/cli/src/grade.test.ts` |
+| Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock; a `reason`, `quote` and Session id holding escape sequences print without control characters, Markdown escaping unchanged; a graded output with a cost, one without and a skipped output print each graded Session's cost (`$0.00` without one) and the total | `packages/cli/src/report.test.ts` |
 | Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws | `packages/cli/src/main.test.ts` |
 | Integration | bin.ts: spawns `pnpm skill-scope --help` from the repo root; exit 0 and the usage on stdout. The spawned process is not counted by coverage | `packages/cli/src/bin.test.ts` |
 
