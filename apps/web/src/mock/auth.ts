@@ -30,7 +30,7 @@ function error(status: number, code: string, message: string): NextResponse {
   return NextResponse.json(body, { status });
 }
 
-function badRequest(message: string): NextResponse {
+export function badRequest(message: string): NextResponse {
   return error(400, 'bad_request', message);
 }
 
@@ -39,11 +39,11 @@ function unauthorized(message = 'Not logged in'): NextResponse {
 }
 
 // In a production build every mock route answers 404, so its public test accounts never log anyone in.
-function inProduction(): boolean {
+export function inProduction(): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
-function notFound(): NextResponse {
+export function notFound(): NextResponse {
   return error(404, 'not_found', 'Not found');
 }
 
@@ -59,8 +59,10 @@ function normaliseEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-// Answers the parsed credentials, or the 400 that names the field that failed.
-async function readCredentials(request: NextRequest): Promise<Credentials | NextResponse> {
+/** The body as a JSON object, or the 400 to answer when it is not one. */
+export async function readObject(
+  request: NextRequest,
+): Promise<Record<string, unknown> | NextResponse> {
   let body: unknown;
   try {
     body = await request.json();
@@ -70,7 +72,14 @@ async function readCredentials(request: NextRequest): Promise<Credentials | Next
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return badRequest('The body must be a JSON object');
   }
-  const { email, password } = body as Record<string, unknown>;
+  return body as Record<string, unknown>;
+}
+
+// Answers the parsed credentials, or the 400 that names the field that failed.
+async function readCredentials(request: NextRequest): Promise<Credentials | NextResponse> {
+  const body = await readObject(request);
+  if (body instanceof NextResponse) return body;
+  const { email, password } = body;
   if (typeof email !== 'string') return badRequest('The email must be a string');
   if (typeof password !== 'string') return badRequest('The password must be a string');
   return { email, password };
