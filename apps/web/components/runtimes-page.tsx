@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import type { GradingRequest, Runtime } from '../src/api.ts';
 import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
 import { GradingDialog } from './grading-dialog.tsx';
+import { LocalTime } from './local-time.tsx';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -43,14 +44,6 @@ interface Lists {
 
 function isOpen(request: GradingRequest): boolean {
   return request.status === 'waiting' || request.status === 'running';
-}
-
-function Time({ iso }: { iso: string }) {
-  return (
-    <time dateTime={iso} className="text-muted-foreground tabular-nums">
-      {new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}
-    </time>
-  );
 }
 
 // Both lists, 'login' for a 401 on either, or 'failed'.
@@ -179,14 +172,14 @@ function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: 
               </TableCell>
               <TableCell className={`${CELL} col-span-2`}>
                 <span className="text-muted-foreground md:hidden">Created </span>
-                <Time iso={runtime.createdAt} />
+                <LocalTime iso={runtime.createdAt} />
               </TableCell>
               <TableCell className={`${CELL} col-span-2`}>
                 <span className="text-muted-foreground md:hidden">Last upload </span>
                 {runtime.lastUploadAt === null ? (
                   <span className="text-muted-foreground">Never</span>
                 ) : (
-                  <Time iso={runtime.lastUploadAt} />
+                  <LocalTime iso={runtime.lastUploadAt} />
                 )}
               </TableCell>
               <TableCell className={`${CELL} col-span-2 md:text-right`}>
@@ -246,7 +239,7 @@ function RequestsTable({ lists }: { lists: Lists }) {
             return (
               <TableRow key={request.id} className={ROW}>
                 <TableCell className={`${CELL} col-start-2 row-start-1 md:whitespace-nowrap`}>
-                  <Time iso={request.createdAt} />
+                  <LocalTime iso={request.createdAt} />
                 </TableCell>
                 <TableCell className={`${CELL} col-span-2 font-mono break-all md:min-w-36`}>
                   {name ?? <span className="font-sans text-muted-foreground">Revoked Runtime</span>}
