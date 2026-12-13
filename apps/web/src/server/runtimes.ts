@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import type { Runtime } from '../api.ts';
+import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { requireUser } from './auth.ts';
 import { query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE } from './http.ts';
@@ -21,7 +22,6 @@ interface RuntimeRow {
 }
 
 export const INVALID_TOKEN = 'Not a valid Runtime token';
-const MAX_NAME_LENGTH = 100;
 // The scheme exactly `Bearer`, one space, then `ssr_` and 32 bytes in base64url.
 const BEARER_RE = /^Bearer (ssr_[A-Za-z0-9_-]{43})$/;
 
@@ -61,11 +61,8 @@ export async function createRuntime(request: NextRequest): Promise<NextResponse>
     if (user instanceof NextResponse) return user;
     const body = await readJsonObject(request);
     if (body instanceof NextResponse) return body;
-    if (typeof body.name !== 'string') return badRequest('The name must be a string');
-    const name = body.name.trim();
-    if (name.length < 1 || name.length > MAX_NAME_LENGTH || name.includes('\u0000')) {
-      return badRequest('The name must be 1 to 100 characters after trimming, with no NUL');
-    }
+    const name = checkRuntimeName(body.name);
+    if (name === null) return badRequest(RUNTIME_NAME_RULE);
     const token = newToken();
     const [row] = await query<RuntimeRow>(
       'INSERT INTO runtimes (id, user_id, name, token_hash, created_at) ' +
