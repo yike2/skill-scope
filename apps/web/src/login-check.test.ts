@@ -21,20 +21,20 @@ function expectPass(response: NextResponse): void {
 }
 
 describe('loginCheck', () => {
-  it('CHECK-01: / without the cookie redirects to /login', () => {
-    expectRedirect(check('/'));
+  it('CHECK-01: /results without the cookie redirects to /login', () => {
+    expectRedirect(check('/results'));
   });
 
   it('CHECK-02: another page path without the cookie redirects to /login', () => {
     expectRedirect(check('/runtimes'));
   });
 
-  it('CHECK-03: / with an empty cookie value redirects to /login', () => {
-    expectRedirect(check('/', `${LOGIN_COOKIE}=`));
+  it('CHECK-03: /results with an empty cookie value redirects to /login', () => {
+    expectRedirect(check('/results', `${LOGIN_COOKIE}=`));
   });
 
-  it('CHECK-04: / with only a cookie of another name redirects to /login', () => {
-    expectRedirect(check('/', 'other=abc'));
+  it('CHECK-04: /results with only a cookie of another name redirects to /login', () => {
+    expectRedirect(check('/results', 'other=abc'));
   });
 
   it('CHECK-05: /login without the cookie passes', () => {
@@ -45,9 +45,9 @@ describe('loginCheck', () => {
     expectPass(check('/register'));
   });
 
-  it('CHECK-07: / with a non-empty login cookie passes', () => {
+  it('CHECK-07: /results with a non-empty login cookie passes', () => {
     expect(LOGIN_COOKIE).toBe('skill_scope_login');
-    expectPass(check('/', `${LOGIN_COOKIE}=some-login-id`));
+    expectPass(check('/results', `${LOGIN_COOKIE}=some-login-id`));
   });
 
   it('CHECK-08: /login-help without the cookie redirects to /login', () => {
