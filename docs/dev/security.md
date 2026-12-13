@@ -15,6 +15,7 @@ CORS, security headers, no default credentials.
 Every response of `apps/web` carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (`next.config.ts`), so no page can be framed; it is the only CSP directive so far.
 The committed test accounts of the mock API are default credentials, so the mock is for local development only and answers `404` in a production build (`docs/tech/web.md` 1.10).
 `next-themes` renders a short inline script at the start of the page body that sets the colour scheme before paint; a Content Security Policy added later must allow it with a nonce.
+The test Postgres of the integration tests uses `trust` auth with no password: the `test-db` script of `apps/web` binds it to `127.0.0.1` only, and in CI it is a job service reachable only from the runner. It holds no real data and is thrown away after each run.
 
 **A03 Software Supply Chain Failures**
 Exact version pins, the latest stable release of each dependency (`CLAUDE.md`, Coding conventions), lockfile changes reviewed, `pnpm audit` with no
@@ -23,6 +24,7 @@ The `fixtures-db` MCP server runs `mcp-sqlite` through `npx`: only that package 
 The shadcn CLI runs through `pnpm dlx` with only that package pinned (the command is in the `components/ui/` row of `docs/tech/web.md` 4.1): its own dependencies are not in the lockfile or `pnpm audit`. It is run by hand to generate files, and the packages it adds are pinned before commit.
 `playwright install chromium` downloads the Chromium build outside the lockfile and `pnpm audit`; it is run by hand and used only by the E2E test against the local mock.
 The Claude review workflow (`.github/workflows/claude-review.yml`) pins `anthropics/claude-code-action` by commit SHA, like every action in CI. It authenticates to Claude with the repository secret `CLAUDE_CODE_OAUTH_TOKEN` and to GitHub with the workflow token, limited to `contents: read` and `pull-requests: write`, and skips pull requests from forks. Claude runs in `dontAsk` mode without the repo's `.claude/` settings or MCP servers, so only the listed tools run: reading the pull request and files in the checkout, and commenting. It cannot run shell commands; as a second guard, the environment of any subprocess is scrubbed of secrets; `.git/`, where the action writes the GitHub token, is denied to it. Its comment tool can comment on any pull request in this repository, and only the repo owner's and collaborators' comments are passed to it. The action starts the GitHub MCP server from `ghcr.io/github/github-mcp-server` pinned by tag, not digest, and the workflow cannot change that.
+The `postgres:19.0` Docker image is pinned by tag, not digest, outside the lockfile and `pnpm audit`; it is used only for throwaway test databases (the `test-db` script of `apps/web` and the CI Postgres service).
 
 **A04 Cryptographic Failures**
 TLS only between the browser, the daemon and the server, WebSocket included. Passwords are hashed with bcrypt. A Runtime token is shown once on the web page, or answered once to the CLI that holds the device code (never to the authorization page), stored on the server only as a hash, and kept on the machine in the OS keychain or a file with `0600` permissions. Model keys are never uploaded.
@@ -47,7 +49,7 @@ Browser authorization (`docs/tech/web.md` 1.3): the authorization page needs log
 - Reverse: a logged-in attacker authorizes a victim's pending user code (seen over a shoulder or guessed), so the victim's CLI gets a token for the attacker's account and later uploads the victim's results there. Guarded by the user code being shown only in the victim's terminal and browser, the code space and the expiry, and by the email of the authorizing account in the poll answer, which the CLI shows so the victim sees the account is not theirs.
 
 Clickjacking: a framed `/authorize` on another site is loaded cross-site, so the `SameSite=Lax` login cookie is not sent and the frame is sent to `/login`; the framing headers of A02 forbid framing at all.
-Known limitation: there is no rate limit on login, authorization requests, polling or code entry yet.
+Known limitations: there is no rate limit on login, authorization requests, polling or code entry yet, and logout only clears the cookie: the login JWT is stateless, so a copied one stays valid until it expires or `AUTH_SECRET` changes.
 Until the real server exists, auth is a local-only mock with no bcrypt and in-memory logins (`docs/tech/web.md` 1.10).
 
 **A08 Software or Data Integrity Failures**

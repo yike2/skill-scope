@@ -7,18 +7,22 @@
     "dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test-db": "docker run --rm --name skill-scope-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:19.0"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.2",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@skill-scope/grader": "workspace:*",
     "@skill-scope/report": "workspace:*",
+    "bcryptjs": "3.0.3",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
+    "jose": "6.3.1",
     "lucide-react": "1.91.0",
     "next": "16.4.6",
     "next-themes": "0.4.6",
+    "pg": "8.23.1",
     "radix-ui": "1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -28,9 +32,11 @@
     "@tailwindcss/postcss": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
+    "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "jsdom": "31.2.0",
+    "node-pg-migrate": "9.0.1",
     "tailwindcss": "4.3.5"
   }
 }
