@@ -84,7 +84,7 @@ function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
-/** The structured output and per-model usage of the CLI's JSON; nothing else is kept. */
+/** The structured output, per-model usage and cost of the CLI's JSON; nothing else is kept. */
 function parseClaudeOutput(stdout: string): ModelResponse {
   let parsed: unknown;
   try {
@@ -114,6 +114,11 @@ function parseClaudeOutput(stdout: string): ModelResponse {
       cacheWrite: count(u.cacheCreationInputTokens),
     };
   });
+  const cost = parsed.total_cost_usd;
+  // An unusable cost is left out, so the Grader counts it as 0 and reports it.
+  if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) {
+    return { output: parsed.structured_output, usage, costUsd: cost };
+  }
   return { output: parsed.structured_output, usage };
 }
 
