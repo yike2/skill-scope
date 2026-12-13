@@ -266,4 +266,12 @@ describe('AppShell', () => {
       cleanup();
     }
   });
+
+  it('SHELL-14: Runtimes is current on /runtimes, Evaluation Results is not', async () => {
+    navigation.pathname = '/runtimes';
+    renderShell();
+    await settle();
+    expect(runtimesLink().getAttribute('aria-current')).toBe('page');
+    expect(resultsLink().hasAttribute('aria-current')).toBe(false);
+  });
 });
