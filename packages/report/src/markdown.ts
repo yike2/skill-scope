@@ -1,4 +1,5 @@
 import type { Occurrence, Problem, Report } from './build.ts';
+import { formatUsd } from './cost.ts';
 
 export interface MarkdownOptions {
   /** Show cannot_judge counts, Grader failed and failure details (docs/tech/report.md 1.6). */
@@ -41,14 +42,21 @@ function listLine(one: string, many: string, values: string[]): string {
 }
 
 function conditions(report: Report): string {
-  const { graderModels, promptVersions, gradedSessionIds, skippedSessions } = report.conditions;
+  const { graderModels, promptVersions, gradedSessionIds, gradedSessionCostsUsd, skippedSessions } =
+    report.conditions;
+  // Amounts sit in code spans, so GitHub does not render text between two `$` as math.
+  const graded = gradedSessionIds.map(
+    (id, i) => `${code(id)} (${code(formatUsd(gradedSessionCostsUsd[i] ?? 0))})`,
+  );
+  const total = gradedSessionCostsUsd.reduce((sum, usd) => sum + usd, 0);
   const skipped = skippedSessions.map(
     (s) => `${code(s.sessionId)} (${s.reason}: ${s.chars} characters, limit ${s.limit})`,
   );
   return [
     listLine('Grader model', 'Grader models', graderModels.map(code)),
     listLine('Prompt version', 'Prompt versions', promptVersions.map(code)),
-    `- Graded Sessions (${gradedSessionIds.length}): ${gradedSessionIds.map(code).join(', ') || 'none'}`,
+    `- Graded Sessions (${graded.length}): ${graded.join(', ') || 'none'}`,
+    `- Estimated cost: ${code(formatUsd(total))}, the API price of the tokens; with a Claude subscription it is not money charged.`,
     `- Skipped Sessions (${skipped.length}): ${skipped.join(', ') || 'none'}`,
   ].join('\n');
 }

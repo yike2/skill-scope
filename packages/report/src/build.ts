@@ -9,6 +9,8 @@ import type {
   Suggestion,
 } from '@skill-scope/grader';
 
+import { estimatedCostUsd } from './cost.ts';
+
 // Merged Evaluation Results per Skill, Subagent and Rule File (docs/tech/report.md 1, 3).
 
 export interface Report {
@@ -193,6 +195,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
       conditions.promptVersions.push(grader.promptVersion);
     }
     conditions.gradedSessionIds.push(sessionId);
+    conditions.gradedSessionCostsUsd.push(estimatedCostUsd(output));
 
     for (const result of output.results) {
       const failed = result.cannotJudgeCause === 'grader_failed';

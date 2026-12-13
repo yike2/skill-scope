@@ -5,12 +5,10 @@ import type { GradeOutput } from '@skill-scope/grader';
 
 /** The estimated cost of one Grader output: estimatedCostUsd of a graded one, else 0. */
 export function estimatedCostUsd(output: GradeOutput): number {
-  void output;
-  throw new Error('not implemented');
+  return output.status === 'graded' ? (output.estimatedCostUsd ?? 0) : 0;
 }
 
 /** `$` and the amount with two decimals, no grouping: 0.4 → "$0.40", 5 → "$5.00". */
 export function formatUsd(usd: number): string {
-  void usd;
-  throw new Error('not implemented');
+  return `$${usd.toFixed(2)}`;
 }
