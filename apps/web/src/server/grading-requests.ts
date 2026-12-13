@@ -125,7 +125,7 @@ export async function startGradingRequest(
     });
     if (sendError) {
       // Never left waiting. The id stays in the sent list, so if this fails the close still does.
-      await failRequests(runtimeId, [row.id], 'Runtime disconnected');
+      await failRequests([row.id], 'Runtime disconnected');
       [row] = await query<RequestRow>(`SELECT ${COLUMNS} FROM grading_requests WHERE id = $1`, [
         row.id,
       ]);
@@ -201,17 +201,16 @@ export async function markFailed(
   return rows.length > 0;
 }
 
-/** Every listed request of the Runtime still waiting or running → failed with `error`. */
-export async function failRequests(
-  runtimeId: string,
-  requestIds: string[],
-  error: string,
-): Promise<void> {
+/**
+ * Every listed request still waiting or running → failed with `error`. The ids come only from one
+ * connection's sent list, so runtime_id is not checked: a start racing a revoke leaves it NULL.
+ */
+export async function failRequests(requestIds: string[], error: string): Promise<void> {
   if (requestIds.length === 0) return;
   await query(
-    "UPDATE grading_requests SET status = 'failed', error = $3, finished_at = now() " +
-      "WHERE id = ANY($1::uuid[]) AND runtime_id = $2 AND status IN ('waiting', 'running')",
-    [requestIds, runtimeId, error],
+    "UPDATE grading_requests SET status = 'failed', error = $2, finished_at = now() " +
+      "WHERE id = ANY($1::uuid[]) AND status IN ('waiting', 'running')",
+    [requestIds, error],
   );
 }
 
