@@ -652,4 +652,25 @@ describe('RuntimesPage', () => {
     );
     expect(result.className).toContain('tabular-nums');
   });
+
+  it('RTPAGE-27: a done request without an estimated cost shows its counts and no cost', async () => {
+    const doneWithoutCost = gradingRequest('gr-5', 'done', WORK.id, {
+      createdAt: '2026-12-10T14:00:00.000Z',
+      finishedAt: '2026-12-10T14:20:00.000Z',
+      counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+    });
+    serve([WORK, HOME], [WAITING, RUNNING, doneWithoutCost, FAILED]);
+    await renderPage();
+    expect(requestRows()).toHaveLength(4);
+    const result = within(requestRow(2)).getByText('1 graded, 0 skipped, 0 failed, 1 uploaded', {
+      exact: true,
+    });
+    expect(result.className).toContain('tabular-nums');
+    expect(document.body.textContent).not.toContain('estimated cost');
+    expect(
+      within(requestRow(3)).getByText('Another grading run is using this database', {
+        exact: true,
+      }),
+    ).toBeTruthy();
+  });
 });

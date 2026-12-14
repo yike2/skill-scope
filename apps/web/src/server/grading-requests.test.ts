@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
-import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 import type { WebSocket } from 'ws';
@@ -22,12 +21,12 @@ import { checkGradingOptions } from '../grading-options.ts';
 import { createRuntime, revokeRuntime, runtimeSockets } from './runtimes.ts';
 import type { RuntimeSocket } from './runtimes.ts';
 import {
-  migrate,
+  createThrowawayDatabase,
   TEST_DATABASE_URL,
   testDatabaseInCi,
-  testDatabaseUrl,
   usePostgres,
 } from './test-db.ts';
+import type { ThrowawayDatabase } from './test-db.ts';
 
 // Pass-through, so a test can act on or reject one statement.
 vi.mock('./db.ts', async (importOriginal) => {
@@ -1188,25 +1187,19 @@ describe.skipIf(!TEST_DATABASE_URL)(
   'start-up cleanup on a throwaway database',
   { timeout: 30_000 },
   () => {
-    // Built from random bytes only, never from input.
-    const name = `ss_restart_${randomBytes(8).toString('hex')}`;
-    let admin: Client | undefined;
+    let db: ThrowawayDatabase | undefined;
 
-    function urlOf(database: string): string {
-      const url = new URL(testDatabaseUrl());
-      url.pathname = `/${database}`;
-      return url.toString();
+    function throwaway(): ThrowawayDatabase {
+      if (db === undefined) throw new Error('the throwaway database was not created');
+      return db;
     }
 
     beforeAll(async () => {
-      admin = new Client({ connectionString: testDatabaseUrl() });
-      await admin.connect();
-      await admin.query(`CREATE DATABASE "${name}"`);
-      await migrate(urlOf(name));
+      db = await createThrowawayDatabase('ss_restart');
     });
 
     beforeEach(async () => {
-      vi.stubEnv('DATABASE_URL', urlOf(name));
+      vi.stubEnv('DATABASE_URL', throwaway().url);
       await closeDb();
     });
 
@@ -1214,13 +1207,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
       try {
         await closeDb();
       } finally {
-        try {
-          await admin?.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-          const left = await admin?.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
-          expect(left?.rows ?? []).toEqual([]);
-        } finally {
-          await admin?.end();
-        }
+        await db?.drop();
       }
     });
 
@@ -1245,7 +1232,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
 
     it('GR-I-24: failOpenRequestsAtStartup fails every waiting and running request with Server restarted', async () => {
       const [database] = await query<{ name: string }>('SELECT current_database() AS name');
-      expect(database?.name).toBe(name);
+      expect(database?.name).toBe(throwaway().name);
 
       const first = await insertUser();
       const second = await insertUser();

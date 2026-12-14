@@ -1,6 +1,8 @@
 // The test Postgres setup shared by the integration tests (docs/tech/web.md 5).
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runner } from 'node-pg-migrate';
+import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { closeDb } from './db.ts';
 
@@ -61,4 +63,52 @@ export function usePostgres(): void {
   afterAll(async () => {
     await closeDb();
   });
+}
+
+/** A migrated database of its own, made for one test or block and dropped after it. */
+export interface ThrowawayDatabase {
+  name: string;
+  url: string;
+  /** Drops it with FORCE and throws when it is still there. */
+  drop(): Promise<void>;
+}
+
+/** Runs `work` with an admin client on the test database, closed afterwards. */
+async function asAdmin<T>(work: (admin: Client) => Promise<T>): Promise<T> {
+  const admin = new Client({ connectionString: testDatabaseUrl() });
+  await admin.connect();
+  try {
+    return await work(admin);
+  } finally {
+    await admin.end();
+  }
+}
+
+/**
+ * Creates `<prefix>_<16 random hex>` on the test Postgres and migrates it. The name is built from
+ * a fixed prefix of lower-case letters and underscores and random bytes only, never from input.
+ */
+export async function createThrowawayDatabase(prefix: string): Promise<ThrowawayDatabase> {
+  if (!/^[a-z_]+$/.test(prefix)) throw new Error('The prefix must be lower-case letters and _');
+  const name = `${prefix}_${randomBytes(8).toString('hex')}`;
+  await asAdmin((admin) => admin.query(`CREATE DATABASE "${name}"`));
+  const url = new URL(testDatabaseUrl());
+  url.pathname = `/${name}`;
+  try {
+    await migrate(url.toString());
+  } catch (cause) {
+    // No handle is returned, so drop it here or it is left behind.
+    await asAdmin((admin) => admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`));
+    throw cause;
+  }
+  return {
+    name,
+    url: url.toString(),
+    drop: () =>
+      asAdmin(async (admin) => {
+        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+        const left = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
+        if (left.rows.length > 0) throw new Error(`The database ${name} was not dropped`);
+      }),
+  };
 }

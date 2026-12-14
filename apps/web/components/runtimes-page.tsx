@@ -202,7 +202,7 @@ function Result({ request }: { request: GradingRequest }) {
     const { graded, skipped, failed, uploaded, estimatedCostUsd } = request.counts;
     return (
       <span className="tabular-nums">
-        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded, estimated cost ${formatUsd(estimatedCostUsd)}`}
+        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded, estimated cost ${formatUsd(estimatedCostUsd!)}`}
       </span>
     );
   }

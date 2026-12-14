@@ -1,6 +1,6 @@
 import type * as NodeCrypto from 'node:crypto';
 import { NextRequest } from 'next/server';
-import type { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Authorization, ErrorBody, NewAuthorization, TokenPoll, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
@@ -12,6 +12,7 @@ import {
   pollToken,
   readAuthorization,
 } from './authorizations.ts';
+import type { RequireUser } from './authorizations.ts';
 import testAccounts from './test-accounts.json';
 
 // Only CREATE-07 fills this queue; every other test gets the real randomInt.
@@ -130,19 +131,41 @@ async function poll(deviceCode: string): Promise<TokenPoll> {
   return (await response.json()) as TokenPoll;
 }
 
-function read(userCode: string, cookie?: string): NextResponse {
-  return readAuthorization(pageRequest(encodeURIComponent(userCode), 'GET', cookie), userCode);
-}
-
-function authorizeAs(userCode: string, cookie?: string): NextResponse {
-  return authorize(
-    pageRequest(`${encodeURIComponent(userCode)}/authorize`, 'POST', cookie),
+// Async, because the three page functions take an async requireUser (the server's).
+async function read(
+  userCode: string,
+  cookie?: string,
+  requireUser?: RequireUser,
+): Promise<NextResponse> {
+  return readAuthorization(
+    pageRequest(encodeURIComponent(userCode), 'GET', cookie),
     userCode,
+    requireUser,
   );
 }
 
-function denyAs(userCode: string, cookie?: string): NextResponse {
-  return deny(pageRequest(`${encodeURIComponent(userCode)}/deny`, 'POST', cookie), userCode);
+async function authorizeAs(
+  userCode: string,
+  cookie?: string,
+  requireUser?: RequireUser,
+): Promise<NextResponse> {
+  return authorize(
+    pageRequest(`${encodeURIComponent(userCode)}/authorize`, 'POST', cookie),
+    userCode,
+    requireUser,
+  );
+}
+
+async function denyAs(
+  userCode: string,
+  cookie?: string,
+  requireUser?: RequireUser,
+): Promise<NextResponse> {
+  return deny(
+    pageRequest(`${encodeURIComponent(userCode)}/deny`, 'POST', cookie),
+    userCode,
+    requireUser,
+  );
 }
 
 /** The Authorization of a 200 answer, checked to hold only the page fields. */
@@ -184,6 +207,27 @@ function indexesOf(userCode: string): number[] {
     .map((letter) => ALPHABET.indexOf(letter));
 }
 
+/** A made-up User that a passed requireUser answers, standing in for the server's login. */
+function serverUser(tag: string): User {
+  return {
+    id: crypto.randomUUID(),
+    email: `${tag}-server@example.com`,
+    createdAt: '2026-12-01T00:00:00.000Z',
+  };
+}
+
+/** An async requireUser, as the server's is, that answers this User. */
+function answersUser(user: User): RequireUser {
+  return async () => user;
+}
+
+/** An async requireUser that answers 401, whatever the cookie. */
+const answers401: RequireUser = async () =>
+  NextResponse.json(
+    { error: { code: 'unauthorized', message: 'Not logged in' } } satisfies ErrorBody,
+    { status: 401 },
+  );
+
 describe('createAuthorization', () => {
   it('CREATE-01: a name answers 201 with every NewAuthorization field', async () => {
     const response = await createRaw(JSON.stringify({ name: 'laptop' }));
@@ -208,7 +252,7 @@ describe('createAuthorization', () => {
   it('CREATE-02: the name is stored trimmed', async () => {
     const created = await create('  laptop  ');
     const a = await logIn(A);
-    expect((await authorizationOf(read(created.userCode, a.cookie))).name).toBe('laptop');
+    expect((await authorizationOf(await read(created.userCode, a.cookie))).name).toBe('laptop');
   });
 
   it('CREATE-03: a 100-character name is accepted, also with surrounding spaces', async () => {
@@ -308,32 +352,32 @@ describe('pollToken', () => {
   it("POLL-05: after A authorizes, the poll answers the token and A's email", async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     expectAuthorizedPoll(await poll(created.deviceCode), A);
   });
 
   it('POLL-06: the email is that of the account that authorized it', async () => {
     const created = await create();
     const b = await logIn(B);
-    await authorizationOf(authorizeAs(created.userCode, b.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, b.cookie));
     expectAuthorizedPoll(await poll(created.deviceCode), B);
   });
 
   it('POLL-07: a second poll answers used, with no token and no email', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     expectAuthorizedPoll(await poll(created.deviceCode), A);
     expect(await poll(created.deviceCode)).toEqual({ status: 'used' });
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('used');
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('used');
   });
 
   it('POLL-08: two authorized requests get different tokens', async () => {
     const a = await logIn(A);
     const first = await create('first');
     const second = await create('second');
-    await authorizationOf(authorizeAs(first.userCode, a.cookie));
-    await authorizationOf(authorizeAs(second.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(first.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(second.userCode, a.cookie));
     const firstToken = expectAuthorizedPoll(await poll(first.deviceCode), A);
     const secondToken = expectAuthorizedPoll(await poll(second.deviceCode), A);
     expect(secondToken).not.toBe(firstToken);
@@ -342,7 +386,7 @@ describe('pollToken', () => {
   it('POLL-09: after a deny the poll answers denied, again and again', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(denyAs(created.userCode, a.cookie));
+    await authorizationOf(await denyAs(created.userCode, a.cookie));
     expect(await poll(created.deviceCode)).toEqual({ status: 'denied' });
     expect(await poll(created.deviceCode)).toEqual({ status: 'denied' });
   });
@@ -361,7 +405,7 @@ describe('pollToken', () => {
     const created = await create();
     const a = await logIn(A);
     at(10_000);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     at(EXPIRY_MS);
     expect(await poll(created.deviceCode)).toEqual({ status: 'expired' });
     expect(await poll(created.deviceCode)).toEqual({ status: 'expired' });
@@ -376,12 +420,12 @@ describe('pollToken', () => {
     answers.push(await poll(pending.deviceCode));
 
     const authorized = await create('authorized');
-    await authorizationOf(authorizeAs(authorized.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(authorized.userCode, a.cookie));
     answers.push(await poll(authorized.deviceCode));
     answers.push(await poll(authorized.deviceCode));
 
     const denied = await create('denied');
-    await authorizationOf(denyAs(denied.userCode, a.cookie));
+    await authorizationOf(await denyAs(denied.userCode, a.cookie));
     answers.push(await poll(denied.deviceCode));
 
     at(EXPIRY_MS);
@@ -411,7 +455,7 @@ describe('pollToken', () => {
     const created = await create();
     const a = await logIn(A);
     at(10_000);
-    await authorizationOf(denyAs(created.userCode, a.cookie));
+    await authorizationOf(await denyAs(created.userCode, a.cookie));
     at(EXPIRY_MS);
     expect(await poll(created.deviceCode)).toEqual({ status: 'denied' });
   });
@@ -419,7 +463,7 @@ describe('pollToken', () => {
   it('POLL-14: two polls at once on one authorized request give the token once', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     const answers = await Promise.all([poll(created.deviceCode), poll(created.deviceCode)]);
     const authorized = answers.filter((answer) => answer.status === 'authorized');
     const used = answers.filter((answer) => answer.status === 'used');
@@ -433,7 +477,7 @@ describe('pollToken', () => {
   it('POLL-15: the authorized poll answer carries Cache-Control: no-store', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     const response = await pollRaw(JSON.stringify({ deviceCode: created.deviceCode }));
     expect(response.status).toBe(200);
     expectAuthorizedPoll((await response.json()) as TokenPoll, A);
@@ -452,7 +496,7 @@ describe('readAuthorization', () => {
       }),
     );
     for (const cookie of [undefined, '', 'unknown-login', gone.cookie]) {
-      await expectError(read(created.userCode, cookie), 401, 'unauthorized');
+      await expectError(await read(created.userCode, cookie), 401, 'unauthorized');
     }
   });
 
@@ -461,7 +505,7 @@ describe('readAuthorization', () => {
     const created = await create('laptop');
     for (const email of [A, B]) {
       const { cookie, user } = await logIn(email);
-      const response = read(created.userCode, cookie);
+      const response = await read(created.userCode, cookie);
       expect(response.status, email).toBe(200);
       const text = await response.clone().text();
       expect(text, email).not.toContain(created.deviceCode);
@@ -480,7 +524,7 @@ describe('readAuthorization', () => {
     const created = await create();
     const a = await logIn(A);
     for (const code of [created.userCode.toLowerCase(), created.userCode.replace('-', '')]) {
-      const found = await authorizationOf(read(code, a.cookie));
+      const found = await authorizationOf(await read(code, a.cookie));
       expect(found.userCode, code).toBe(created.userCode);
     }
   });
@@ -488,39 +532,39 @@ describe('readAuthorization', () => {
   it('READ-04: a malformed code answers 400 naming code', async () => {
     const a = await logIn(A);
     for (const code of ['ABCD-EFGH', 'WDJB-MJHſ', 'token']) {
-      await expectError(read(code, a.cookie), 400, 'bad_request', 'code');
+      await expectError(await read(code, a.cookie), 400, 'bad_request', 'code');
     }
   });
 
   it('READ-05: an unknown well-formed code answers 404', async () => {
     const a = await logIn(A);
-    await expectError(read(UNKNOWN_CODE, a.cookie), 404, 'not_found');
+    await expectError(await read(UNKNOWN_CODE, a.cookie), 404, 'not_found');
   });
 
   it('READ-06: a request A authorized reads authorized for A and 404 for B', async () => {
     const created = await create();
     const a = await logIn(A);
     const b = await logIn(B);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('authorized');
-    await expectError(read(created.userCode, b.cookie), 404, 'not_found');
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('authorized');
+    await expectError(await read(created.userCode, b.cookie), 404, 'not_found');
   });
 
   it('READ-07: a request A denied reads denied for A and 404 for B', async () => {
     const created = await create();
     const a = await logIn(A);
     const b = await logIn(B);
-    await authorizationOf(denyAs(created.userCode, a.cookie));
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('denied');
-    await expectError(read(created.userCode, b.cookie), 404, 'not_found');
+    await authorizationOf(await denyAs(created.userCode, a.cookie));
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('denied');
+    await expectError(await read(created.userCode, b.cookie), 404, 'not_found');
   });
 
   it('READ-08: a collected request reads used for A', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     expectAuthorizedPoll(await poll(created.deviceCode), A);
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('used');
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('used');
   });
 
   it('READ-09: a pending request past expiry reads expired', async () => {
@@ -529,14 +573,14 @@ describe('readAuthorization', () => {
     at(EXPIRY_MS);
     for (const email of [A, B]) {
       const { cookie } = await logIn(email);
-      expect(await statusOf(read(created.userCode, cookie)), email).toBe('expired');
+      expect(await statusOf(await read(created.userCode, cookie)), email).toBe('expired');
     }
   });
 
   it('READ-10: a name holding HTML is answered unchanged', async () => {
     const created = await create(HTML_NAME);
     const a = await logIn(A);
-    expect((await authorizationOf(read(created.userCode, a.cookie))).name).toBe(HTML_NAME);
+    expect((await authorizationOf(await read(created.userCode, a.cookie))).name).toBe(HTML_NAME);
   });
 
   it('READ-11: a used request still reads used after expiry, an uncollected authorized one reads expired', async () => {
@@ -544,12 +588,22 @@ describe('readAuthorization', () => {
     const a = await logIn(A);
     const collected = await create('collected');
     const uncollected = await create('uncollected');
-    await authorizationOf(authorizeAs(collected.userCode, a.cookie));
-    await authorizationOf(authorizeAs(uncollected.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(collected.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(uncollected.userCode, a.cookie));
     expectAuthorizedPoll(await poll(collected.deviceCode), A);
     at(EXPIRY_MS);
-    expect(await statusOf(read(collected.userCode, a.cookie))).toBe('used');
-    expect(await statusOf(read(uncollected.userCode, a.cookie))).toBe('expired');
+    expect(await statusOf(await read(collected.userCode, a.cookie))).toBe('used');
+    expect(await statusOf(await read(uncollected.userCode, a.cookie))).toBe('expired');
+  });
+
+  it('READ-12: a passed requireUser decides who is logged in, not the mock’s login', async () => {
+    const a = await logIn(A);
+    const created = await create();
+    const found = await authorizationOf(
+      await read(created.userCode, undefined, answersUser(serverUser('read12'))),
+    );
+    expect(found.status).toBe('pending');
+    await expectError(await read(created.userCode, a.cookie, answers401), 401, 'unauthorized');
   });
 });
 
@@ -557,7 +611,7 @@ describe('authorize and deny', () => {
   it('ACT-01: authorize on a pending request answers authorized, then the poll gives the token', async () => {
     const created = await create('laptop');
     const a = await logIn(A);
-    const response = authorizeAs(created.userCode, a.cookie);
+    const response = await authorizeAs(created.userCode, a.cookie);
     const text = await response.clone().text();
     expect(text).not.toContain(created.deviceCode);
     expect(text).not.toContain(a.user.id);
@@ -573,17 +627,17 @@ describe('authorize and deny', () => {
 
   it('ACT-02: authorize without a valid login answers 401 and changes nothing', async () => {
     const created = await create();
-    await expectError(authorizeAs(created.userCode), 401, 'unauthorized');
+    await expectError(await authorizeAs(created.userCode), 401, 'unauthorized');
     const a = await logIn(A);
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('pending');
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('pending');
     expect(await poll(created.deviceCode)).toEqual({ status: 'pending' });
   });
 
   it('ACT-03: authorize again by the same user answers 200 unchanged', async () => {
     const created = await create();
     const a = await logIn(A);
-    expect(await statusOf(authorizeAs(created.userCode, a.cookie))).toBe('authorized');
-    expect(await statusOf(authorizeAs(created.userCode, a.cookie))).toBe('authorized');
+    expect(await statusOf(await authorizeAs(created.userCode, a.cookie))).toBe('authorized');
+    expect(await statusOf(await authorizeAs(created.userCode, a.cookie))).toBe('authorized');
     expectAuthorizedPoll(await poll(created.deviceCode), A);
     expect(await poll(created.deviceCode)).toEqual({ status: 'used' });
   });
@@ -592,9 +646,9 @@ describe('authorize and deny', () => {
     const created = await create();
     const a = await logIn(A);
     const b = await logIn(B);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
-    await expectError(authorizeAs(created.userCode, b.cookie), 404, 'not_found');
-    await expectError(denyAs(created.userCode, b.cookie), 404, 'not_found');
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
+    await expectError(await authorizeAs(created.userCode, b.cookie), 404, 'not_found');
+    await expectError(await denyAs(created.userCode, b.cookie), 404, 'not_found');
     expectAuthorizedPoll(await poll(created.deviceCode), A);
   });
 
@@ -603,39 +657,39 @@ describe('authorize and deny', () => {
     const created = await create();
     const a = await logIn(A);
     at(EXPIRY_MS);
-    expect(await statusOf(authorizeAs(created.userCode, a.cookie))).toBe('expired');
+    expect(await statusOf(await authorizeAs(created.userCode, a.cookie))).toBe('expired');
     expect(await poll(created.deviceCode)).toEqual({ status: 'expired' });
   });
 
   it('ACT-06: authorize on a denied request leaves it denied', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(denyAs(created.userCode, a.cookie));
-    expect(await statusOf(authorizeAs(created.userCode, a.cookie))).toBe('denied');
+    await authorizationOf(await denyAs(created.userCode, a.cookie));
+    expect(await statusOf(await authorizeAs(created.userCode, a.cookie))).toBe('denied');
     expect(await poll(created.deviceCode)).toEqual({ status: 'denied' });
   });
 
   it('ACT-07: authorize on a used request answers used', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
     expectAuthorizedPoll(await poll(created.deviceCode), A);
-    expect(await statusOf(authorizeAs(created.userCode, a.cookie))).toBe('used');
+    expect(await statusOf(await authorizeAs(created.userCode, a.cookie))).toBe('used');
     expect(await poll(created.deviceCode)).toEqual({ status: 'used' });
   });
 
   it('ACT-08: authorize or deny with a malformed code answers 400 naming code, with an unknown code 404', async () => {
     const a = await logIn(A);
     for (const act of [authorizeAs, denyAs]) {
-      await expectError(act('ABCD-EFGH', a.cookie), 400, 'bad_request', 'code');
-      await expectError(act(UNKNOWN_CODE, a.cookie), 404, 'not_found');
+      await expectError(await act('ABCD-EFGH', a.cookie), 400, 'bad_request', 'code');
+      await expectError(await act(UNKNOWN_CODE, a.cookie), 404, 'not_found');
     }
   });
 
   it('ACT-09: deny on a pending request answers denied, and the poll answers denied', async () => {
     const created = await create('laptop');
     const a = await logIn(A);
-    const response = denyAs(created.userCode, a.cookie);
+    const response = await denyAs(created.userCode, a.cookie);
     const text = await response.clone().text();
     expect(text).not.toContain(created.deviceCode);
     expect(text).not.toContain(a.user.id);
@@ -651,8 +705,8 @@ describe('authorize and deny', () => {
   it('ACT-10: deny after A authorized leaves it authorized', async () => {
     const created = await create();
     const a = await logIn(A);
-    await authorizationOf(authorizeAs(created.userCode, a.cookie));
-    expect(await statusOf(denyAs(created.userCode, a.cookie))).toBe('authorized');
+    await authorizationOf(await authorizeAs(created.userCode, a.cookie));
+    expect(await statusOf(await denyAs(created.userCode, a.cookie))).toBe('authorized');
     expectAuthorizedPoll(await poll(created.deviceCode), A);
   });
 
@@ -661,15 +715,15 @@ describe('authorize and deny', () => {
     const created = await create();
     const a = await logIn(A);
     at(EXPIRY_MS);
-    expect(await statusOf(denyAs(created.userCode, a.cookie))).toBe('expired');
+    expect(await statusOf(await denyAs(created.userCode, a.cookie))).toBe('expired');
     expect(await poll(created.deviceCode)).toEqual({ status: 'expired' });
   });
 
   it('ACT-12: deny without a valid login answers 401 and changes nothing', async () => {
     const created = await create();
-    await expectError(denyAs(created.userCode), 401, 'unauthorized');
+    await expectError(await denyAs(created.userCode), 401, 'unauthorized');
     const a = await logIn(A);
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('pending');
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('pending');
   });
 
   it('ACT-13: authorize at 599 s still works', async () => {
@@ -677,9 +731,45 @@ describe('authorize and deny', () => {
     const created = await create();
     const a = await logIn(A);
     at(599_000);
-    expect(await statusOf(authorizeAs(created.userCode, a.cookie))).toBe('authorized');
+    expect(await statusOf(await authorizeAs(created.userCode, a.cookie))).toBe('authorized');
     at(599_500);
     expectAuthorizedPoll(await poll(created.deviceCode), A);
+  });
+
+  it('ACT-14: a passed requireUser’s User owns the decision; another passed User reads 404', async () => {
+    const x = serverUser('act14-x');
+    const y = serverUser('act14-y');
+    const authorized = await create();
+    expect(await statusOf(await authorizeAs(authorized.userCode, undefined, answersUser(x)))).toBe(
+      'authorized',
+    );
+    await expectError(await read(authorized.userCode, undefined, answersUser(y)), 404, 'not_found');
+    expectAuthorizedPoll(await poll(authorized.deviceCode), x.email);
+
+    const denied = await create();
+    expect(await statusOf(await denyAs(denied.userCode, undefined, answersUser(x)))).toBe('denied');
+    await expectError(await read(denied.userCode, undefined, answersUser(y)), 404, 'not_found');
+    expect(await poll(denied.deviceCode)).toEqual({ status: 'denied' });
+  });
+
+  it('ACT-15: authorize and deny at once through a later-resolving requireUser: one decision wins', async () => {
+    const x = serverUser('act15');
+    const later: RequireUser = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return x;
+    };
+    const created = await create();
+    const [authorized, denied] = await Promise.all([
+      authorizeAs(created.userCode, undefined, later),
+      denyAs(created.userCode, undefined, later),
+    ]);
+    const first = await statusOf(authorized);
+    const second = await statusOf(denied);
+    expect(['authorized', 'denied']).toContain(first);
+    expect(second).toBe(first);
+    const answer = await poll(created.deviceCode);
+    if (first === 'authorized') expectAuthorizedPoll(answer, x.email);
+    else expect(answer).toEqual({ status: 'denied' });
   });
 });
 
@@ -701,10 +791,23 @@ describe('in production', () => {
     const a = await logIn(A);
     const created = await create();
     vi.stubEnv('NODE_ENV', 'production');
-    await expectError(read(created.userCode, a.cookie), 404, 'not_found');
-    await expectError(authorizeAs(created.userCode, a.cookie), 404, 'not_found');
-    await expectError(denyAs(created.userCode, a.cookie), 404, 'not_found');
+    await expectError(await read(created.userCode, a.cookie), 404, 'not_found');
+    await expectError(await authorizeAs(created.userCode, a.cookie), 404, 'not_found');
+    await expectError(await denyAs(created.userCode, a.cookie), 404, 'not_found');
     vi.unstubAllEnvs();
-    expect(await statusOf(read(created.userCode, a.cookie))).toBe('pending');
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('pending');
+  });
+
+  it('PROD-04: the page routes answer 404 in production also with a passed requireUser', async () => {
+    const a = await logIn(A);
+    const created = await create();
+    const passed = answersUser(serverUser('prod04'));
+    expect(await statusOf(await read(created.userCode, undefined, passed))).toBe('pending');
+    vi.stubEnv('NODE_ENV', 'production');
+    await expectError(await read(created.userCode, undefined, passed), 404, 'not_found');
+    await expectError(await authorizeAs(created.userCode, undefined, passed), 404, 'not_found');
+    await expectError(await denyAs(created.userCode, undefined, passed), 404, 'not_found');
+    vi.unstubAllEnvs();
+    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('pending');
   });
 });

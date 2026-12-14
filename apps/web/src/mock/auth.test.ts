@@ -93,6 +93,52 @@ async function rejectedRegister(
   expectNoCookie(response);
 }
 
+const MB = 1_048_576;
+const EMAIL_RULE = 'The email must be at most 254 characters with no NUL';
+const JSON_RULE = 'The body must be sent as application/json';
+const REFUSED_TYPES = [
+  ['text/plain;charset=UTF-8', 'text/plain;charset=UTF-8'],
+  ['application/x-www-form-urlencoded', 'application/x-www-form-urlencoded'],
+  ['no Content-Type', null],
+] as const;
+
+/** A POST whose Content-Type is the one given, or none: then the body is bytes, so none is added. */
+function postAs(path: string, body: string, contentType: string | null): NextRequest {
+  if (contentType === null) {
+    return new NextRequest(`${BASE}/${path}`, {
+      method: 'POST',
+      body: new TextEncoder().encode(body),
+    });
+  }
+  return new NextRequest(`${BASE}/${path}`, {
+    method: 'POST',
+    body,
+    headers: { 'content-type': contentType },
+  });
+}
+
+/** A fresh email of exactly `length` characters. */
+function emailOfLength(length: number): string {
+  const local = `len-${randomUUID()}`;
+  const domain = '@example.com';
+  return local + 'a'.repeat(length - local.length - domain.length) + domain;
+}
+
+/** A JSON object over 1 MB: the fields given plus a padding key. */
+function overOneMb(fields: Record<string, unknown>): string {
+  return JSON.stringify({ ...fields, padding: 'x'.repeat(MB) });
+}
+
+async function expectMessage(
+  response: NextResponse,
+  status: number,
+  code: string,
+  message: string,
+): Promise<void> {
+  expect(response.status).toBe(status);
+  expect(await response.json()).toEqual({ error: { code, message } });
+}
+
 describe('register', () => {
   it('REG-01: a new email with a valid password answers 201 with the user', async () => {
     const email = freshEmail('reg01');
@@ -277,6 +323,61 @@ describe('register', () => {
     ).toBe(409);
     expect(testAccounts).toEqual(before);
   });
+
+  it('REG-27: an email holding a NUL answers 400 with the NUL and length rule', async () => {
+    const response = await registerWith({
+      email: `a\u0000b-${randomUUID()}@example.com`,
+      password: VALID_PASSWORD,
+    });
+    await expectMessage(response, 400, 'bad_request', EMAIL_RULE);
+    expectNoCookie(response);
+  });
+
+  it('REG-28: an email of 255 characters after trimming answers 400; 254 is accepted', async () => {
+    const tooLong = emailOfLength(255);
+    expect(tooLong).toHaveLength(255);
+    const refused = await registerWith({ email: `  ${tooLong} `, password: VALID_PASSWORD });
+    await expectMessage(refused, 400, 'bad_request', EMAIL_RULE);
+    expectNoCookie(refused);
+    const longest = emailOfLength(254);
+    expect(longest).toHaveLength(254);
+    const accepted = await registerWith({ email: `  ${longest} `, password: VALID_PASSWORD });
+    expect(accepted.status).toBe(201);
+    expect((await userOf(accepted)).email).toBe(longest);
+  });
+
+  it('REG-29: the @ rule comes first, then the email rules, then the password', async () => {
+    const noAt = await registerWith({ email: 'a\u0000b', password: VALID_PASSWORD });
+    await expectMessage(noAt, 400, 'bad_request', 'The email must contain @');
+    const nulAndShortPassword = await registerWith({
+      email: `a\u0000b-${randomUUID()}@example.com`,
+      password: 'a'.repeat(7),
+    });
+    await expectMessage(nulAndShortPassword, 400, 'bad_request', EMAIL_RULE);
+  });
+
+  it.each(REFUSED_TYPES)(
+    'REG-30: a body sent as %s answers 400 naming body and creates no account',
+    async (_what, contentType) => {
+      const email = freshEmail('reg30');
+      const body = JSON.stringify({ email, password: VALID_PASSWORD });
+      const refused = await register(postAs('register', body, contentType));
+      await expectMessage(refused, 400, 'bad_request', JSON_RULE);
+      expectNoCookie(refused);
+      const accepted = await register(postAs('register', body, 'application/json; charset=utf-8'));
+      expect(accepted.status).toBe(201);
+    },
+  );
+
+  it('REG-31: a body over 1 MB answers 413 and creates no account', async () => {
+    const email = freshEmail('reg31');
+    const response = await register(
+      post('register', overOneMb({ email, password: VALID_PASSWORD })),
+    );
+    await expectError(response, 413, 'payload_too_large');
+    expectNoCookie(response);
+    expect((await registerWith({ email, password: VALID_PASSWORD })).status).toBe(201);
+  });
 });
 
 describe('login', () => {
@@ -369,6 +470,28 @@ describe('login', () => {
   it('LOGIN-11: a missing password answers 400 naming password', async () => {
     const response = await loginWith({ email: 'full@example.com' });
     await expectError(response, 400, 'bad_request', 'password');
+    expectNoCookie(response);
+  });
+
+  it.each(REFUSED_TYPES)(
+    'LOGIN-12: a body sent as %s answers 400 naming body with no cookie',
+    async (_what, contentType) => {
+      const full = account('full@example.com');
+      const body = JSON.stringify({ email: full.email, password: full.password });
+      const refused = await login(postAs('login', body, contentType));
+      await expectMessage(refused, 400, 'bad_request', JSON_RULE);
+      expectNoCookie(refused);
+      const accepted = await login(postAs('login', body, 'application/json; charset=utf-8'));
+      expect(accepted.status).toBe(200);
+    },
+  );
+
+  it('LOGIN-13: a body over 1 MB answers 413 with no cookie', async () => {
+    const full = account('full@example.com');
+    const response = await login(
+      post('login', overOneMb({ email: full.email, password: full.password })),
+    );
+    await expectError(response, 413, 'payload_too_large');
     expectNoCookie(response);
   });
 });

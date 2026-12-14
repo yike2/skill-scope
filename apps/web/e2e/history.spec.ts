@@ -145,7 +145,7 @@ test('E2E-12: the Upload history and its details panel', async ({ page }) => {
   expect(dialogs, 'no browser dialog fired').toBe(0);
 });
 
-test('E2E-13: an account with no uploads, a request without a login, and no POST from the browser', async ({
+test('E2E-13: an account with no uploads, a request without a login, and no upload without a Runtime token', async ({
   page,
 }) => {
   await logIn(page, 'empty@example.com');
@@ -161,7 +161,8 @@ test('E2E-13: an account with no uploads, a request without a login, and no POST
   expect((await anonymous.get('/api/uploads')).status()).toBe(401);
   await anonymous.dispose();
 
-  expect((await page.request.post('/api/uploads', { data: { outputs: [] } })).status()).toBe(405);
+  // The route exists for the daemon; a login cookie is not a Runtime token.
+  expect((await page.request.post('/api/uploads', { data: { outputs: [] } })).status()).toBe(401);
 });
 
 test.describe('with a dark system colour scheme', () => {

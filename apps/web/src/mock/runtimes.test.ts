@@ -185,6 +185,73 @@ async function snapshot(cookie: string): Promise<string> {
   });
 }
 
+const MB = 1_048_576;
+const JSON_RULE = 'The body must be sent as application/json';
+const NOT_CONNECTED = 'The Runtime is not connected';
+const IN_PROGRESS = 'The Runtime already has a grading request waiting or running';
+const NO_SUCH_RUNTIME = 'No such Runtime';
+const REFUSED_TYPES = [
+  ['text/plain;charset=UTF-8', 'text/plain;charset=UTF-8'],
+  ['application/x-www-form-urlencoded', 'application/x-www-form-urlencoded'],
+  ['no Content-Type', null],
+] as const;
+
+/** A POST with the Content-Type given, or none: then the body is bytes, so none is added. */
+function withType(
+  path: string,
+  body: string,
+  contentType: string | null,
+  cookie?: string,
+): NextRequest {
+  if (contentType === null) {
+    return new NextRequest(`${BASE}/${path}`, {
+      method: 'POST',
+      body: new TextEncoder().encode(body),
+      headers: headersOf(cookie),
+    });
+  }
+  return new NextRequest(`${BASE}/${path}`, {
+    method: 'POST',
+    body,
+    headers: { 'content-type': contentType, ...headersOf(cookie) },
+  });
+}
+
+function startAs(
+  id: string,
+  body: string,
+  contentType: string | null,
+  cookie?: string,
+): Promise<NextResponse> {
+  return startGrading(
+    withType(`runtimes/${encodeURIComponent(id)}/grading-requests`, body, contentType, cookie),
+    id,
+  );
+}
+
+function createAs(
+  body: string,
+  contentType: string | null,
+  cookie?: string,
+): Promise<NextResponse> {
+  return createRuntime(withType('runtimes', body, contentType, cookie));
+}
+
+/** A JSON object over 1 MB: the fields given plus a padding key. */
+function overOneMb(fields: Record<string, unknown>): string {
+  return JSON.stringify({ ...fields, padding: 'x'.repeat(MB) });
+}
+
+async function expectMessage(
+  response: NextResponse,
+  status: number,
+  code: string,
+  message: string,
+): Promise<void> {
+  expect(response.status).toBe(status);
+  expect(await response.json()).toEqual({ error: { code, message } });
+}
+
 function stored(
   userId: string,
   id: string,
@@ -502,6 +569,35 @@ describe('createRuntime', () => {
     expect((await runtimesOf(b.cookie)).map((r) => r.id)).toEqual([runtime.id]);
     expect(await snapshot(a.cookie)).toBe(before);
   });
+
+  it.each(REFUSED_TYPES)(
+    'RTCREATE-11: a body sent as %s answers 400 naming body and stores nothing',
+    async (_what, contentType) => {
+      const a = await logIn(A);
+      const before = await snapshot(a.cookie);
+      const body = JSON.stringify({ name: 'e2e-laptop' });
+      await expectMessage(
+        await createAs(body, contentType, a.cookie),
+        400,
+        'bad_request',
+        JSON_RULE,
+      );
+      expect(await snapshot(a.cookie)).toBe(before);
+      const accepted = await createAs(body, 'application/json; charset=utf-8', a.cookie);
+      expect(accepted.status).toBe(201);
+    },
+  );
+
+  it('RTCREATE-12: a body over 1 MB answers 413 and stores nothing', async () => {
+    const a = await logIn(A);
+    const before = await snapshot(a.cookie);
+    await expectError(
+      await create(overOneMb({ name: 'e2e-laptop' }), a.cookie),
+      413,
+      'payload_too_large',
+    );
+    expect(await snapshot(a.cookie)).toBe(before);
+  });
 });
 
 // --- Revoke ---
@@ -597,6 +693,64 @@ describe('revokeRuntime', () => {
     expect(revoke(work.id, a.cookie).status).toBe(204);
     expect(await snapshot(c.cookie)).toBe(before);
   });
+
+  it('REVOKE-08: another user’s Runtime, an unknown uuid and an id that is not a uuid answer No such Runtime; production still answers Not found', async () => {
+    const a = await logIn(A);
+    const b = await logIn(B);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    for (const response of [
+      revoke(work.id, b.cookie),
+      revoke(randomUUID(), a.cookie),
+      revoke('not-a-uuid', a.cookie),
+    ]) {
+      await expectMessage(response, 404, 'not_found', NO_SUCH_RUNTIME);
+    }
+    vi.stubEnv('NODE_ENV', 'production');
+    await expectMessage(revoke(work.id, a.cookie), 404, 'not_found', 'Not found');
+    await expectMessage(
+      await start(work.id, JSON.stringify({ model: 'sonnet' }), a.cookie),
+      404,
+      'not_found',
+      'Not found',
+    );
+  });
+
+  it('REVOKE-09: the caller’s own Runtime id in upper case revokes it; another user’s still answers 404', async () => {
+    const a = await logIn(A);
+    const b = await logIn(B);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const home = await runtimeNamed(a.cookie, 'home-desktop');
+
+    const requestsBefore = await requestsOf(a.cookie);
+    useClock(T);
+    expect(revoke(home.id.toUpperCase(), a.cookie).status).toBe(204);
+    expect((await runtimesOf(a.cookie)).map((r) => r.name)).toEqual(['work-laptop']);
+    const after = await requestsOf(a.cookie);
+    expect(after).toEqual(
+      requestsBefore.map((r) =>
+        r.runtimeId === home.id
+          ? {
+              id: r.id,
+              runtimeId: null,
+              status: 'failed',
+              options: r.options,
+              createdAt: r.createdAt,
+              finishedAt: new Date(T).toISOString(),
+              error: 'Runtime revoked',
+            }
+          : r,
+      ),
+    );
+    // The done and failed requests are on work-laptop and keep their runtimeId.
+    expect(after.filter((r) => r.runtimeId !== null).map((r) => [r.status, r.runtimeId])).toEqual([
+      ['done', work.id],
+      ['failed', work.id],
+    ]);
+
+    const before = await snapshot(a.cookie);
+    await expectMessage(revoke(work.id.toUpperCase(), b.cookie), 404, 'not_found', NO_SUCH_RUNTIME);
+    expect(await snapshot(a.cookie)).toBe(before);
+  });
 });
 
 // --- Start grading ---
@@ -678,19 +832,22 @@ describe('startGrading', () => {
     expect(await snapshot(a.cookie)).toBe(before);
   });
 
-  it.each(
-    (['B on work-laptop', 'an unknown uuid', 'not a uuid'] as const).flatMap((target) =>
-      (
-        [
-          ['valid options', JSON.stringify({ model: 'sonnet' })],
-          ['an empty object', '{}'],
-          ['a body that is not JSON', 'not json'],
-        ] as const
-      ).map(([what, body]) => [target, what, body] as const),
+  it.each([
+    ...(
+      [
+        ['valid options', JSON.stringify({ model: 'sonnet' }), 'application/json'],
+        ['an empty object', '{}', 'application/json'],
+        ['a body that is not JSON', 'not json', 'application/json'],
+        ['valid options sent as text/plain', JSON.stringify({ model: 'sonnet' }), 'text/plain'],
+      ] as const
+    ).map(([what, body, type]) => ['not a uuid', what, body, type] as const),
+    ...(['B on work-laptop', 'an unknown uuid'] as const).map(
+      (target) =>
+        [target, 'valid options', JSON.stringify({ model: 'sonnet' }), 'application/json'] as const,
     ),
-  )(
-    'START-07: an id that is not the caller’s answers 404 first: %s, %s',
-    async (target, _what, body) => {
+  ])(
+    'START-07: an id that is not a uuid answers 404 whatever the body; another user’s or an unknown uuid with valid options answers 404: %s, %s',
+    async (target, _what, body, type) => {
       const a = await logIn(A);
       const b = await logIn(B);
       const work = await runtimeNamed(a.cookie, 'work-laptop');
@@ -698,8 +855,13 @@ describe('startGrading', () => {
       const beforeB = await snapshot(b.cookie);
       const response =
         target === 'B on work-laptop'
-          ? await start(work.id, body, b.cookie)
-          : await start(target === 'an unknown uuid' ? randomUUID() : 'not-a-uuid', body, a.cookie);
+          ? await startAs(work.id, body, type, b.cookie)
+          : await startAs(
+              target === 'an unknown uuid' ? randomUUID() : 'not-a-uuid',
+              body,
+              type,
+              a.cookie,
+            );
       await expectError(response, 404, 'not_found');
       expect(await snapshot(a.cookie)).toBe(beforeA);
       expect(await snapshot(b.cookie)).toBe(beforeB);
@@ -802,6 +964,121 @@ describe('startGrading', () => {
     if (conflict === undefined) throw new Error('no 409');
     await expectError(conflict, 409, 'run_in_progress');
     expect(await requestsOf(a.cookie)).toHaveLength(5);
+  });
+
+  it.each(
+    (['B on work-laptop', 'an unknown uuid'] as const).flatMap((target) =>
+      (
+        [
+          ['an empty object', '{}'],
+          ['a body that is not JSON', 'not json'],
+          ['a model starting with -', JSON.stringify({ model: '-x' })],
+        ] as const
+      ).map(([what, body]) => [target, what, body] as const),
+    ),
+  )(
+    'START-13: the body is checked before the Runtime is looked up: %s, %s answers 400',
+    async (target, _what, body) => {
+      const a = await logIn(A);
+      const b = await logIn(B);
+      const work = await runtimeNamed(a.cookie, 'work-laptop');
+      const beforeA = await snapshot(a.cookie);
+      const beforeB = await snapshot(b.cookie);
+      const response =
+        target === 'B on work-laptop'
+          ? await start(work.id, body, b.cookie)
+          : await start(randomUUID(), body, a.cookie);
+      await expectError(response, 400, 'bad_request');
+      expect(await snapshot(a.cookie)).toBe(beforeA);
+      expect(await snapshot(b.cookie)).toBe(beforeB);
+    },
+  );
+
+  it.each(REFUSED_TYPES)(
+    'START-14: a body sent as %s answers 400 naming body, before the offline check',
+    async (_what, contentType) => {
+      const a = await logIn(A);
+      const work = await runtimeNamed(a.cookie, 'work-laptop');
+      const home = await runtimeNamed(a.cookie, 'home-desktop');
+      const body = JSON.stringify({ model: 'sonnet' });
+      const before = await snapshot(a.cookie);
+      await expectMessage(
+        await startAs(work.id, body, contentType, a.cookie),
+        400,
+        'bad_request',
+        JSON_RULE,
+      );
+      expect(await snapshot(a.cookie)).toBe(before);
+      await expectMessage(
+        await startAs(home.id, body, contentType, a.cookie),
+        400,
+        'bad_request',
+        JSON_RULE,
+      );
+      expect(await snapshot(a.cookie)).toBe(before);
+      const accepted = await startAs(work.id, body, 'application/json; charset=utf-8', a.cookie);
+      expect(accepted.status).toBe(202);
+    },
+  );
+
+  it('START-15: a body over 1 MB answers 413 and stores nothing', async () => {
+    const a = await logIn(A);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const before = await snapshot(a.cookie);
+    await expectError(
+      await start(work.id, overOneMb({ model: 'sonnet' }), a.cookie),
+      413,
+      'payload_too_large',
+    );
+    expect(await snapshot(a.cookie)).toBe(before);
+  });
+
+  it('START-16: the 409 messages are the server’s', async () => {
+    const a = await logIn(A);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const home = await runtimeNamed(a.cookie, 'home-desktop');
+    const { runtime } = await created(a.cookie, 'e2e-laptop');
+    const body = JSON.stringify({ model: 'sonnet' });
+    await expectMessage(
+      await start(home.id, body, a.cookie),
+      409,
+      'runtime_offline',
+      NOT_CONNECTED,
+    );
+    await expectMessage(
+      await start(runtime.id, body, a.cookie),
+      409,
+      'runtime_offline',
+      NOT_CONNECTED,
+    );
+    expect((await start(work.id, body, a.cookie)).status).toBe(202);
+    await expectMessage(await start(work.id, body, a.cookie), 409, 'run_in_progress', IN_PROGRESS);
+  });
+
+  it('START-17: another user’s Runtime, an unknown uuid and an id that is not a uuid answer No such Runtime', async () => {
+    const a = await logIn(A);
+    const b = await logIn(B);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const body = JSON.stringify({ model: 'sonnet' });
+    const answers = [
+      await start(work.id, body, b.cookie),
+      await start(randomUUID(), body, a.cookie),
+      await start('not-a-uuid', body, a.cookie),
+    ];
+    for (const response of answers) {
+      await expectMessage(response, 404, 'not_found', NO_SUCH_RUNTIME);
+    }
+  });
+
+  it('START-18: the caller’s own Runtime id in upper case starts grading on that Runtime', async () => {
+    const a = await logIn(A);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const body = JSON.stringify({ model: 'sonnet' });
+    const response = await start(work.id.toUpperCase(), body, a.cookie);
+    expect(response.status).toBe(202);
+    const { request } = (await response.json()) as { request: GradingRequest };
+    expect(request.runtimeId).toBe(work.id);
+    await expectMessage(await start(work.id, body, a.cookie), 409, 'run_in_progress', IN_PROGRESS);
   });
 });
 

@@ -11,7 +11,13 @@ import type {
 } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { USER_CODE_ALPHABET, normaliseUserCode } from '../user-code.ts';
-import { badRequest, inProduction, notFound, readObject, requireUser } from './auth.ts';
+import {
+  badRequest,
+  inProduction,
+  notFound,
+  readObject,
+  requireUser as mockRequireUser,
+} from './auth.ts';
 
 // The user who authorized or denied a request; a pending request has none.
 interface Owner {
@@ -131,7 +137,7 @@ function lookUp(
   request: NextRequest,
   userCode: string,
 ): { user: User; found: MockAuthorization } | NextResponse {
-  const user = requireUser(request);
+  const user = mockRequireUser(request);
   if (user instanceof NextResponse) return user;
   const code = normaliseUserCode(userCode);
   if (code === null) return badRequest('The code is not valid');
@@ -143,7 +149,18 @@ function lookUp(
   return { user, found };
 }
 
-export function readAuthorization(request: NextRequest, userCode: string): NextResponse {
+/** How the page routes find the logged-in User: the mock's login, or the server's. */
+export type RequireUser = (
+  request: NextRequest,
+) => User | NextResponse | Promise<User | NextResponse>;
+
+// Stub until step 8: the passed requireUser is ignored.
+export function readAuthorization(
+  request: NextRequest,
+  userCode: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  requireUser: RequireUser = mockRequireUser,
+): NextResponse {
   const looked = lookUp(request, userCode);
   if (looked instanceof NextResponse) return looked;
   return toAuthorization(looked.found);
@@ -168,10 +185,20 @@ function decide(
   return toAuthorization(decided);
 }
 
-export function authorize(request: NextRequest, userCode: string): NextResponse {
+export function authorize(
+  request: NextRequest,
+  userCode: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  requireUser: RequireUser = mockRequireUser,
+): NextResponse {
   return decide(request, userCode, 'authorized');
 }
 
-export function deny(request: NextRequest, userCode: string): NextResponse {
+export function deny(
+  request: NextRequest,
+  userCode: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  requireUser: RequireUser = mockRequireUser,
+): NextResponse {
   return decide(request, userCode, 'denied');
 }
