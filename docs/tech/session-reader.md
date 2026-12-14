@@ -14,6 +14,7 @@ A Session Reader turns one agent's Session log into one agent-independent `Sessi
 | Nest each Subagent's Session under the tool call that spawned it | Pick out the individual instructions in a Rule File (Grader) |
 | Record which Skills, Subagents and Rule Files the agent offered or loaded, as far as the log shows | Track versions separately: the content the log shows is what the agent saw |
 | Skip bad lines and unknown records, and report them as warnings | Read files outside the agent's own Session log (no `SKILL.md`, no Claude Code `tool-results/`) |
+| Sum the token usage of a Session and its Subagents (3.1) | Turn token usage into cost, or split it by model |
 
 The Session Reader never sends anything over the network. Its output stays on the user's machine.
 
