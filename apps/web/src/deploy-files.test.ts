@@ -232,6 +232,16 @@ describe('compose.yaml', () => {
       expect(text, name).toMatch(/^\s+cpus:\s*\S+/m);
     }
   });
+
+  it('DEPLOY-F-14: every service rotates its logs (logging with max-size and max-file)', () => {
+    const found = services(read(COMPOSE));
+    expect(found.length).toBeGreaterThan(0);
+    for (const { name, text } of found) {
+      expect(text, name).toMatch(/^\s+logging:\s*$/m);
+      expect(text, name).toMatch(/^\s+max-size:\s*['"]?\d+[kmg]?['"]?\s*$/m);
+      expect(text, name).toMatch(/^\s+max-file:\s*['"]?\d+['"]?\s*$/m);
+    }
+  });
 });
 
 describe('deploy.sh', () => {

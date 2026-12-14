@@ -541,6 +541,30 @@ describe('up', () => {
     expect(run.output).not.toContain(HIDDEN);
   });
 
+  it.each([
+    { before: 'pr-12.old.example {\n\trespond "old"\n}\n', name: 'an old site file' },
+    { before: undefined, name: 'no site file' },
+  ])(
+    'DEPLOY-S-29: a failed reload after a passing validate restores $name; a re-run reloads',
+    ({ before }) => {
+      prepare('pr-12');
+      if (before !== undefined) writeFileSync(siteFile('pr-12'), before);
+      const run = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'caddy reload' });
+      expect(run.status, run.output).toBe(1);
+      expect(run.lines).toContain(NOT_RELOADED);
+      expect(calls().filter(isValidate)).toHaveLength(1);
+      if (before === undefined) expect(existsSync(siteFile('pr-12'))).toBe(false);
+      else expect(textOf(siteFile('pr-12'))).toBe(before);
+      expect(leftovers()).toEqual([]);
+
+      clearLogs();
+      expectUp('pr-12', SHA_A);
+      expect(calls().filter(isValidate)).toHaveLength(1);
+      expect(calls().filter(isReload)).toHaveLength(1);
+      expect(textOf(siteFile('pr-12'))).toBe(siteText('pr-12'));
+    },
+  );
+
   it('DEPLOY-S-13: (a) compose failing leaves no site file and keeps the SHA on record', () => {
     prepare('pr-12');
     const run = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'compose up' });
@@ -691,6 +715,27 @@ describe('load', () => {
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(NOT_LOADED);
   });
+
+  it('DEPLOY-S-31: a load records its SHA, so a down without any up removes the image', () => {
+    prepare('pr-12');
+    const first = deploy(['load', 'pr-12', SHA_A], {}, Buffer.from('image'));
+    expect(first.status, first.output).toBe(0);
+    expect(imagesOf('pr-12')).toEqual([SHA_A]);
+    const again = deploy(['load', 'pr-12', SHA_A], {}, Buffer.from('image'));
+    expect(again.status, again.output).toBe(0);
+    expect(imagesOf('pr-12')).toEqual([SHA_A]);
+    const other = deploy(['load', 'pr-12', SHA_B], {}, Buffer.from('image'));
+    expect(other.status, other.output).toBe(0);
+    expect(imagesOf('pr-12')).toEqual([SHA_A, SHA_B]);
+
+    clearLogs();
+    const down = deploy(['down', 'pr-12']);
+    expect(down.status, down.output).toBe(0);
+    for (const sha of [SHA_A, SHA_B]) {
+      expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${sha}`))).toBe(true);
+    }
+    expect(existsSync(envDir('pr-12'))).toBe(false);
+  });
 });
 
 describe('down', () => {
@@ -754,6 +799,8 @@ describe('down', () => {
 
   it('DEPLOY-S-24: down without an image record runs compose with IMAGE_SHA=none', () => {
     prepare('pr-12');
+    // An environment that ran compose has its app.env (DEPLOY-S-30: without one, no compose).
+    writeFileSync(join(envDir('pr-12'), 'app.env'), 'AUTH_SECRET=placeholder\n', { mode: 0o600 });
     const run = deploy(['down', 'pr-12']);
     expect(run.status, run.output).toBe(0);
     const downs = calls().filter(isComposeDown);
@@ -788,6 +835,16 @@ describe('down', () => {
 
   it('DEPLOY-S-26: (b) a folder with images but no compose.yaml is removed, no compose', () => {
     mkdirSync(envDir('pr-12'));
+    writeFileSync(join(envDir('pr-12'), 'images'), `${SHA_A}\n`);
+    const run = deploy(['down', 'pr-12']);
+    expect(run.status, run.output).toBe(0);
+    expect(calls().filter(isCompose)).toEqual([]);
+    expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_A}`))).toBe(true);
+    expect(existsSync(envDir('pr-12'))).toBe(false);
+  });
+
+  it('DEPLOY-S-30: a folder with compose.yaml but no app.env is removed without compose', () => {
+    prepare('pr-12');
     writeFileSync(join(envDir('pr-12'), 'images'), `${SHA_A}\n`);
     const run = deploy(['down', 'pr-12']);
     expect(run.status, run.output).toBe(0);
