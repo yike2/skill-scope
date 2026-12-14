@@ -107,7 +107,7 @@ The Evaluation Result pages read `GET /api/report` in the browser and go to `/lo
 
 Every page except `/`, `/login`, `/register` and `/authorize` sits in the app shell: a sidebar with the product name, Evaluation Results, Runtimes and History, a System / Light / Dark theme switch kept in the browser (`localStorage`; the shadcn sidebar also sets a `sidebar_state` UI cookie), the user's email from `GET /api/auth/me` and Log out. Every page, the landing, login, register and authorization pages included, follows the system colour scheme until a choice is saved. Labels show as readable text (`not applicable`, not `not_applicable`). How the pages look is set by the [`web-design` skill](../../.claude/skills/web-design/SKILL.md), not restated here.
 
-The web UI has no upload form: only a Runtime uploads. Every field of a Grader output, a Rule File path, a Runtime name and a grading request's options and error is rendered as plain text: no HTML or Markdown rendering, because it is model-written or local text that may carry injected markup. The prompt of the note for text not uploaded is fixed text and holds nothing from the upload.
+The web UI has no upload form: only a Runtime uploads. Every field of a Grader output, a Rule File path, a Runtime name and a grading request's options and error is rendered as plain text: no HTML or Markdown rendering, because it is model-written or local text that may carry injected markup. The prompt of the note for text not uploaded is fixed text and holds nothing from the upload. Text not uploaded is recognised by an empty `reason` alone: the Grader never writes one (1 to 1,000 characters, `docs/tech/grader.md` 1.5), and the upload allowlist sends `''` only without consent (`docs/dev/security.md` A06).
 
 ### 1.8 Errors
 
