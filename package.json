@@ -14,6 +14,7 @@
     "typecheck": "pnpm -r typecheck",
     "test:unit": "vitest run --coverage",
     "benchmark": "node packages/benchmark/src/run.ts",
+    "build:cli": "node packages/cli/build.mjs",
     "skill-scope": "node --disable-warning=ExperimentalWarning packages/cli/src/bin.ts",
     "fixtures-db": "node --no-warnings scripts/fixtures-db/build.mjs .mcp-fixtures.db"
   },

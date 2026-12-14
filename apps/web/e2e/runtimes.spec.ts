@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, request, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { Runtime } from '../src/api.ts';
+import { INSTALL_COMMAND } from '../src/install-command.ts';
 
 interface TestAccount {
   email: string;
@@ -15,7 +16,7 @@ const LONG_NAME = 'a'.repeat(100);
 const HTML_NAME = '<img src=x onerror=alert(1)>';
 const DARK_CLASS = /(^|\s)dark(\s|$)/;
 const TOKEN_RE = /^ssr_[A-Za-z0-9_-]{43}$/;
-const COMMAND = `pnpm skill-scope connect --server ${ORIGIN}`;
+const COMMAND = `skill-scope connect --server ${ORIGIN}`;
 const IN_PROGRESS =
   'This Runtime already has a grading run waiting or running. Wait for it to finish.';
 const NAME_RULE =
@@ -114,14 +115,23 @@ test('E2E-08: the Runtimes page: create with the token once, start grading, revo
     requests.filter({ hasText: 'Another grading run is using this database' }),
   ).toHaveCount(1);
 
-  // Create e2e-laptop: the token once, apart from the command, and copy it.
+  // Create e2e-laptop: the token once, apart from the install and connect commands, and copy it.
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
   const token = await createInDialog(page, 'e2e-laptop');
   expect(token).toMatch(TOKEN_RE);
   const dialog = page.getByRole('dialog');
+  expect(INSTALL_COMMAND, 'the install command').not.toBe('');
+  const install = dialog.locator('code').filter({ hasText: INSTALL_COMMAND });
+  await expect(install).toHaveText(INSTALL_COMMAND);
+  expect((await install.textContent()) ?? '').not.toContain(token);
   const command = dialog.locator('code').filter({ hasText: '--server' });
   await expect(command).toHaveText(COMMAND);
   expect((await command.textContent()) ?? '').not.toContain(token);
+  const codes = await dialog.locator('code').allTextContents();
+  expect(codes.indexOf(INSTALL_COMMAND), 'the install command').toBeGreaterThanOrEqual(0);
+  expect(codes.indexOf(INSTALL_COMMAND), 'install before connect').toBeLessThan(
+    codes.indexOf(COMMAND),
+  );
   await dialog.getByRole('button', { name: 'Copy token' }).click();
   await expect(dialog.getByText('Copied.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);

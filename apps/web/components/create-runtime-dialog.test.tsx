@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import type { Runtime } from '../src/api.ts';
+import { INSTALL_COMMAND } from '../src/install-command.ts';
 import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
 
 const navigation = vi.hoisted(() => ({
@@ -17,7 +18,7 @@ vi.mock('next/navigation', () => ({
 const CREATE_URL = '/api/runtimes';
 const LOGIN_URL = '/login?next=%2Fruntimes';
 const TOKEN = `ssr_${'T0kenPart_-'.repeat(4).slice(0, 43)}`;
-const COMMAND = 'pnpm skill-scope connect --server http://localhost:3000';
+const COMMAND = 'skill-scope connect --server http://localhost:3000';
 const HTML = '<img src=x onerror=alert(1)>';
 const ERROR = 'Something went wrong. Try again.';
 const ONCE = 'Copy this token now. It is shown only once.';
@@ -150,10 +151,20 @@ function ownText(el: Element): string {
     .join('');
 }
 
-function codeWithText(text: string): HTMLElement | undefined {
-  return Array.from(document.querySelectorAll<HTMLElement>('code')).find(
+/** The one code element whose text is exactly `text`, which must not be empty. */
+function oneCode(text: string, what: string): HTMLElement {
+  expect(text, `${what} is not empty`).not.toBe('');
+  const found = Array.from(document.querySelectorAll<HTMLElement>('code')).filter(
     (el) => el.textContent === text,
   );
+  expect(found, `${what} in one code element`).toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error(`no ${what} element`);
+  return el;
+}
+
+function follows(a: Node, b: Node): boolean {
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
 async function createdStep(): Promise<void> {
@@ -205,22 +216,26 @@ describe('CreateRuntimeDialog', () => {
     await flush();
   });
 
-  it('CRDLG-03: after 201 the token, the command and the notes show; onCreated is called once', async () => {
+  it('CRDLG-03: after 201 the token, the install and connect commands and the notes show; onCreated is called once', async () => {
     await createdStep();
     expect(onCreated).toHaveBeenCalledTimes(1);
     const shown = dialog();
     expect(within(shown).getByText(ONCE)).toBeDefined();
     expect(within(shown).getByText(PASTE)).toBeDefined();
-    expect(codeWithText(TOKEN), 'the token in a code element').toBeDefined();
-    expect(codeWithText(COMMAND), 'the command in a code element').toBeDefined();
-    expect(codeWithText(TOKEN)).not.toBe(codeWithText(COMMAND));
+    const token = oneCode(TOKEN, 'the token');
+    const install = oneCode(INSTALL_COMMAND, 'the install command');
+    const connect = oneCode(COMMAND, 'the connect command');
+    expect(new Set([token, install, connect]).size).toBe(3);
   });
 
-  it('CRDLG-04: the token is shown apart from the command', async () => {
+  it('CRDLG-04: the token is shown apart from both commands', async () => {
     await createdStep();
-    const command = codeWithText(COMMAND);
-    if (command === undefined) throw new Error('no command element');
-    expect(command.textContent ?? '').not.toContain(TOKEN);
+    for (const [text, what] of [
+      [INSTALL_COMMAND, 'the install command'],
+      [COMMAND, 'the connect command'],
+    ] as const) {
+      expect(oneCode(text, what).textContent ?? '').not.toContain(TOKEN);
+    }
     const holders = Array.from(document.body.querySelectorAll('*')).filter((el) =>
       ownText(el).includes(TOKEN),
     );
@@ -344,5 +359,32 @@ describe('CreateRuntimeDialog', () => {
       const printed = spy.mock.calls.flat().map((arg) => inspect(arg, { depth: null }));
       for (const text of printed) expect(text).not.toContain(TOKEN);
     }
+  });
+
+  it('CRDLG-13: Install the CLI with its command comes before Connect the machine with its command', async () => {
+    await createdStep();
+    const shown = dialog();
+    const installLabel = within(shown).getByText('Install the CLI', { exact: true });
+    const install = oneCode(INSTALL_COMMAND, 'the install command');
+    const connectLabel = within(shown).getByText('Connect the machine', { exact: true });
+    const connect = oneCode(COMMAND, 'the connect command');
+    expect(follows(installLabel, install), 'install command after its label').toBe(true);
+    expect(follows(install, connectLabel), 'Connect the machine after the install command').toBe(
+      true,
+    );
+    expect(follows(connectLabel, connect), 'connect command after its label').toBe(true);
+  });
+
+  it('CRDLG-14: after create no pnpm text and no copy button for either command', async () => {
+    await createdStep();
+    const shown = dialog();
+    for (const el of [shown, ...Array.from(shown.querySelectorAll('*'))]) {
+      expect(ownText(el)).not.toMatch(/^\s*pnpm skill-scope/);
+    }
+    expect(shown.textContent ?? '').not.toContain('pnpm');
+    const copyButtons = within(shown)
+      .queryAllByRole('button', { name: /copy/i })
+      .map((button) => button.textContent);
+    expect(copyButtons).toEqual(['Copy token']);
   });
 });

@@ -2,6 +2,7 @@ import type { Report } from '@skill-scope/report';
 import { SearchIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { INSTALL_COMMAND } from '../src/install-command.ts';
 import { ReportList } from './report-list.tsx';
 import { Button } from './ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
@@ -16,7 +17,8 @@ const STEPS: { title: string; body: ReactNode }[] = [
     title: 'Install the CLI',
     body: (
       <>
-        Clone the repository and run <code className={COMMAND}>pnpm install</code>.
+        Run <code className={COMMAND}>{INSTALL_COMMAND}</code>. Needs Node 22.22.2 or later and
+        Claude Code.
       </>
     ),
   },
@@ -24,8 +26,8 @@ const STEPS: { title: string; body: ReactNode }[] = [
     title: 'Grade recent Sessions on your machine',
     body: (
       <>
-        <code className={COMMAND}>pnpm skill-scope grade --model sonnet</code> grades up to 20
-        Sessions from the last 7 days.
+        <code className={COMMAND}>skill-scope grade --model sonnet</code> grades up to 20 Sessions
+        from the last 7 days.
       </>
     ),
   },
@@ -33,8 +35,8 @@ const STEPS: { title: string; body: ReactNode }[] = [
     title: 'Read an Evaluation Result per Skill, Subagent and Rule File instruction',
     body: (
       <>
-        <code className={COMMAND}>pnpm skill-scope report</code> prints them, with the quote and
-        Session behind each problem.
+        <code className={COMMAND}>skill-scope report</code> prints them, with the quote and Session
+        behind each problem.
       </>
     ),
   },

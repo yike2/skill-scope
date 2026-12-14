@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 
 import { defaultStorePath } from '@skill-scope/store';
 
+import cliPackage from '../package.json' with { type: 'json' };
 import { checkServerUrl } from './config.ts';
 
 export interface GradeArgs {
@@ -20,11 +21,15 @@ export interface ReportArgs {
 
 export type ParsedArgs =
   | { kind: 'help' }
+  | { kind: 'version' }
   | { kind: 'grade'; options: GradeArgs }
   | { kind: 'report'; options: ReportArgs }
   | { kind: 'connect'; options: { server: string } } // server = the origin from checkServerUrl
   | { kind: 'daemon' }
   | { kind: 'usage_error'; problem: string };
+
+/** The CLI's version, from `packages/cli/package.json`; printed by `--version`. */
+export const VERSION: string = cliPackage.version;
 
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
@@ -33,6 +38,7 @@ export const USAGE = `Usage:
   skill-scope connect --server <url>
   skill-scope daemon
   skill-scope <command> --help
+  skill-scope --version
 
 Options for grade:
   --model <name>                   Grader model, such as haiku or sonnet (required)
@@ -112,6 +118,7 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   const command = args[0];
   if (command === undefined) return usageError('missing command');
   if (command === '--help' || command === '-h') return { kind: 'help' };
+  if (command === '--version') return { kind: 'version' };
   if (command === 'connect') return parseConnect(args.slice(1));
   if (command === 'daemon') {
     let daemonValues;

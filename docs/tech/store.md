@@ -22,7 +22,7 @@ The store uses Node's built-in **`node:sqlite`** (`DatabaseSync`), not a depende
 
 - [Node 22 docs, SQLite](https://nodejs.org/docs/latest-v22.x/api/sqlite.html): "Stability: 1.1 - Active development". The History table says v22.13.0: "SQLite is no longer behind `--experimental-sqlite` but still experimental." No flag is needed on the Node versions the project supports. The root `package.json` requires Node `>=22.22.2` (`engines`).
 - [Node 24 docs, SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html) mark it "Stability: 1.2 - Release candidate", so the API is moving towards stable.
-- On Node v22.18.0, loading `node:sqlite` prints `ExperimentalWarning: SQLite is an experimental feature and might change at any time` to stderr. The CLI's run script hides that warning (`docs/tech/cli.md` 1.2).
+- On Node v22.18.0, loading `node:sqlite` prints `ExperimentalWarning: SQLite is an experimental feature and might change at any time` to stderr. The root `skill-scope` script and the shebang of the installed command hide that warning (`docs/tech/cli.md` 1.2).
 
 Reason: no new dependency (KISS, and nothing for the supply chain to check, OWASP A03), and no native module to build on each machine. The cost is an experimental API. The store uses only the constructor, `exec`, `prepare`, `run`, `get`, `all` and `close`, so a change in a later Node version stays inside one file. `DatabaseSync` is synchronous; each `StorageAdapter` method wraps its call in a Promise, and a thrown error becomes a rejection.
 

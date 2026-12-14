@@ -31,7 +31,7 @@ skill-scope connect --server <url>
 | Ctrl-C at a prompt | The read rejects with code `ABORT_ERR`; nothing is written; `skill-scope: connect failed (ABORT_ERR)`, exit 1 |
 | EOF at a prompt | Reads as an empty line, so `connect` returns instead of waiting |
 
-The `/runtimes` page (#88) gives the user these commands: `pnpm skill-scope connect --server <origin>`, then paste the token at the prompt (never on the command line), then `pnpm skill-scope daemon`.
+The `/runtimes` page (#88) gives the user these commands: the install command (`docs/tech/cli.md` 1.2), then `skill-scope connect --server <origin>`, then paste the token at the prompt (never on the command line), then `skill-scope daemon`.
 
 ### 1.3 Config File
 
