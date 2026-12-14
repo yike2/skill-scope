@@ -1,6 +1,7 @@
 import type { Session } from '@skill-scope/session-reader';
 
 import { callClaudeCli } from './claude-cli.ts';
+import { maskResult } from './mask.ts';
 import {
   RULE_FILE_SCHEMA,
   RULE_FILE_TEMPLATE,
@@ -140,6 +141,6 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
     grader: { model, promptVersion },
     usage: [...usage.values()],
     estimatedCostUsd,
-    results,
+    results: results.map(maskResult),
   };
 }

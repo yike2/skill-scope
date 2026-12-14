@@ -26,7 +26,8 @@ Answer:
 - A problem is missed, unwarranted, not_followed, done_poorly or violated. For a problem, add a "cause": the likely reason the problem happened, at most 1,000 characters.
 - For a problem of a Skill or Subagent, add a "quote": the part of the text the Session shows for it that the problem concerns, at most 1,000 characters, copied exactly, giving the characters themselves and not the escapes. That text is a used Skill's content (the meta user line that follows its use, or the result of the tool call at its use) or the object's "description" in the objects block. Leave "quote" out when there is no such text.
 - For a problem, add a "suggestion": "change" is the change to make to the Skill, Subagent or Rule File, "reason" is why; each at most 1,000 characters.
-- Leave "cause" and "suggestion" out when there is no problem, and leave a Skill's or Subagent's "quote" out too.`;
+- Leave "cause" and "suggestion" out when there is no problem, and leave a Skill's or Subagent's "quote" out too.
+- In "reason", "cause" and both "suggestion" fields, leave out what only the Session shows: its code, file paths, personal names, email addresses, URLs, secrets such as keys, tokens and passwords, and the user's own words. Refer to it by its pointer instead. You may write the names of the Skill, Subagent or Rule File and wording from their own text.`;
 
 export const USED_SKILL_TEMPLATE = `<session>
 {{session}}

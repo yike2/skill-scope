@@ -79,8 +79,8 @@ CREATE TABLE IF NOT EXISTS uploaded_outputs (
 
 Only the Grader's output is stored: `save` writes exactly the `GradeOutput` it is given (`docs/tech/grader.md` 3) and nothing taken from the Session itself. A `GradeOutput` holds no events, log lines or prompts. The grading lock row (1.7) holds only a process id. It can contain:
 
-- `quote`s: model-written text of 1 to 1,000 characters, meant to copy the wording of a Rule File instruction or of a Skill's or Subagent's text. The Grader checks only their shape, not that they are found in the source, and stores them as the model gave them (`docs/tech/grader.md` 1.4, 1.5), so a quote can hold any text copied from the Session;
-- model-written `reason`, `cause` and `suggestion` text, which may echo text the model saw in the Session;
+- `quote`s: model-written text of 1 to 1,000 characters, meant to copy the wording of a Rule File instruction or of a Skill's or Subagent's text. The Grader checks only their shape, not that they are found in the source, and stores them as the model gave them after masking fixed secret formats (`docs/tech/grader.md` 1.4, 1.5, 1.9), so a quote can hold any text copied from the Session;
+- model-written `reason`, `cause` and `suggestion` text, which may echo text the model saw in the Session, stored after masking fixed secret formats (`docs/tech/grader.md` 1.9);
 - the `failure` of a `grader_failed` result, built only from fixed phrases and field names (`docs/tech/grader.md` 1.6);
 - Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version, token usage and the estimated cost.
 
