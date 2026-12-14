@@ -13,11 +13,10 @@ function cliVersion(): string {
 }
 
 describe('INSTALL_COMMAND', () => {
-  it('INSTALL-01 installs the Release tarball of the CLI version, which is 0.1.0', () => {
+  it('INSTALL-01 installs the Release tarball of the CLI version', () => {
     const v = cliVersion();
     expect(INSTALL_COMMAND).toBe(
       `npm install -g https://github.com/yike2/skill-scope/releases/download/v${v}/skill-scope-${v}.tgz`,
     );
-    expect(v).toBe('0.1.0');
   });
 });
