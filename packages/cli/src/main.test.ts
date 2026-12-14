@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -336,5 +337,51 @@ describe('main: the grading lock is released and the store closed', () => {
     );
     expect(result.stderr()).toBe('skill-scope: grade failed (ERR_INVALID_STATE)\n');
     expect(mainCalls().filter((call) => call === 'close')).toHaveLength(1);
+  });
+});
+
+/** The version in `packages/cli/package.json`, read with fs (never hard-coded). */
+function packageVersion(): string {
+  const { version } = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as { version: unknown };
+  if (typeof version !== 'string') throw new Error('no version in packages/cli/package.json');
+  expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+  return version;
+}
+
+/** Calls `main` with no steps and returns its exit code and everything it printed. */
+async function runArgs(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(args, {
+    stdout: (text) => out.push(text),
+    stderr: (text) => err.push(text),
+  });
+  return { code, stdout: out.join(''), stderr: err.join('') };
+}
+
+describe('main: --version', () => {
+  it('MAIN-09 prints the version and a newline, nothing else, and exits 0', async () => {
+    const version = packageVersion();
+
+    const result = await runArgs(['--version']);
+
+    expect(result).toEqual({ code: 0, stdout: `${version}\n`, stderr: '' });
+  });
+
+  it('MAIN-10 opens no store and writes nothing under HOME', async () => {
+    const home = process.env.HOME;
+    if (home === undefined) throw new Error('HOME is not set');
+    const db = join(root, 'x.db');
+
+    const plain = await runArgs(['--version']);
+    const withDb = await runArgs(['--version', '--db', db]);
+
+    expect(plain.code).toBe(0);
+    expect(withDb.code).toBe(0);
+    expect(control.opened).toBe(0);
+    expect(existsSync(db)).toBe(false);
+    expect(readdirSync(home)).toEqual([]);
   });
 });

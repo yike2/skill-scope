@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { buildReport } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { INSTALL_COMMAND } from '../src/install-command.ts';
 import { MOCK_GRADE_OUTPUTS } from '../src/mock/grade-outputs.ts';
 import { LandingPage } from './landing-page.tsx';
 
@@ -18,6 +20,18 @@ const PRIVACY =
   'Skill Scope reads and grades your Sessions on your machine. Raw Sessions and code are not uploaded to the Skill Scope server.';
 const GITHUB = 'https://github.com/yike2/skill-scope';
 const OPEN_RESULTS = 'Open Evaluation Results';
+
+/** `engines.node` of the root package.json without its `>=`, such as `22.22.2`. */
+function nodeVersion(): string {
+  const { engines } = JSON.parse(
+    readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
+  ) as { engines?: { node?: unknown } };
+  const range = engines?.node;
+  if (typeof range !== 'string' || !range.startsWith('>=')) {
+    throw new Error('no engines.node >= range in package.json');
+  }
+  return range.slice(2);
+}
 
 function renderPage(loggedIn: boolean, report: Report = MOCK_REPORT): HTMLElement {
   return render(<LandingPage loggedIn={loggedIn} report={report} />).container;
@@ -113,7 +127,7 @@ describe('LandingPage', () => {
     }
   });
 
-  it('LAND-07: the steps list has 3 items in order with the three commands', () => {
+  it('LAND-07: the steps list has 3 items in order with the install and skill-scope commands', () => {
     const container = renderPage(false);
     const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
     const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
@@ -130,13 +144,14 @@ describe('LandingPage', () => {
       expect(items[i]?.textContent ?? '', `step ${i + 1}`).toContain(title);
     });
     const commands = Array.from(list.querySelectorAll('code')).map((c) => c.textContent);
-    for (const command of [
-      'pnpm install',
-      'pnpm skill-scope grade --model sonnet',
-      'pnpm skill-scope report',
-    ]) {
-      expect(commands, command).toContain(command);
-    }
+    expect(commands).toEqual([
+      INSTALL_COMMAND,
+      'skill-scope grade --model sonnet',
+      'skill-scope report',
+    ]);
+    expect(items[0]?.textContent ?? '').toContain(
+      `Needs Node ${nodeVersion()} or later and Claude Code.`,
+    );
   });
 
   it('LAND-08: the privacy section says grading runs on the machine and claims nothing more', () => {
@@ -174,5 +189,15 @@ describe('LandingPage', () => {
         'No Evaluation Results yet. They appear after the first grading run.',
       ),
     ).toBeDefined();
+  });
+
+  it('LAND-11: no pnpm command and no clone step on the page', () => {
+    const container = renderPage(false);
+    for (const code of Array.from(container.querySelectorAll('code'))) {
+      expect(code.textContent ?? '').not.toMatch(/^pnpm/);
+    }
+    const page = container.textContent ?? '';
+    expect(page).not.toContain('pnpm skill-scope');
+    expect(page).not.toContain('Clone the repository');
   });
 });

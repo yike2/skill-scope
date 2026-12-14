@@ -26,6 +26,9 @@ export type ParsedArgs =
   | { kind: 'daemon' }
   | { kind: 'usage_error'; problem: string };
 
+/** The CLI's version, from `packages/cli/package.json`; printed by `--version`. */
+export const VERSION: string = '';
+
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
   skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]

@@ -643,3 +643,38 @@ describe('connect and daemon: rejected', () => {
     nothingUnderHome();
   });
 });
+
+describe('--version', () => {
+  it.each([
+    [['--version']],
+    [['--version', 'anything']],
+    [['--version', '--bogus']],
+    [['--version', '--help']],
+  ])('ARGS-44 parseCliArgs gives version for %j', (args) => {
+    expect(parseCliArgs(args)).toEqual({ kind: 'version' });
+  });
+
+  it.each([[['-v']], [['-V']], [['--version=1']], [['version']]])(
+    'ARGS-45 %j is an unknown command (no short flag, no version command)',
+    async (args) => {
+      await expectUsageError(args, 'unknown command');
+    },
+  );
+
+  it.each([
+    [['grade', '--model', 'm', '--version']],
+    [['report', '--version']],
+    [['connect', '--server', 'https://scope.example.com', '--version']],
+    [['daemon', '--version']],
+  ])('ARGS-46 --version is not an option of a command: %j', async (args) => {
+    await expectUsageError(args, 'unknown option');
+  });
+
+  it('ARGS-47 USAGE lists skill-scope --version right after the --help line', () => {
+    const lines = USAGE.split('\n');
+    const help = lines.indexOf('  skill-scope <command> --help');
+    expect(help, 'the --help line').toBeGreaterThanOrEqual(0);
+    expect(lines[help + 1]).toBe('  skill-scope --version');
+    expect(USAGE.endsWith('\n')).toBe(true);
+  });
+});
