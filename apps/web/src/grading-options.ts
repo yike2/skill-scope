@@ -1,9 +1,10 @@
-// The grading request options of docs/tech/web.md 1.4, shared by the mock route and the grading dialog.
+// The grading request options of docs/tech/web.md 1.4, shared by the server, the mock route and the grading dialog.
 import type { GradingOptions } from './api.ts';
 
 export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku'] as const; // Claude Code --model aliases
 export const GRADING_DEFAULTS = { days: 7, skipChangedWithinMinutes: 30, limit: 20 } as const;
 
+// The CLI's model rule (packages/cli/src/args.ts): no leading "-", no path or shell characters.
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
 // The limit as given, its default when undefined, or null when it is not a safe integer >= min.

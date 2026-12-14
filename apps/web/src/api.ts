@@ -23,30 +23,6 @@ export interface Runtime {
   lastUploadAt: string | null;
 }
 
-export interface GradingOptions {
-  model: string;
-  days?: number; // default 7
-  skipChangedWithinMinutes?: number; // default 30
-  limit?: number; // default 20
-}
-
-export interface GradingRequest {
-  id: string;
-  runtimeId: string | null; // null once the Runtime is revoked
-  status: 'waiting' | 'running' | 'done' | 'failed';
-  options: Required<GradingOptions>;
-  createdAt: string;
-  finishedAt: string | null;
-  counts?: {
-    graded: number;
-    skipped: number;
-    failed: number;
-    uploaded: number;
-    estimatedCostUsd: number; // US dollars, the API price of the tokens
-  }; // when done
-  error?: string; // when failed
-}
-
 export interface Upload {
   sessionId: string;
   runtimeName: string | null; // null once the Runtime is revoked
@@ -81,3 +57,40 @@ export interface NewAuthorization {
 export type TokenPoll =
   | { status: 'pending' | 'denied' | 'expired' | 'used' }
   | { status: 'authorized'; token: string; email: string }; // email of the account that authorized it
+
+export interface GradingOptions {
+  model: string;
+  days?: number; // default 7
+  skipChangedWithinMinutes?: number; // default 30
+  limit?: number; // default 20
+}
+
+export interface GradingRequest {
+  id: string;
+  runtimeId: string | null; // null once the Runtime is revoked
+  status: 'waiting' | 'running' | 'done' | 'failed';
+  options: Required<GradingOptions>;
+  createdAt: string;
+  finishedAt: string | null;
+  counts?: {
+    graded: number;
+    skipped: number;
+    failed: number;
+    uploaded: number;
+    estimatedCostUsd: number; // US dollars, the API price of the tokens
+  }; // when done
+  error?: string; // when failed
+}
+
+// Server to daemon (docs/tech/web.md 3.2)
+export type ServerMessage = {
+  type: 'grade';
+  requestId: string;
+  options: Required<GradingOptions>;
+};
+
+// Daemon to server (docs/tech/web.md 3.2)
+export type DaemonMessage =
+  | { type: 'started'; requestId: string }
+  | { type: 'done'; requestId: string; counts: { graded: number; skipped: number; failed: number } }
+  | { type: 'failed'; requestId: string; error: string };

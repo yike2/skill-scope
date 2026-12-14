@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { parseCliArgs, USAGE } from './args.ts';
+import { fakeInput, TOKEN } from './daemon-test-helpers.ts';
+import type { FakeInput } from './daemon-test-helpers.ts';
 import { main } from './main.ts';
 import type { CliIo } from './main.ts';
 
@@ -482,5 +484,162 @@ describe('report: rejected', () => {
 
   it('ARGS-33 --help does not skip strict parsing', async () => {
     await expectReportUsageError(['report', '--help', '--bogus'], 'unknown option');
+  });
+});
+
+describe('connect and daemon: parsed values', () => {
+  it.each([
+    [['connect', '--server', 'https://scope.example.com'], 'https://scope.example.com'],
+    [['connect', '--server', 'https://scope.example.com/'], 'https://scope.example.com'],
+    [['connect', '--server', 'https://Scope.Example.com:8443'], 'https://scope.example.com:8443'],
+    [['connect', '--server', 'http://localhost:3000'], 'http://localhost:3000'],
+    [['connect', '--server', 'http://127.0.0.1:3000'], 'http://127.0.0.1:3000'],
+    [['connect', '--server', 'http://[::1]:3000'], 'http://[::1]:3000'],
+    [['connect', '--server=https://scope.example.com'], 'https://scope.example.com'],
+  ])('ARGS-34 parseCliArgs %j gives connect with the origin', (args, server) => {
+    expect(parseCliArgs(args)).toEqual({ kind: 'connect', options: { server } });
+  });
+
+  it('ARGS-35 parseCliArgs daemon gives daemon', () => {
+    expect(parseCliArgs(['daemon'])).toEqual({ kind: 'daemon' });
+  });
+});
+
+/** Calls `main` with a fake connect input; returns the exit code, the output and the input. */
+async function runWithInput(
+  args: string[],
+): Promise<{ code: number; stdout: string; stderr: string; input: FakeInput }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const input = fakeInput(true, [TOKEN, 'y'], `${TOKEN}\n`);
+  const code = await main(args, {
+    stdout: (text) => out.push(text),
+    stderr: (text) => err.push(text),
+    input,
+  });
+  return { code, stdout: out.join(''), stderr: err.join(''), input };
+}
+
+function nothingUnderHome(): void {
+  expect(existsSync(join(home, '.skill-scope', 'config.json'))).toBe(false);
+  expect(existsSync(join(home, '.skill-scope', 'skill-scope.db'))).toBe(false);
+  expect(existsSync(join(home, '.skill-scope'))).toBe(false);
+}
+
+const SERVER_PROBLEM =
+  '--server must be an https URL with no path (http only for localhost, 127.0.0.1 or [::1])';
+
+// The connect and daemon usage errors of ARGS-38 to ARGS-42: [args, problem].
+const CONNECT_ERRORS: [string[], string][] = [
+  [['connect'], '--server is required'],
+  ...[
+    `http://${VALUE_MARKER}.example.com`,
+    `http://localhost.${VALUE_MARKER}.example`,
+    `ftp://${VALUE_MARKER}.example.com`,
+    `wss://${VALUE_MARKER}.example.com`,
+    `https://example.com/${VALUE_MARKER}`,
+    `https://example.com/?q=${VALUE_MARKER}`,
+    `https://example.com/#${VALUE_MARKER}`,
+    `https://${VALUE_MARKER}:pw@example.com`,
+    `https://${VALUE_MARKER}@example.com`,
+    `${VALUE_MARKER}.example.com`,
+    `not a url ${VALUE_MARKER}`,
+    '',
+  ].map((server): [string[], string] => [['connect', '--server', server], SERVER_PROBLEM]),
+  [['connect', '--server', 'https://scope.example.com', '--token', TOKEN], 'unknown option'],
+  [['connect', '--server', 'https://scope.example.com', `--token=${TOKEN}`], 'unknown option'],
+  [['connect', '--server', 'https://scope.example.com', TOKEN], 'unexpected argument'],
+  [['connect', '--server'], 'an option is missing its value or has an invalid one'],
+  [['daemon', '--server', 'https://scope.example.com'], 'unknown option'],
+  [['daemon', '--db', 'x.db'], 'unknown option'],
+  [['daemon', '-x'], 'unknown option'],
+  [['daemon', `--${VALUE_MARKER}`], 'unknown option'],
+  [['daemon', VALUE_MARKER], 'unexpected argument'],
+];
+
+describe('connect and daemon: help', () => {
+  it.each([
+    [['connect', '--help']],
+    [['connect', '--server', 'https://scope.example.com', '--help']],
+    [['daemon', '--help']],
+  ])('ARGS-36 %j prints the usage, reads no input and writes no config', async (args) => {
+    const { code, stdout, stderr, input } = await runWithInput(args);
+
+    expect(code).toBe(0);
+    expect(stdout).toBe(USAGE);
+    expect(stderr).toBe('');
+    expect(input.readLineCalls).toEqual([]);
+    expect(input.readAllCalls).toBe(0);
+    nothingUnderHome();
+  });
+
+  it('ARGS-37 USAGE lists connect and daemon and says where the token comes from', () => {
+    expect(USAGE).toContain('skill-scope connect --server <url>');
+    expect(USAGE).toContain('skill-scope daemon');
+    expect(USAGE).toContain('skill-scope grade');
+    expect(USAGE).toContain('skill-scope report');
+    const block = USAGE.slice(USAGE.indexOf('Options for connect'));
+    expect(USAGE).toContain('Options for connect');
+    expect(block).toMatch(/token/i);
+    expect(block).toMatch(/prompt/i);
+    expect(block).toMatch(/stdin/i);
+    expect(USAGE.endsWith('\n')).toBe(true);
+  });
+});
+
+describe('connect and daemon: rejected', () => {
+  it('ARGS-38 connect without --server', async () => {
+    await expectUsageError(['connect'], '--server is required');
+  });
+
+  it.each(CONNECT_ERRORS.filter(([, problem]) => problem === SERVER_PROBLEM))(
+    'ARGS-39 a bad --server is refused without echo: %j',
+    async (args) => {
+      const output = await expectUsageError(args, SERVER_PROBLEM);
+      expect(output).not.toContain(VALUE_MARKER);
+    },
+  );
+
+  it.each([
+    [['connect', '--server', 'https://scope.example.com', '--token', TOKEN], 'unknown option'],
+    [['connect', '--server', 'https://scope.example.com', `--token=${TOKEN}`], 'unknown option'],
+    [['connect', '--server', 'https://scope.example.com', TOKEN], 'unexpected argument'],
+  ])(
+    'ARGS-40 a token on the command line is refused and never echoed: %j',
+    async (args, problem) => {
+      const { code, stdout, stderr, input } = await runWithInput(args);
+
+      expect(code).toBe(2);
+      expect(stdout).toBe('');
+      expect(stderr).toBe(`skill-scope: ${problem}\n${USAGE}`);
+      expect(stdout + stderr).not.toContain(TOKEN);
+      expect(input.readLineCalls).toEqual([]);
+      expect(input.readAllCalls).toBe(0);
+      nothingUnderHome();
+    },
+  );
+
+  it('ARGS-41 connect --server with no value', async () => {
+    await expectUsageError(
+      ['connect', '--server'],
+      'an option is missing its value or has an invalid one',
+    );
+  });
+
+  it.each(CONNECT_ERRORS.filter(([args]) => args[0] === 'daemon'))(
+    'ARGS-42 daemon takes only --help: %j',
+    async (args, problem) => {
+      const output = await expectUsageError(args, problem);
+      expect(output).not.toContain(VALUE_MARKER);
+    },
+  );
+
+  it.each(CONNECT_ERRORS)('ARGS-43 %j opens nothing under HOME', async (args, problem) => {
+    const { code, stderr, input } = await runWithInput(args);
+
+    expect(code).toBe(2);
+    expect(stderr).toBe(`skill-scope: ${problem}\n${USAGE}`);
+    expect(input.readLineCalls).toEqual([]);
+    nothingUnderHome();
   });
 });

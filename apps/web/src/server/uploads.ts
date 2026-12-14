@@ -1,8 +1,8 @@
 // Uploads of Grader outputs, the Upload history and the report over Postgres (docs/tech/web.md 1.5, 1.6).
 import type { GradeOutput } from '@skill-scope/grader';
 import { buildReport } from '@skill-scope/report';
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import { NextResponse } from 'next/server.js';
 import type { Upload, UploadResult } from '../api.ts';
 import { requireUser } from './auth.ts';
 import { isForeignKeyViolation, query } from './db.ts';

@@ -2,6 +2,8 @@ import { parseArgs } from 'node:util';
 
 import { defaultStorePath } from '@skill-scope/store';
 
+import { checkServerUrl } from './config.ts';
+
 export interface GradeArgs {
   model: string;
   days: number;
@@ -20,12 +22,16 @@ export type ParsedArgs =
   | { kind: 'help' }
   | { kind: 'grade'; options: GradeArgs }
   | { kind: 'report'; options: ReportArgs }
+  | { kind: 'connect'; options: { server: string } } // server = the origin from checkServerUrl
+  | { kind: 'daemon' }
   | { kind: 'usage_error'; problem: string };
 
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
   skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
   skill-scope report [--db <path>]
+  skill-scope connect --server <url>
+  skill-scope daemon
   skill-scope <command> --help
 
 Options for grade:
@@ -40,6 +46,10 @@ The estimated cost is the API price of the tokens; with a Claude subscription it
 
 Options for report:
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
+
+Options for connect:
+  --server <url>                   Server: https, or http for localhost, 127.0.0.1 or [::1] (required)
+  The Runtime token is read from a prompt, or from stdin when piped; never from an argument.
 `;
 
 const GRADE_OPTIONS = {
@@ -49,6 +59,15 @@ const GRADE_OPTIONS = {
   limit: { type: 'string' },
   'max-cost': { type: 'string' },
   db: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
+const CONNECT_OPTIONS = {
+  server: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
+const HELP_ONLY = {
   help: { type: 'boolean', short: 'h' },
 } as const;
 
@@ -93,6 +112,21 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   const command = args[0];
   if (command === undefined) return usageError('missing command');
   if (command === '--help' || command === '-h') return { kind: 'help' };
+  if (command === 'connect') return parseConnect(args.slice(1));
+  if (command === 'daemon') {
+    let daemonValues;
+    try {
+      ({ values: daemonValues } = parseArgs({
+        args: args.slice(1),
+        strict: true,
+        allowPositionals: false,
+        options: HELP_ONLY,
+      }));
+    } catch (error) {
+      return usageError(parseProblem(error));
+    }
+    return daemonValues.help === true ? { kind: 'help' } : { kind: 'daemon' };
+  }
   if (command === 'report') {
     let reportValues;
     try {
@@ -151,4 +185,29 @@ export function parseCliArgs(args: string[]): ParsedArgs {
       db: values.db ?? defaultStorePath(),
     },
   };
+}
+
+/** `connect --server <url>`: the token is never an argument, so any other option or positional is refused. */
+function parseConnect(args: string[]): ParsedArgs {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: false,
+      options: CONNECT_OPTIONS,
+    }));
+  } catch (error) {
+    return usageError(parseProblem(error));
+  }
+  if (values.help === true) return { kind: 'help' };
+  if (values.server === undefined) return usageError('--server is required');
+  // The value is never echoed.
+  const server = checkServerUrl(values.server);
+  if (server === undefined) {
+    return usageError(
+      '--server must be an https URL with no path (http only for localhost, 127.0.0.1 or [::1])',
+    );
+  }
+  return { kind: 'connect', options: { server } };
 }

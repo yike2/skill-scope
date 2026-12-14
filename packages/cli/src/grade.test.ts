@@ -636,6 +636,55 @@ describe('control characters', () => {
     expect(result.stdout).not.toMatch(CONTROL);
   });
 
+  it('GRADE-24 a failed Session id holding Unicode format characters prints without them', async () => {
+    const id = 'a\u202Eb\u2066c';
+    const path = await log(id, 1 * HOUR);
+    const fake = fakes({ paths: [path], behaviour: { [id]: 'read_rejects' } });
+
+    const result = await run(gradeArgs(), fake);
+
+    // Fixture guard: the raw id reached the pipeline and was rejected by the read.
+    expect(fake.readPaths).toEqual([path]);
+    expect(result).toEqual({
+      code: 1,
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- abc read_failed\n',
+      stderr: '',
+    });
+    expect(result.stdout).not.toMatch(/\p{Cf}/u);
+  });
+
+  it('GRADE-25 a failed Session id holding ZWJ and ZWNJ prints with them kept', async () => {
+    const id = 'a\u200Db\u200Cc';
+    const path = await log(id, 1 * HOUR);
+    const fake = fakes({ paths: [path], behaviour: { [id]: 'read_rejects' } });
+
+    const result = await run(gradeArgs(), fake);
+
+    // Fixture guard: the raw id reached the pipeline and was rejected by the read.
+    expect(fake.readPaths).toEqual([path]);
+    expect(result).toEqual({
+      code: 1,
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- a\u200Db\u200Cc read_failed\n',
+      stderr: '',
+    });
+  });
+
+  it('GRADE-26 a failed Session id holding every bidi control prints without them', async () => {
+    const bidi = '\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069';
+    const id = `a${bidi}b`;
+    const path = await log(id, 1 * HOUR);
+    const fake = fakes({ paths: [path], behaviour: { [id]: 'read_rejects' } });
+
+    const result = await run(gradeArgs(), fake);
+
+    expect(fake.readPaths).toEqual([path]);
+    expect(result).toEqual({
+      code: 1,
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- ab read_failed\n',
+      stderr: '',
+    });
+  });
+
   it('GRADE-23 a selection warning path holding escape sequences prints without control characters (stderr)', async () => {
     const raw = join(root, 'project-a', `${CSI}${OSC}.jsonl`);
 
