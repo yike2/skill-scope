@@ -591,7 +591,11 @@ describe('openSqliteStorage', () => {
           model: MODEL,
           storage,
           now: NOW,
-          listSessions: () => Promise.resolve({ paths, warnings: [] }),
+          listSessions: () =>
+            Promise.resolve({
+              sessions: paths.map((p) => ({ sessionId: basename(p, '.jsonl'), path: p })),
+              warnings: [],
+            }),
           readSession: (log) => {
             reads.push(log);
             return Promise.resolve({

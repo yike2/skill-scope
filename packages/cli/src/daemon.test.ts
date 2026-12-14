@@ -192,7 +192,10 @@ function steps(
     gradeCalls: [],
     steps: {
       now: NOW,
-      listSessions: async () => ({ paths, warnings: [] }),
+      listSessions: async () => ({
+        sessions: paths.map((path) => ({ sessionId: basename(path, '.jsonl'), path })),
+        warnings: [],
+      }),
       readSession: async (path) => {
         const id = basename(path, '.jsonl');
         if (options.readRejects?.includes(id)) throw new Error(ERROR_MARKER);

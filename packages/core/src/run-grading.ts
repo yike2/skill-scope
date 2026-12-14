@@ -1,7 +1,7 @@
 import { grade } from '@skill-scope/grader';
 import type { GradeOptions, GradeOutput } from '@skill-scope/grader';
 import { listClaudeCodeSessions, readClaudeCodeSession } from '@skill-scope/session-reader';
-import type { Session, Warning } from '@skill-scope/session-reader';
+import type { ListedSession, Session, Warning } from '@skill-scope/session-reader';
 
 import { selectSessions } from './select-sessions.ts';
 import type { SelectOptions, SelectedSession, SelectionWarning } from './select-sessions.ts';
@@ -15,7 +15,7 @@ export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   /** Spending cap of this run in US dollars. Absent: no cap. */
   maxCostUsd?: number;
   /** The steps, replaceable in tests. Default: `listClaudeCodeSessions()`. */
-  listSessions?: () => Promise<{ paths: string[]; warnings: Warning[] }>;
+  listSessions?: () => Promise<{ sessions: ListedSession[]; warnings: Warning[] }>;
   /** Default: `readClaudeCodeSession`. */
   readSession?: (path: string) => Promise<Session>;
   /** Default: `grade`. */
@@ -64,7 +64,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
     gradeSession = grade,
   } = options;
   const listing = await listSessions();
-  const selection = await selectSessions(listing.paths, {
+  const selection = await selectSessions(listing.sessions, {
     isGraded: (sessionId) => storage.isGraded(sessionId),
     now: options.now,
     days: options.days,
