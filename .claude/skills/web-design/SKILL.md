@@ -1,6 +1,6 @@
 ---
 name: web-design
-description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, breadcrumb and properties panel, badges, mobile layout, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
+description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
 ---
 
 # Web design
@@ -141,14 +141,14 @@ One shadcn `Table` in a `rounded-lg border bg-card` frame.
 - `h1`: the name, in Inter `text-lg font-semibold` with `break-all`.
 - Grid from `lg`: a main column and a properties panel `aside` of 280 px (`lg:w-70`, `lg:sticky lg:top-6`). The panel comes first in the DOM with `lg:order-last`, so on mobile it sits above the problems.
 - Panel: `rounded-lg border bg-card p-4`; an `h2` "Properties" in the uppercase header style; then a `dl` with terms 90 px wide. Its rows are Kind, Sessions (the bare number), one row per field that has counts (Invocation, Execution or Adherence) holding label badges, and Problems (as in the table).
-- Main column: "No problems." in `text-muted-foreground` when there are none, otherwise one card per problem.
+- Main column: one card per problem. Occurrences without uploaded text (an empty reason) are not shown, and neither is a problem left with none; when any is left out, the section 21 note comes first, once. "No problems." in `text-muted-foreground` only when there are no problems and none was left out.
 
 ## 11. Problem card
 
 A `Card` (`rounded-lg border`, no ring or shadow).
 
 - `CardTitle` holds an `h2` "Problem N".
-- The quoted text in a `pre`: `border-l-3 border-primary bg-quote-bg rounded-r-md px-3.5 py-2.5 font-mono text-sm whitespace-pre-wrap break-words`. A problem without a quote shows "Quote: none." in `text-muted-foreground`.
+- The quoted text in a `pre`: `border-l-3 border-primary bg-quote-bg rounded-r-md px-3.5 py-2.5 font-mono text-sm whitespace-pre-wrap break-words`. A problem without a quote, or with an empty one, shows "Quote: none." in `text-muted-foreground`.
 - Each Session follows, separated by `border-t border-row-border`: a line with "Session <full id>" (`font-mono text-xs text-muted-foreground break-all`) and its label badges without counts; then the reason (`leading-relaxed`); then a `dl` with terms 130 px wide (one column below `md`): "Likely cause" with the cause, and "Suggested change" with the change followed by a `text-muted-foreground` "Why: <reason>".
 - The full Session id is shown, never shortened, because it is how a result is traced back to a Session.
 
@@ -194,7 +194,7 @@ Before a UI change is done:
   - font preloading (`@fontsource` serves the fonts from the app);
   - the skip link (three sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/history` with the details panel open.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/history` with the details panel open, and as `no-consent@example.com` a detail page and the `/history` panel with the section 21 note.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
 
@@ -230,4 +230,14 @@ The signed-in page at `/history` (`components/history-page.tsx`). Table frame, h
 - Layout: the `h1` "Upload history" with a `text-muted-foreground` note under it (each row holds everything uploaded for one Session; raw Sessions and code are never uploaded); when there is at least one upload, a paragraph under the note gives the total estimated cost ("Estimated cost of these Sessions: $0.78. It is the API price of the tokens; with a Claude subscription it is not money charged.", the amount in `tabular-nums`); then the table, the empty state or the `role="alert"` message. Nothing renders before the load answers.
 - Rows: the row target is a `button type="button"` in the Session cell, holding the full Session id (`font-mono text-xs break-all`), stretched over the row as in section 9 and wrapped in a `SheetTrigger`. Status `graded` `good`, `skipped` `neutral`. Below `md` a row is a grid: the Session id button and the status badge on the first line, then one line each for the Runtime, the time and the estimated cost (the chevron at the end of the last line), each after a `text-muted-foreground` label ("Runtime", "Uploaded", "Estimated cost") hidden from `md` up. The "Estimated cost" column comes after "Uploaded", right-aligned (`text-right`, its header too) in `tabular-nums`; a skipped Session shows `$0.00`.
 - Panel: `Sheet` with `side="right"`; `SheetContent` gets `className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"` (the width classes carry the shipped `data-[side=right]` variant, or the shipped ones win), so it is full width below `sm` and at most 576 px from `sm`. `SheetHeader` gets `pr-12`, so a long id never runs under the close button; `SheetTitle` is "Session" plus the id in `font-mono break-all`; `SheetDescription` names the Runtime ("a revoked Runtime" for `null`) and the upload time. `sheet.tsx` is used as shadcn ships it, including its shadow, like the sidebar's mobile sheet.
-- Panel body (`components/upload-details.tsx`): a skipped Session shows why in one sentence. A graded one first shows a 130 px `dl` with Grader model, Prompt version, Usage (one line per model) and Estimated cost; then per kind an `h3` in the uppercase header style (section 5), only for kinds with results; one section 11 card per object, its `h4` the name or path in `font-mono text-sm font-medium break-all`. Label rows (Invocation, Execution, Adherence) sit in a `dl` with 90 px terms; the Content hash (on a Rule File, `font-mono break-all`), Likely cause, Suggested change, Cannot judge because, Grader failure and Evidence (paths as text in `font-mono text-xs break-all`, or "none") rows in the section 11 130 px `dl`. Rule File instructions are separated by `border-t border-row-border`. `cannot_judge` shows as a neutral "cannot judge" badge. An object without a quote shows no quote line (unlike section 11).
+- Panel body (`components/upload-details.tsx`): a skipped Session shows why in one sentence. A graded one starts with the section 21 note when any result or instruction has no uploaded text (an empty reason), then shows a 130 px `dl` with Grader model, Prompt version, Usage (one line per model) and Estimated cost; then per kind an `h3` in the uppercase header style (section 5), only for kinds with results; one section 11 card per object, its `h4` the name or path in `font-mono text-sm font-medium break-all`. Label rows (Invocation, Execution, Adherence) sit in a `dl` with 90 px terms; the Content hash (on a Rule File, `font-mono break-all`), Likely cause, Suggested change, Cannot judge because, Grader failure and Evidence (paths as text in `font-mono text-xs break-all`, or "none") rows in the section 11 130 px `dl`. Rule File instructions are separated by `border-t border-row-border`. `cannot_judge` shows as a neutral "cannot judge" badge. An object without a quote shows no quote line (unlike section 11); an empty reason and an empty quote are not rendered.
+
+## 21. Not-uploaded note
+
+Shown in place of text that was not uploaded (`components/not-uploaded-note.tsx`), on the detail pages (section 10) and in the History panel (section 20).
+
+- Frame: `flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4`, with no heading.
+- The note: one paragraph saying the text was not uploaded and the detailed report is on the machine that graded the results, so the user gives the prompt to their coding agent there.
+- The prompt preview and button on one row (`flex min-w-0 items-center gap-3`): the prompt in a `code` as in section 19 but with `min-w-0 flex-1 truncate` instead of `break-all`, so it stays on one cut line at any width; then "Copy prompt" `variant="outline" size="sm"` (`shrink-0`) with `CopyIcon` as `data-icon`.
+- The copied note under it in `text-muted-foreground` with `aria-live="polite"`.
+- The prompt is fixed plain text with nothing from the upload in it (section 15).

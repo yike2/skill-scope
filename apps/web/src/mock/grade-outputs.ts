@@ -1,6 +1,6 @@
 // Made-up Grader outputs for the mock GET /api/report and GET /api/uploads (docs/tech/web.md 1.10).
 // No real Session content.
-import type { GradeOutput } from '@skill-scope/grader';
+import type { EvaluationResult, GradeOutput } from '@skill-scope/grader';
 
 const GRADER = { model: 'sonnet', promptVersion: 'mock00000001' };
 const GRADER_FAILED_REASON = 'The Grader could not produce a valid result for this object.';
@@ -185,3 +185,44 @@ export const MOCK_GRADE_OUTPUTS: GradeOutput[] = [
     limit: 400000,
   },
 ];
+
+// A graded output as the daemon uploads it without consent (docs/dev/security.md A06), as new
+// objects so MOCK_GRADE_OUTPUTS is not changed.
+function withoutText(output: GradeOutput): GradeOutput {
+  if (output.status === 'skipped') return output;
+  const results = output.results.map((result): EvaluationResult => {
+    if ('instructions' in result) {
+      return {
+        ...result,
+        target: { ...result.target, path: result.target.path.replace(/^\/home\/user\//, '~/') },
+        reason: '',
+        instructions: result.instructions.map((instruction) => {
+          const copy = { ...instruction, quote: '', reason: '' };
+          delete copy.cause;
+          delete copy.suggestion;
+          return copy;
+        }),
+      };
+    }
+    const copy = { ...result, reason: '' };
+    delete copy.quote;
+    delete copy.cause;
+    delete copy.suggestion;
+    return copy;
+  });
+  return { ...output, results };
+}
+
+/** MOCK_GRADE_OUTPUTS with their text as the daemon leaves it without consent
+ *  (docs/dev/security.md A06): reason '' on every result and instruction, an instruction's quote
+ *  '', no quote, cause or suggestion elsewhere, and /home/user/ in a Rule File path as ~/.
+ *  estimatedCostUsd is kept, so the cost lines still show. Skipped outputs unchanged. */
+export const MOCK_GRADE_OUTPUTS_WITHOUT_TEXT: GradeOutput[] = MOCK_GRADE_OUTPUTS.map(withoutText);
+
+/** The mock Grader outputs of a test account: none for empty@example.com, the outputs without
+ *  text for no-consent@example.com, MOCK_GRADE_OUTPUTS for anyone else. */
+export function mockOutputsOf(email: string): GradeOutput[] {
+  if (email === 'empty@example.com') return [];
+  if (email === 'no-consent@example.com') return MOCK_GRADE_OUTPUTS_WITHOUT_TEXT;
+  return MOCK_GRADE_OUTPUTS;
+}

@@ -10,5 +10,11 @@
     "email": "empty@example.com",
     "password": "empty-account-pass",
     "createdAt": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "id": "c3e5f7a9-1b2d-4f6e-8a0c-2d4f6b8e0a03",
+    "email": "no-consent@example.com",
+    "password": "no-consent-account-pass",
+    "createdAt": "2026-12-01T00:00:00.000Z"
   }
 ]

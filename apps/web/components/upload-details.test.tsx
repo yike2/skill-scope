@@ -9,7 +9,7 @@ import type {
   SkippedSession,
   SubagentResult,
 } from '@skill-scope/grader';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UploadDetails } from './upload-details.tsx';
 
@@ -20,6 +20,8 @@ const SKIPPED =
   'Skipped: the Session was too long to grade (612,480 characters, over the limit of 400,000).';
 const GRADER_FAILED_REASON = 'The Grader could not produce a valid result for this object.';
 const HASH = 'abcdef0123456789'.repeat(4);
+const NOTE =
+  'The text of these results was not uploaded. The detailed report is on the machine that graded them: give this prompt to your coding agent there.';
 
 afterEach(() => {
   cleanup();
@@ -150,6 +152,45 @@ function instructionPart(scope: HTMLElement, quote: string): HTMLElement {
     part = part.parentElement;
   }
   return part;
+}
+
+// --- #104: results uploaded without text (reason '') ---
+
+function seen(node: Node): string {
+  return (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function isBefore(a: Node, b: Node): boolean {
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
+/** The paragraphs that hold exactly the not-uploaded note. */
+function notesIn(scope: Element): HTMLElement[] {
+  return Array.from(scope.querySelectorAll<HTMLElement>('p')).filter((p) => seen(p) === NOTE);
+}
+
+function copyButtons(scope: HTMLElement): HTMLElement[] {
+  return within(scope).queryAllByRole('button', { name: 'Copy prompt' });
+}
+
+/** The note shows once, with one Copy prompt button, as the first part of the details. */
+function expectNoteFirst(scope: HTMLElement): HTMLElement {
+  const notes = notesIn(scope);
+  expect(notes, 'one not-uploaded note').toHaveLength(1);
+  expect(copyButtons(scope), 'one Copy prompt button').toHaveLength(1);
+  const [note] = notes;
+  if (note === undefined) throw new Error('no not-uploaded note');
+  const first = scope.firstElementChild;
+  expect(first !== null && first.contains(note), 'the note is in the first element').toBe(true);
+  const [graderModel] = terms(scope, 'Grader model');
+  if (graderModel === undefined) throw new Error('no Grader model term');
+  expect(isBefore(note, graderModel), 'the note before Grader model').toBe(true);
+  return note;
+}
+
+function expectNoNote(scope: HTMLElement): void {
+  expect(text(scope)).not.toContain(NOTE);
+  expect(copyButtons(scope)).toHaveLength(0);
 }
 
 describe('UploadDetails', () => {
@@ -522,5 +563,226 @@ describe('UploadDetails', () => {
     });
     expect(hasTerm(shown, 'Estimated cost')).toBe(false);
     expect(text(shown)).not.toContain('Estimated cost');
+  });
+});
+
+describe('UploadDetails: results uploaded without text', () => {
+  it('UPD-19: one Skill result without text brings the note once, first; the other reasons show', () => {
+    const shown = show(graded([skill('one', { reason: '' }), skill('two'), subagent('helper')]));
+    expectNoteFirst(shown);
+    expect(text(card(shown, 'two'))).toContain('Reason of Skill two.');
+    expect(text(card(shown, 'helper'))).toContain('Reason of Subagent helper.');
+  });
+
+  it('UPD-20: one Rule File instruction without text brings the note once, first', () => {
+    const shown = show(
+      graded([
+        skill('one'),
+        ruleFile('/r/CLAUDE.md', [
+          instruction('Use single quotes.'),
+          instruction('Stage files by name.', { reason: '' }),
+        ]),
+      ]),
+    );
+    expectNoteFirst(shown);
+    expect(text(card(shown, '/r/CLAUDE.md'))).toContain('Overall reason of /r/CLAUDE.md.');
+  });
+
+  it("UPD-21: a Rule File's overall reason without text brings the note once, first", () => {
+    const shown = show(
+      graded([ruleFile('/r/CLAUDE.md', [instruction('Use single quotes.')], { reason: '' })]),
+    );
+    expectNoteFirst(shown);
+    expect(text(card(shown, '/r/CLAUDE.md'))).toContain('Reason of instruction Use single quotes.');
+  });
+
+  it('UPD-22: an output with every result and instruction without text shows the note exactly once', () => {
+    const shown = show(
+      graded([
+        skill('example-plugin:grilling', {
+          reason: '',
+          invocation: 'unwarranted',
+          execution: 'followed',
+          evidence: [[3]],
+        }),
+        skill('archify', { reason: '', invocation: 'not_relevant', evidence: [] }),
+        skill('tdd', {
+          reason: '',
+          invocation: 'cannot_judge',
+          evidence: [],
+          cannotJudgeCause: 'insufficient_evidence',
+        }),
+        subagent('Explore', {
+          reason: '',
+          invocation: 'cannot_judge',
+          execution: 'cannot_judge',
+          evidence: [],
+          cannotJudgeCause: 'grader_failed',
+          failure: 'model call failed',
+        }),
+        ruleFile(
+          '~/example/CLAUDE.md',
+          [
+            instruction('', { reason: '', adherence: 'followed', evidence: [[2]] }),
+            instruction('', { reason: '', adherence: 'violated', evidence: [[8]] }),
+          ],
+          { reason: '' },
+        ),
+        ruleFile('~/example/AGENTS.md', [], {
+          reason: '',
+          cannotJudgeCause: 'grader_failed',
+          failure: 'model call failed',
+        }),
+      ]),
+    );
+    expectNoteFirst(shown);
+    expect(count(text(shown), NOTE)).toBe(1);
+  });
+
+  it('UPD-23: an output where every result and instruction has text shows no note', () => {
+    const shown = show(
+      graded([
+        skill('one', { invocation: 'missed', quote: 'Use when asked.' }),
+        subagent('helper'),
+        ruleFile('/r/CLAUDE.md', [instruction('Use single quotes.')]),
+      ]),
+    );
+    expectNoNote(shown);
+  });
+
+  it('UPD-24: a skipped output shows no note and still says why it was skipped', () => {
+    const shown = show({
+      status: 'skipped',
+      sessionId: SESSION_ID,
+      reason: 'session_too_long',
+      chars: 612480,
+      limit: 400000,
+    });
+    expectNoNote(shown);
+    expect(text(shown)).toContain(SKIPPED);
+  });
+
+  it('UPD-25: a graded output with no results shows no note and still says so', () => {
+    const shown = show(graded([]));
+    expectNoNote(shown);
+    expect(text(shown)).toContain(NO_RESULTS);
+  });
+
+  it('UPD-26: no empty paragraph or empty pre in the cards of an output without text', () => {
+    const shown = show(
+      graded([
+        skill('empty-reason', { reason: '' }),
+        skill('empty-quote', { invocation: 'missed', quote: '', reason: '' }),
+        subagent('empty-subagent', { reason: '' }),
+        ruleFile('/r/C.md', [instruction('', { reason: '', adherence: 'violated' })], {
+          reason: '',
+        }),
+      ]),
+    );
+    const titles = ['empty-reason', 'empty-quote', 'empty-subagent', '/r/C.md'];
+    expect(headings(shown, 'h4')).toEqual(titles);
+    for (const title of titles) {
+      const found = card(shown, title);
+      for (const p of Array.from(found.querySelectorAll('p'))) {
+        expect(seen(p), `${title}: empty p`).not.toBe('');
+      }
+      for (const quote of Array.from(found.querySelectorAll('pre'))) {
+        expect(seen(quote), `${title}: empty pre`).not.toBe('');
+      }
+    }
+    expect(card(shown, 'empty-quote').querySelectorAll('pre')).toHaveLength(0);
+    expect(card(shown, '/r/C.md').querySelectorAll('pre')).toHaveLength(0);
+  });
+
+  it('UPD-27: results without text keep titles, labels, evidence, hash, cause and failure', () => {
+    const shown = show(
+      graded([
+        skill('example-plugin:grilling', {
+          reason: '',
+          invocation: 'unwarranted',
+          execution: 'followed',
+          evidence: [[3]],
+        }),
+        skill('tdd', {
+          reason: '',
+          invocation: 'cannot_judge',
+          evidence: [],
+          cannotJudgeCause: 'insufficient_evidence',
+        }),
+        subagent('Explore', {
+          reason: '',
+          invocation: 'cannot_judge',
+          execution: 'cannot_judge',
+          evidence: [],
+          cannotJudgeCause: 'grader_failed',
+          failure: 'model call failed',
+        }),
+        ruleFile(
+          '~/example/CLAUDE.md',
+          [instruction('', { reason: '', adherence: 'violated', evidence: [[8]] })],
+          { reason: '' },
+        ),
+        ruleFile('~/example/AGENTS.md', [], {
+          reason: '',
+          cannotJudgeCause: 'grader_failed',
+          failure: 'model call failed',
+        }),
+      ]),
+    );
+    expect(headings(shown, 'h4')).toEqual([
+      'example-plugin:grilling',
+      'tdd',
+      'Explore',
+      '~/example/CLAUDE.md',
+      '~/example/AGENTS.md',
+    ]);
+    const grilling = card(shown, 'example-plugin:grilling');
+    expect(value(grilling, 'Invocation')).toBe('unwarranted');
+    expect(value(grilling, 'Execution')).toBe('followed');
+    expect(value(grilling, 'Evidence')).toBe('3');
+    const tdd = card(shown, 'tdd');
+    expect(value(tdd, 'Invocation')).toBe('cannot judge');
+    expect(value(tdd, 'Cannot judge because')).toBe('insufficient evidence');
+    expect(value(tdd, 'Evidence')).toBe('none');
+    const explore = card(shown, 'Explore');
+    expect(value(explore, 'Invocation')).toBe('cannot judge');
+    expect(value(explore, 'Execution')).toBe('cannot judge');
+    expect(value(explore, 'Cannot judge because')).toBe('Grader failed');
+    expect(value(explore, 'Grader failure')).toBe('model call failed');
+    const claudeMd = card(shown, '~/example/CLAUDE.md');
+    expect(value(claudeMd, 'Content hash')).toBe(HASH);
+    expect(value(claudeMd, 'Adherence')).toBe('violated');
+    expect(value(claudeMd, 'Evidence')).toBe('8');
+    const agentsMd = card(shown, '~/example/AGENTS.md');
+    expect(value(agentsMd, 'Content hash')).toBe(HASH);
+    expect(value(agentsMd, 'Cannot judge because')).toBe('Grader failed');
+    expect(value(agentsMd, 'Grader failure')).toBe('model call failed');
+    const all = text(shown);
+    for (const raw of ['cannot_judge', 'insufficient_evidence', 'grader_failed']) {
+      expect(all, raw).not.toContain(raw);
+    }
+  });
+
+  it('UPD-28: results with text still show quote, reason, cause and suggestion next to the note', () => {
+    const shown = show(
+      graded([
+        skill('planner', {
+          invocation: 'missed',
+          quote: 'Use when a plan is needed.',
+          reason: 'The user asked for a plan; the agent did not load the Skill.',
+          cause: 'The description does not mention plans.',
+          suggestion: { change: 'Mention plans in the description.', reason: 'It is matched.' },
+        }),
+        skill('quiet', { reason: '' }),
+      ]),
+    );
+    expectNoteFirst(shown);
+    const found = card(shown, 'planner');
+    expect(pre(found, 'Use when a plan is needed.')).toBeDefined();
+    expect(text(found)).toContain('The user asked for a plan; the agent did not load the Skill.');
+    expect(value(found, 'Likely cause')).toBe('The description does not mention plans.');
+    const change = value(found, 'Suggested change');
+    expect(change).toContain('Mention plans in the description.');
+    expect(change).toContain('Why: It is matched.');
   });
 });

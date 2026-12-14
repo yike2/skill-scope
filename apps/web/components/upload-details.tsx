@@ -1,5 +1,6 @@
 import type {
   CannotJudgeCause,
+  EvaluationResult,
   EventPath,
   GradeOutput,
   InstructionResult,
@@ -12,6 +13,7 @@ import type {
 import { estimatedCostUsd, formatUsd } from '@skill-scope/report';
 import type { ReactNode } from 'react';
 import { LabelBadge } from './label-badge.tsx';
+import { NotUploadedNote } from './not-uploaded-note.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 
 const TERM = 'text-xs text-muted-foreground';
@@ -111,8 +113,10 @@ function AgentCard({ result }: { result: SkillResult | SubagentResult }) {
           </>
         )}
       </dl>
-      {result.quote !== undefined && <pre className={QUOTE}>{result.quote}</pre>}
-      <p className={REASON}>{result.reason}</p>
+      {result.quote !== undefined && result.quote !== '' && (
+        <pre className={QUOTE}>{result.quote}</pre>
+      )}
+      {result.reason !== '' && <p className={REASON}>{result.reason}</p>}
       <Fields
         cause={result.cause}
         suggestion={result.suggestion}
@@ -127,14 +131,14 @@ function AgentCard({ result }: { result: SkillResult | SubagentResult }) {
 function Instruction({ instruction }: { instruction: InstructionResult }) {
   return (
     <div className="flex flex-col gap-4 border-t border-row-border pt-4">
-      <pre className={QUOTE}>{instruction.quote}</pre>
+      {instruction.quote !== '' && <pre className={QUOTE}>{instruction.quote}</pre>}
       <dl className={LABEL_DL}>
         <dt className={TERM}>Adherence</dt>
         <dd>
           <LabelBadge label={instruction.adherence} />
         </dd>
       </dl>
-      <p className={REASON}>{instruction.reason}</p>
+      {instruction.reason !== '' && <p className={REASON}>{instruction.reason}</p>}
       <Fields
         cause={instruction.cause}
         suggestion={instruction.suggestion}
@@ -148,7 +152,7 @@ function Instruction({ instruction }: { instruction: InstructionResult }) {
 function RuleFileCard({ result }: { result: RuleFileResult }) {
   return (
     <ObjectCard title={result.target.path}>
-      <p className={REASON}>{result.reason}</p>
+      {result.reason !== '' && <p className={REASON}>{result.reason}</p>}
       <Fields
         contentHash={result.target.contentHash}
         cannotJudgeCause={result.cannotJudgeCause}
@@ -158,6 +162,13 @@ function RuleFileCard({ result }: { result: RuleFileResult }) {
         <Instruction key={i} instruction={instruction} />
       ))}
     </ObjectCard>
+  );
+}
+
+/** True when a result or a Rule File instruction has no uploaded text (reason ''; scope 1). */
+function hasNoText(results: EvaluationResult[]): boolean {
+  return results.some(
+    (r) => r.reason === '' || ('instructions' in r && r.instructions.some((i) => i.reason === '')),
   );
 }
 
@@ -181,6 +192,7 @@ export function UploadDetails({ output }: { output: GradeOutput }): ReactNode {
   const ruleFiles = results.filter((r): r is RuleFileResult => r.target.kind === 'rule_file');
   return (
     <>
+      {hasNoText(results) && <NotUploadedNote />}
       <dl className={WIDE_DL}>
         <Term term="Grader model">
           <span className="break-all">{grader.model}</span>
