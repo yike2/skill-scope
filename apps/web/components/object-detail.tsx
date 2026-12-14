@@ -1,9 +1,22 @@
 import type { Occurrence, Problem } from '@skill-scope/report';
+import { SearchXIcon } from 'lucide-react';
 import Link from 'next/link';
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { countsText } from '../src/report-view.ts';
-import type { ObjectKind, Summary } from '../src/report-view.ts';
+import { labelCounts } from '../src/report-view.ts';
+import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
+import { LabelBadge } from './label-badge.tsx';
+import { ProblemCount } from './report-list.tsx';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from './ui/breadcrumb.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
 
 const KIND_TITLES: Record<ObjectKind, string> = {
   skill: 'Skill',
@@ -11,45 +24,104 @@ const KIND_TITLES: Record<ObjectKind, string> = {
   rule_file: 'Rule File',
 };
 
+const FIELD_TITLES: Record<FieldCounts['field'], string> = {
+  invocation: 'Invocation',
+  execution: 'Execution',
+  adherence: 'Adherence',
+};
+
+const TERM = 'text-xs text-muted-foreground';
+
 function OccurrenceItem({ occurrence }: { occurrence: Occurrence }) {
   const { sessionId, labels, reason, cause, suggestion } = occurrence;
   return (
-    <li className="flex flex-col gap-1">
-      <p className="font-medium break-all">Session {sessionId}</p>
-      <p>{labels.join(', ')}</p>
-      <p className="break-words">{reason}</p>
-      {cause !== undefined && <p className="break-words">Likely cause: {cause}</p>}
-      {suggestion !== undefined && (
-        <p className="break-words">
-          Suggested change: {suggestion.change} Why: {suggestion.reason}
-        </p>
+    <div className="flex flex-col gap-2 border-t border-row-border pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-mono text-xs break-all text-muted-foreground">Session {sessionId}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {labels.map((label) => (
+            <LabelBadge key={label} label={label} />
+          ))}
+        </div>
+      </div>
+      <p className="leading-relaxed break-words">{reason}</p>
+      {(cause !== undefined || suggestion !== undefined) && (
+        <dl className="grid gap-x-3 gap-y-1.5 md:grid-cols-[130px_minmax(0,1fr)]">
+          {cause !== undefined && (
+            <>
+              <dt className={TERM}>Likely cause</dt>
+              <dd className="break-words">{cause}</dd>
+            </>
+          )}
+          {suggestion !== undefined && (
+            <>
+              <dt className={TERM}>Suggested change</dt>
+              <dd className="break-words">
+                {suggestion.change}{' '}
+                <span className="text-muted-foreground">Why: {suggestion.reason}</span>
+              </dd>
+            </>
+          )}
+        </dl>
       )}
-    </li>
+    </div>
   );
 }
 
-function ProblemSection({ problem, number }: { problem: Problem; number: number }) {
+function ProblemCard({ problem, number }: { problem: Problem; number: number }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="font-medium">Problem {number}</h2>
-      {problem.quote === undefined ? (
-        <p>Quote: none.</p>
-      ) : (
-        <pre className="rounded-md bg-muted p-2 whitespace-pre-wrap break-words">
-          {problem.quote}
-        </pre>
-      )}
-      <ul className="flex flex-col gap-3">
+    <Card className="[--card-spacing:--spacing(4.5)]">
+      <CardHeader>
+        <CardTitle>
+          <h2 className="text-sm font-semibold">Problem {number}</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {problem.quote === undefined ? (
+          <p className="text-muted-foreground">Quote: none.</p>
+        ) : (
+          <pre className="rounded-r-md border-l-3 border-primary bg-quote-bg px-3.5 py-2.5 font-mono text-sm break-words whitespace-pre-wrap">
+            {problem.quote}
+          </pre>
+        )}
         {problem.occurrences.map((o, i) => (
           <OccurrenceItem key={i} occurrence={o} />
         ))}
-      </ul>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
-// A detail page (docs/tech/web.md 1.7). Every value is rendered as React text, never as HTML;
-// Grader failures and cannot_judge counts are not shown.
+function Properties({ kindTitle, summary }: { kindTitle: string; summary: Summary }) {
+  return (
+    <aside className="rounded-lg border bg-card p-4 lg:sticky lg:top-6 lg:order-last lg:w-70 lg:shrink-0">
+      <h2 className="text-xs tracking-[0.08em] text-muted-foreground uppercase">Properties</h2>
+      <dl className="mt-3 grid grid-cols-[90px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2.5">
+        <dt className={TERM}>Kind</dt>
+        <dd>{kindTitle}</dd>
+        <dt className={TERM}>Sessions</dt>
+        <dd className="tabular-nums">{summary.sessions}</dd>
+        {labelCounts(summary).map(({ field, counts }) => (
+          <Fragment key={field}>
+            <dt className={TERM}>{FIELD_TITLES[field]}</dt>
+            <dd className="flex flex-wrap gap-1.5">
+              {counts.map(({ label, n }) => (
+                <LabelBadge key={label} label={label} n={n} />
+              ))}
+            </dd>
+          </Fragment>
+        ))}
+        <dt className={TERM}>Problems</dt>
+        <dd>
+          <ProblemCount n={summary.problems.length} />
+        </dd>
+      </dl>
+    </aside>
+  );
+}
+
+// A detail page (docs/tech/web.md 1.7, web-design skill rules 10 and 11). Every value is rendered
+// as React text, never as HTML; Grader failures and cannot_judge counts are not shown.
 export function ObjectDetail(props: {
   kind: ObjectKind;
   name: string;
@@ -58,32 +130,48 @@ export function ObjectDetail(props: {
   const { kind, name, summary } = props;
   const kindTitle = KIND_TITLES[kind];
   return (
-    <div className="flex flex-col gap-4">
-      <Link href="/" className="text-sm underline-offset-4 hover:underline">
-        All Evaluation Results
-      </Link>
+    <div className="flex flex-col gap-4.5">
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link href="/">Evaluation Results</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>{kindTitle}</BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem className="min-w-0">
+            <BreadcrumbPage className="font-mono break-all">{name}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
       {summary === undefined ? (
-        <p>
-          No Evaluation Result for this {kindTitle}. <span className="break-all">{name}</span>
-        </p>
+        <Empty className="rounded-lg border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SearchXIcon aria-hidden />
+            </EmptyMedia>
+            <EmptyDescription>
+              No Evaluation Result for this {kindTitle}.{' '}
+              <span className="font-mono break-all">{name}</span>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <h1 className="break-all">
-                {kindTitle} {name}
-              </h1>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <p>{countsText(summary)}</p>
-            {summary.problems.length === 0 ? (
-              <p>No problems.</p>
-            ) : (
-              summary.problems.map((p, i) => <ProblemSection key={i} problem={p} number={i + 1} />)
-            )}
-          </CardContent>
-        </Card>
+        <>
+          <h1 className="text-lg font-semibold break-all">{name}</h1>
+          <div className="flex flex-col gap-4.5 lg:flex-row lg:items-start">
+            <Properties kindTitle={kindTitle} summary={summary} />
+            <div className="flex min-w-0 flex-1 flex-col gap-4.5">
+              {summary.problems.length === 0 ? (
+                <p className="text-muted-foreground">No problems.</p>
+              ) : (
+                summary.problems.map((p, i) => <ProblemCard key={i} problem={p} number={i + 1} />)
+              )}
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
