@@ -11,6 +11,10 @@
     "@skill-scope/grader": "workspace:*",
     "@skill-scope/report": "workspace:*",
     "@skill-scope/session-reader": "workspace:*",
-    "@skill-scope/store": "workspace:*"
+    "@skill-scope/store": "workspace:*",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
   }
 }

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks a commit whose staged changes hold a secret (Gitleaks, config in .gitleaks.toml).
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so the secret scan cannot run." >&2
+  echo "Install it (https://github.com/gitleaks/gitleaks#installing, e.g. brew install gitleaks) and commit again." >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner

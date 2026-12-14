@@ -103,7 +103,7 @@ Counts use `tabular-nums`. Nothing is larger than `text-lg`, except on the landi
 
 ## 7. App shell
 
-Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`), with no edit to `sidebar.tsx`:
+Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`):
 
 - Header: a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`.
 - One menu entry, "Evaluation Results": `SidebarMenuButton asChild isActive={…}` around a `Link` to `/results`, with `aria-current="page"` when active (on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`). Runtimes and Upload history are added only when their pages exist.
@@ -111,6 +111,7 @@ Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` 
 - From `md` up the sidebar is always open: `SidebarProvider` gets `open` (true) and an `onOpenChange` that ignores changes, so Ctrl/Cmd+B cannot collapse it and there is no trigger. The `sidebar_state` cookie it may write stays as shadcn ships it.
 - Below `md` a top bar shows `SidebarTrigger` and the product name, and the sidebar opens as a sheet.
 - Content sits in `SidebarInset`.
+- One edit to the generated `sidebar.tsx`: `SidebarMenuButton` and `SidebarMenuSubButton` set `data-active={isActive || undefined}`. Tailwind's `data-active:` matches the attribute whatever its value, so an inactive entry must not carry `data-active="false"`.
 
 ## 8. Theme switch
 

@@ -233,14 +233,14 @@ describe('openSqliteStorage', () => {
 
       expect(await store.isGraded(sessionId)).toBe(true);
       expect(await store.list()).toEqual([graded(sessionId)]);
-      expect(tableNames(path)).toEqual(['grade_outputs', 'grading_lock']);
+      expect(tableNames(path)).toEqual(['grade_outputs', 'grading_lock', 'uploaded_outputs']);
     });
 
-    it('DB-08 the database holds exactly two tables with exactly their columns', async () => {
+    it('DB-08 the database holds exactly three tables with exactly their columns', async () => {
       const path = await tempDbPath();
       open(path);
 
-      expect(tableNames(path)).toEqual(['grade_outputs', 'grading_lock']);
+      expect(tableNames(path)).toEqual(['grade_outputs', 'grading_lock', 'uploaded_outputs']);
       expect(query(path, 'pragma table_info(grade_outputs)').map((row) => row.name)).toEqual([
         'session_id',
         'output',
@@ -248,6 +248,10 @@ describe('openSqliteStorage', () => {
       expect(query(path, 'pragma table_info(grading_lock)').map((row) => row.name)).toEqual([
         'id',
         'pid',
+      ]);
+      expect(query(path, 'pragma table_info(uploaded_outputs)').map((row) => row.name)).toEqual([
+        'server',
+        'session_id',
       ]);
     });
 
@@ -428,6 +432,140 @@ describe('openSqliteStorage', () => {
       expect(query(path, 'SELECT id, pid FROM grading_lock')).toEqual([
         { id: 1, pid: process.pid },
       ]);
+    });
+  });
+
+  describe('unit, uploaded outputs', () => {
+    const SERVER_A = 'https://a.example';
+    const SERVER_B = 'https://b.example';
+
+    /** A store at a new path holding graded `c`, skipped `a` and graded `b`, saved in that order. */
+    async function seeded(): Promise<{ path: string; store: SqliteStorage }> {
+      const path = await tempDbPath();
+      const store = open(path);
+      await store.save(graded('c'));
+      await store.save(skipped('a'));
+      await store.save(graded('b'));
+      return { path, store };
+    }
+
+    it('STORE-UP-01 a fresh store lists every saved output as not uploaded, by Session id', async () => {
+      const { store } = await seeded();
+
+      expect(await store.listNotUploaded(SERVER_A)).toEqual([
+        skipped('a'),
+        graded('b'),
+        graded('c'),
+      ]);
+    });
+
+    it('STORE-UP-02 a marked id is gone for that server only and stays in list()', async () => {
+      const { store } = await seeded();
+
+      await store.markUploaded(SERVER_A, ['b']);
+
+      expect(await store.listNotUploaded(SERVER_A)).toEqual([skipped('a'), graded('c')]);
+      expect(await store.listNotUploaded(SERVER_B)).toEqual([
+        skipped('a'),
+        graded('b'),
+        graded('c'),
+      ]);
+      expect(await store.list()).toEqual([skipped('a'), graded('b'), graded('c')]);
+      expect(await store.isGraded('b')).toBe(true);
+    });
+
+    it('STORE-UP-03 marking an id twice resolves and keeps it marked once', async () => {
+      const { path, store } = await seeded();
+
+      await expect(store.markUploaded(SERVER_A, ['b', 'b'])).resolves.toBeUndefined();
+      await expect(store.markUploaded(SERVER_A, ['b'])).resolves.toBeUndefined();
+
+      expect((await store.listNotUploaded(SERVER_A)).map((o) => o.sessionId)).toEqual(['a', 'c']);
+      expect(
+        query(path, 'SELECT server, session_id FROM uploaded_outputs WHERE session_id = ?', 'b'),
+      ).toEqual([{ server: SERVER_A, session_id: 'b' }]);
+    });
+
+    it("STORE-UP-04 Session ids holding ', ; and -- are marked and filtered like any other", async () => {
+      const path = await tempDbPath();
+      const store = open(path);
+      const ids = ["it's", 'a;b', 'x--y', 'plain'];
+      for (const id of ids) await store.save(graded(id));
+
+      await store.markUploaded(SERVER_A, ["it's", 'a;b', 'x--y']);
+
+      expect((await store.listNotUploaded(SERVER_A)).map((o) => o.sessionId)).toEqual(['plain']);
+      expect((await store.list()).map((o) => o.sessionId).sort()).toEqual([...ids].sort());
+      expect(tableNames(path)).toEqual(['grade_outputs', 'grading_lock', 'uploaded_outputs']);
+    });
+
+    it('STORE-UP-05 marks survive close() and reopening the same path', async () => {
+      const path = await tempDbPath();
+      const first = open(path);
+      await first.save(graded('a'));
+      await first.save(graded('b'));
+      await first.markUploaded(SERVER_A, ['a']);
+      first.close();
+
+      const reopened = open(path);
+
+      expect(await reopened.listNotUploaded(SERVER_A)).toEqual([graded('b')]);
+    });
+
+    it('STORE-UP-06 markUploaded with an empty array changes nothing', async () => {
+      const { path, store } = await seeded();
+
+      await expect(store.markUploaded(SERVER_A, [])).resolves.toBeUndefined();
+
+      expect((await store.listNotUploaded(SERVER_A)).map((o) => o.sessionId)).toEqual([
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(query(path, 'SELECT COUNT(*) AS n FROM uploaded_outputs')).toEqual([{ n: 0 }]);
+    });
+
+    it('STORE-UP-07 a corrupt row makes listNotUploaded reject with the fixed message, without the row text', async () => {
+      const path = await tempDbPath();
+      const store = open(path);
+      await store.save(graded('a'));
+      exec(
+        path,
+        'UPDATE grade_outputs SET output = ? WHERE session_id = ?',
+        'not json REJECTED-VALUE-MARKER',
+        'a',
+      );
+
+      const error = await store.listNotUploaded(SERVER_A).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toBe('stored output for Session a is not valid JSON');
+      expect(message).not.toContain('REJECTED-VALUE-MARKER');
+      expect(message).not.toContain('not json');
+    });
+
+    it('STORE-UP-08 listNotUploaded and markUploaded called after close() reject', async () => {
+      const store = open(await tempDbPath());
+      store.close();
+
+      // Each call must return a Promise; a synchronous throw fails here.
+      const calls: Promise<unknown>[] = [
+        store.listNotUploaded(SERVER_A),
+        store.markUploaded(SERVER_A, ['a']),
+      ];
+
+      const results = await Promise.allSettled(calls);
+
+      for (const result of results) {
+        expect(result).toEqual({
+          status: 'rejected',
+          reason: expect.objectContaining({ code: 'ERR_INVALID_STATE' }),
+        });
+      }
     });
   });
 
