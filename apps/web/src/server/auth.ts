@@ -36,16 +36,16 @@ function invalidCookie(): NextResponse {
   return unauthorized();
 }
 
-function normaliseEmail(email: string): string {
+export function normaliseEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
 // Postgres text refuses NUL, and the unique index refuses very long values.
-function emailStorable(email: string): boolean {
+export function emailStorable(email: string): boolean {
   return !email.includes('\u0000') && email.length <= MAX_EMAIL_LENGTH;
 }
 
-function passwordLengthOk(password: string): boolean {
+export function passwordLengthOk(password: string): boolean {
   const bytes = Buffer.byteLength(password, 'utf8');
   return bytes >= 8 && bytes <= 72;
 }

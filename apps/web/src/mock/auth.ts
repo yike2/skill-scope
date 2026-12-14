@@ -1,8 +1,10 @@
 // Mock of the auth API for local development only (docs/tech/web.md 1.10).
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import { NextResponse } from 'next/server.js';
 import type { Credentials, ErrorBody, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
+import { emailStorable, normaliseEmail, passwordLengthOk } from '../server/auth.ts';
+import { readJsonObject } from '../server/http.ts';
 import testAccounts from './test-accounts.json';
 
 interface MockAccount {
@@ -55,11 +57,8 @@ function toUser({ id, email, createdAt }: MockAccount): User {
   return { id, email, createdAt };
 }
 
-function normaliseEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-/** The body as a JSON object, or the 400 to answer when it is not one. */
+/** The body as a JSON object, or the 400 to answer when it is not one. For the CLI routes of the
+ *  browser authorization only; the other mock routes read it with the server's readJsonObject. */
 export async function readObject(
   request: NextRequest,
 ): Promise<Record<string, unknown> | NextResponse> {
@@ -75,9 +74,9 @@ export async function readObject(
   return body as Record<string, unknown>;
 }
 
-// Answers the parsed credentials, or the 400 that names the field that failed.
+// Answers the parsed credentials, or the 413 or 400 (naming the field) to answer.
 async function readCredentials(request: NextRequest): Promise<Credentials | NextResponse> {
-  const body = await readObject(request);
+  const body = await readJsonObject(request);
   if (body instanceof NextResponse) return body;
   const { email, password } = body;
   if (typeof email !== 'string') return badRequest('The email must be a string');
@@ -116,8 +115,12 @@ export async function register(request: NextRequest): Promise<NextResponse> {
   if (credentials instanceof NextResponse) return credentials;
   const email = normaliseEmail(credentials.email);
   if (!email.includes('@')) return badRequest('The email must contain @');
-  const bytes = Buffer.byteLength(credentials.password, 'utf8');
-  if (bytes < 8 || bytes > 72) return badRequest('The password must be 8 to 72 bytes');
+  if (!emailStorable(email)) {
+    return badRequest('The email must be at most 254 characters with no NUL');
+  }
+  if (!passwordLengthOk(credentials.password)) {
+    return badRequest('The password must be 8 to 72 bytes');
+  }
   // No await from here on, so two registers of one email cannot both pass the check.
   if (allAccounts().some((a) => a.email === email)) {
     return error(409, 'email_taken', 'This email is already registered');

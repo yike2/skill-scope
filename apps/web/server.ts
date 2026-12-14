@@ -2,7 +2,8 @@
 import { createServer } from 'node:http';
 import next from 'next';
 
-// Dev mode only when asked for: it serves the mock API and its test accounts (1.10).
+// Dev mode only when asked for: it keeps the mock browser authorization routes, which answer 404
+// in a production build, until #84 (docs/tech/web.md 1.10, 1.11).
 const app = next({ dev: process.env.NODE_ENV === 'development', dir: import.meta.dirname });
 const handle = app.getRequestHandler();
 await app.prepare();

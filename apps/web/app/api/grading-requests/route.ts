@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { listGradingRequests } from '../../../src/mock/runtimes.ts';
+import { backend } from '../../../src/backend.ts';
 
 export async function GET(request: NextRequest) {
-  return listGradingRequests(request);
+  return backend().listGradingRequests(request);
 }

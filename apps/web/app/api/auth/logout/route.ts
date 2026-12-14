@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { logout } from '../../../../src/mock/auth.ts';
+import { backend } from '../../../../src/backend.ts';
 
 export async function POST(request: NextRequest) {
-  return logout(request);
+  return backend().logout(request);
 }

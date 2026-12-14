@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { register } from '../../../../src/mock/auth.ts';
+import { backend } from '../../../../src/backend.ts';
 
 export async function POST(request: NextRequest) {
-  return register(request);
+  return backend().register(request);
 }
