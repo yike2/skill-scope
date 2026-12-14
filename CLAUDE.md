@@ -49,10 +49,13 @@ pnpm skill-scope report                 # prints the Evaluation Results in ~/.sk
 pnpm skill-scope connect --server <url>  # saves the server and a Runtime token (read from a prompt or stdin) in ~/.skill-scope/config.json
 pnpm skill-scope daemon                  # stays connected to the server; grades and uploads when a run is started on the web page; calls the model
 pnpm skill-scope --help                 # usage of the skill-scope command
-pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
+pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000 over the mock API (USE_MOCK=1, no database)
+pnpm --filter @skill-scope/web migrate # applies apps/web/migrations to DATABASE_URL
+pnpm --filter @skill-scope/web seed    # writes the test accounts into a DATABASE_URL on this machine, outside production
+pnpm --filter @skill-scope/web dev:server  # migrate, seed, then server.ts in dev mode; needs DATABASE_URL and AUTH_SECRET (openssl rand -base64 32)
 pnpm --filter @skill-scope/web build   # CI runs this and the E2E below for apps/web
 pnpm --filter @skill-scope/web exec node server.ts   # serves the build plus the Runtime WebSocket on PORT (default 3000)
-pnpm --filter @skill-scope/web e2e     # Playwright E2E against next dev; first: pnpm --filter @skill-scope/web exec playwright install chromium
+pnpm --filter @skill-scope/web e2e     # Playwright E2E: runs dev:server against TEST_DATABASE_URL (test-db below); first: pnpm --filter @skill-scope/web exec playwright install chromium
 pnpm --filter @skill-scope/web test-db # test Postgres (Docker) on 127.0.0.1:55432; then TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm test:unit
 
 pnpm exec vitest run packages/core/src/select-sessions.test.ts   # single file

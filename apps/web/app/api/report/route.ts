@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { report } from '../../../src/mock/report.ts';
+import { backend } from '../../../src/backend.ts';
 
 export async function GET(request: NextRequest) {
-  return report(request);
+  return backend().report(request);
 }

@@ -77,7 +77,7 @@ export interface GradingRequest {
     skipped: number;
     failed: number;
     uploaded: number;
-    estimatedCostUsd: number; // US dollars, the API price of the tokens
+    estimatedCostUsd?: number; // US dollars, the API price of the tokens
   }; // when done
   error?: string; // when failed
 }

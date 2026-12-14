@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { me } from '../../../../src/mock/auth.ts';
+import { backend } from '../../../../src/backend.ts';
 
 export async function GET(request: NextRequest) {
-  return me(request);
+  return backend().me(request);
 }

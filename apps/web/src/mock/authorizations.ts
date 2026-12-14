@@ -1,7 +1,7 @@
 // Mock of the browser authorization API for local development only (docs/tech/web.md 1.10).
 import { randomBytes, randomInt } from 'node:crypto';
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import { NextResponse } from 'next/server.js';
 import type {
   Authorization,
   AuthorizationStatus,
@@ -11,7 +11,13 @@ import type {
 } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { USER_CODE_ALPHABET, normaliseUserCode } from '../user-code.ts';
-import { badRequest, inProduction, notFound, readObject, requireUser } from './auth.ts';
+import {
+  badRequest,
+  inProduction,
+  notFound,
+  readObject,
+  requireUser as mockRequireUser,
+} from './auth.ts';
 
 // The user who authorized or denied a request; a pending request has none.
 interface Owner {
@@ -126,12 +132,21 @@ export async function pollToken(request: NextRequest): Promise<NextResponse> {
   return NextResponse.json({ status } satisfies TokenPoll);
 }
 
+/** How the page routes find the logged-in User: the mock's login, or the server's. */
+export type RequireUser = (
+  request: NextRequest,
+) => User | NextResponse | Promise<User | NextResponse>;
+
 // The logged-in user and the request they may see, or the error to answer (404, 401, 400).
-function lookUp(
+// Production answers 404 first, also with the server's requireUser, which has no such guard.
+// Nothing after the await is async, so two decisions at once cannot both change a request.
+async function lookUp(
   request: NextRequest,
   userCode: string,
-): { user: User; found: MockAuthorization } | NextResponse {
-  const user = requireUser(request);
+  requireUser: RequireUser,
+): Promise<{ user: User; found: MockAuthorization } | NextResponse> {
+  if (inProduction()) return notFound();
+  const user = await requireUser(request);
   if (user instanceof NextResponse) return user;
   const code = normaliseUserCode(userCode);
   if (code === null) return badRequest('The code is not valid');
@@ -143,19 +158,24 @@ function lookUp(
   return { user, found };
 }
 
-export function readAuthorization(request: NextRequest, userCode: string): NextResponse {
-  const looked = lookUp(request, userCode);
+export async function readAuthorization(
+  request: NextRequest,
+  userCode: string,
+  requireUser: RequireUser = mockRequireUser,
+): Promise<NextResponse> {
+  const looked = await lookUp(request, userCode, requireUser);
   if (looked instanceof NextResponse) return looked;
   return toAuthorization(looked.found);
 }
 
 // Only a pending, unexpired request changes; any other answers its current state.
-function decide(
+async function decide(
   request: NextRequest,
   userCode: string,
   status: 'authorized' | 'denied',
-): NextResponse {
-  const looked = lookUp(request, userCode);
+  requireUser: RequireUser,
+): Promise<NextResponse> {
+  const looked = await lookUp(request, userCode, requireUser);
   if (looked instanceof NextResponse) return looked;
   const { user, found } = looked;
   if (statusOf(found) !== 'pending') return toAuthorization(found);
@@ -168,10 +188,18 @@ function decide(
   return toAuthorization(decided);
 }
 
-export function authorize(request: NextRequest, userCode: string): NextResponse {
-  return decide(request, userCode, 'authorized');
+export function authorize(
+  request: NextRequest,
+  userCode: string,
+  requireUser: RequireUser = mockRequireUser,
+): Promise<NextResponse> {
+  return decide(request, userCode, 'authorized', requireUser);
 }
 
-export function deny(request: NextRequest, userCode: string): NextResponse {
-  return decide(request, userCode, 'denied');
+export function deny(
+  request: NextRequest,
+  userCode: string,
+  requireUser: RequireUser = mockRequireUser,
+): Promise<NextResponse> {
+  return decide(request, userCode, 'denied', requireUser);
 }

@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
+    "dev": "USE_MOCK=1 NEXT_TELEMETRY_DISABLED=1 next dev",
+    "dev:server": "pnpm migrate && pnpm seed && NODE_ENV=development NEXT_TELEMETRY_DISABLED=1 node server.ts",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
+    "migrate": "node-pg-migrate up -m migrations",
+    "seed": "node scripts/seed.ts",
     "test-db": "docker run --rm --name skill-scope-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:19.0"
   },
   "dependencies": {

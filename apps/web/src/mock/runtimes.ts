@@ -1,11 +1,14 @@
 // Mock of the Runtime and grading request API for local development only (docs/tech/web.md 1.10).
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import { NextResponse } from 'next/server.js';
 import type { ErrorBody, GradingRequest, Runtime, User } from '../api.ts';
 import { checkGradingOptions } from '../grading-options.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
-import { badRequest, notFound, readObject, requireUser } from './auth.ts';
+import { readJsonObject, UUID_RE } from '../server/http.ts';
+import { noSuchRuntime } from '../server/runtimes.ts';
+import { badRequest, requireUser } from './auth.ts';
+import { MOCK_GRADING_REQUESTS, MOCK_RUNTIMES, NO_SEED_EMAIL } from './seed-data.ts';
 
 interface MockRuntime extends Runtime {
   userId: string;
@@ -29,7 +32,6 @@ function state(): MockRuntimesState {
   return (store.skillScopeMockRuntimes ??= { runtimes: [], requests: [], seeded: new Set() });
 }
 
-const NO_SEED = 'empty@example.com';
 const MAX_REQUESTS = 20;
 
 function conflict(code: string, message: string): NextResponse {
@@ -37,73 +39,26 @@ function conflict(code: string, message: string): NextResponse {
   return NextResponse.json(body, { status: 409 });
 }
 
-// Once per user, except empty@example.com: an online and an offline Runtime, and one request in
-// each status. Both open requests sit on the offline Runtime, so the online one can start a run.
+// Once per user, except empty@example.com: the Runtimes and grading requests of seed-data.ts.
 function seed(user: User): void {
   const { runtimes, requests, seeded } = state();
-  if (seeded.has(user.id) || user.email === NO_SEED) return;
+  if (seeded.has(user.id) || user.email === NO_SEED_EMAIL) return;
   seeded.add(user.id);
   const userId = user.id;
-  const work = randomUUID();
-  const home = randomUUID();
-  runtimes.push(
-    {
-      id: work,
-      name: 'work-laptop',
-      online: true,
-      createdAt: '2026-12-05T09:00:00.000Z',
-      lastUploadAt: '2026-12-10T14:20:00.000Z',
-      userId,
-    },
-    {
-      id: home,
-      name: 'home-desktop',
-      online: false,
-      createdAt: '2026-12-02T18:30:00.000Z',
-      lastUploadAt: null,
-      userId,
-    },
-  );
-  requests.push(
-    {
+  const idOf = new Map<string, string>();
+  for (const runtime of MOCK_RUNTIMES) {
+    const id = randomUUID();
+    idOf.set(runtime.name, id);
+    runtimes.push({ ...runtime, id, userId });
+  }
+  for (const { runtimeName, ...request } of MOCK_GRADING_REQUESTS) {
+    requests.push({
+      ...request,
       id: randomUUID(),
-      runtimeId: home,
-      status: 'waiting',
-      options: { model: 'sonnet', days: 7, skipChangedWithinMinutes: 30, limit: 20 },
-      createdAt: '2026-12-11T10:00:00.000Z',
-      finishedAt: null,
+      runtimeId: idOf.get(runtimeName) ?? null,
       userId,
-    },
-    {
-      id: randomUUID(),
-      runtimeId: home,
-      status: 'running',
-      options: { model: 'opus', days: 3, skipChangedWithinMinutes: 0, limit: 5 },
-      createdAt: '2026-12-11T09:55:00.000Z',
-      finishedAt: null,
-      userId,
-    },
-    {
-      id: randomUUID(),
-      runtimeId: work,
-      status: 'done',
-      options: { model: 'sonnet', days: 7, skipChangedWithinMinutes: 30, limit: 20 },
-      createdAt: '2026-12-10T14:00:00.000Z',
-      finishedAt: '2026-12-10T14:20:00.000Z',
-      counts: { graded: 12, skipped: 3, failed: 1, uploaded: 15, estimatedCostUsd: 1.84 },
-      userId,
-    },
-    {
-      id: randomUUID(),
-      runtimeId: work,
-      status: 'failed',
-      options: { model: 'haiku', days: 7, skipChangedWithinMinutes: 30, limit: 5 },
-      createdAt: '2026-12-09T08:00:00.000Z',
-      finishedAt: '2026-12-09T08:00:05.000Z',
-      error: 'Another grading run is using this database',
-      userId,
-    },
-  );
+    });
+  }
 }
 
 // The logged-in user with their seed added, or the 404 (production) or 401 to answer.
@@ -129,8 +84,12 @@ function toRequest(request: MockGradingRequest): GradingRequest {
   return { id, runtimeId, status, options, createdAt, finishedAt, counts, error };
 }
 
+// Mock ids are lower-case randomUUID()s; an id in another case names the same Runtime, as on the
+// server, where Postgres compares uuid values.
 function findRuntime(user: User, id: string): MockRuntime | undefined {
-  return state().runtimes.find((r) => r.id === id && r.userId === user.id);
+  if (!UUID_RE.test(id)) return undefined;
+  const lower = id.toLowerCase();
+  return state().runtimes.find((r) => r.id === lower && r.userId === user.id);
 }
 
 function isOpen(request: GradingRequest): boolean {
@@ -150,7 +109,7 @@ export function listRuntimes(request: NextRequest): NextResponse {
 export async function createRuntime(request: NextRequest): Promise<NextResponse> {
   const user = signedIn(request);
   if (user instanceof NextResponse) return user;
-  const body = await readObject(request);
+  const body = await readJsonObject(request);
   if (body instanceof NextResponse) return body;
   const name = checkRuntimeName(body.name);
   if (name === null) return badRequest(RUNTIME_NAME_RULE);
@@ -173,12 +132,12 @@ export function revokeRuntime(request: NextRequest, id: string): NextResponse {
   const user = signedIn(request);
   if (user instanceof NextResponse) return user;
   const runtime = findRuntime(user, id);
-  if (runtime === undefined) return notFound();
+  if (runtime === undefined) return noSuchRuntime();
   const current = state();
   current.runtimes = current.runtimes.filter((r) => r !== runtime);
   const now = new Date().toISOString();
   current.requests = current.requests.map((r) => {
-    if (r.runtimeId !== id) return r;
+    if (r.runtimeId !== runtime.id) return r;
     if (!isOpen(r)) return { ...r, runtimeId: null };
     return { ...r, runtimeId: null, status: 'failed', finishedAt: now, error: 'Runtime revoked' };
   });
@@ -188,20 +147,25 @@ export function revokeRuntime(request: NextRequest, id: string): NextResponse {
 export async function startGrading(request: NextRequest, id: string): Promise<NextResponse> {
   const user = signedIn(request);
   if (user instanceof NextResponse) return user;
-  const body = await readObject(request);
-  // No await from here on: two starts at once cannot both pass, and a revoke cannot slip in.
-  const runtime = findRuntime(user, id);
-  if (runtime === undefined) return notFound();
+  // Not a uuid: no such Runtime, before the body is read, as on the server.
+  if (!UUID_RE.test(id)) return noSuchRuntime();
+  const body = await readJsonObject(request);
   if (body instanceof NextResponse) return body;
+  // No await from here on: two starts at once cannot both pass, and a revoke cannot slip in.
   const options = checkGradingOptions(body);
   if (typeof options === 'string') return badRequest(options);
-  if (!runtime.online) return conflict('runtime_offline', 'The Runtime is offline');
-  if (state().requests.some((r) => r.runtimeId === id && isOpen(r))) {
-    return conflict('run_in_progress', 'The Runtime already has a grading run waiting or running');
+  const runtime = findRuntime(user, id);
+  if (runtime === undefined) return noSuchRuntime();
+  if (!runtime.online) return conflict('runtime_offline', 'The Runtime is not connected');
+  if (state().requests.some((r) => r.runtimeId === runtime.id && isOpen(r))) {
+    return conflict(
+      'run_in_progress',
+      'The Runtime already has a grading request waiting or running',
+    );
   }
   const started: MockGradingRequest = {
     id: randomUUID(),
-    runtimeId: id,
+    runtimeId: runtime.id,
     status: 'waiting',
     options,
     createdAt: new Date().toISOString(),

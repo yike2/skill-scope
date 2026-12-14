@@ -200,9 +200,12 @@ function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: 
 function Result({ request }: { request: GradingRequest }) {
   if (request.status === 'done' && request.counts !== undefined) {
     const { graded, skipped, failed, uploaded, estimatedCostUsd } = request.counts;
+    // The daemon's done does not carry the cost yet (docs/tech/web.md 1.4).
+    const cost =
+      estimatedCostUsd === undefined ? '' : `, estimated cost ${formatUsd(estimatedCostUsd)}`;
     return (
       <span className="tabular-nums">
-        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded, estimated cost ${formatUsd(estimatedCostUsd)}`}
+        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded${cost}`}
       </span>
     );
   }

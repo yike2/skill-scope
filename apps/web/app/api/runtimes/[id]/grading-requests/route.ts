@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { startGrading } from '../../../../../src/mock/runtimes.ts';
+import { backend } from '../../../../../src/backend.ts';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  return startGrading(request, (await params).id);
+  return backend().startGrading(request, (await params).id);
 }
