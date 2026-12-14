@@ -198,7 +198,7 @@ function stored(
     options: { model: 'sonnet', ...DEFAULTS },
     createdAt,
     finishedAt: createdAt,
-    counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+    counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1, estimatedCostUsd: 0.5 },
     userId,
   };
 }
@@ -257,7 +257,7 @@ describe('seed', () => {
         options: { model: 'sonnet', days: 7, skipChangedWithinMinutes: 30, limit: 20 },
         createdAt: '2026-12-10T14:00:00.000Z',
         finishedAt: '2026-12-10T14:20:00.000Z',
-        counts: { graded: 12, skipped: 3, failed: 1, uploaded: 15 },
+        counts: { graded: 12, skipped: 3, failed: 1, uploaded: 15, estimatedCostUsd: 1.84 },
       },
       {
         id: expect.stringMatching(UUID_RE),

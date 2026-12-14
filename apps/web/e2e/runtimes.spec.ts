@@ -284,3 +284,14 @@ test('E2E-11: the page polls only while a grading request is open', async ({ pag
     );
   expect(second, 'a second GET /api/grading-requests within 4 s').toBe(false);
 });
+
+test('E2E-16: a done grading request shows its estimated cost', async ({ page }) => {
+  await registerFresh(page, 'e2e16');
+  await openRuntimes(page);
+
+  const done = requestRows(page).filter({
+    hasText: '12 graded, 3 skipped, 1 failed, 15 uploaded, estimated cost $1.84',
+  });
+  await expect(done).toHaveCount(1);
+  await expect(done).toBeVisible();
+});

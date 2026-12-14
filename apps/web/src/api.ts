@@ -72,7 +72,13 @@ export interface GradingRequest {
   options: Required<GradingOptions>;
   createdAt: string;
   finishedAt: string | null;
-  counts?: { graded: number; skipped: number; failed: number; uploaded: number }; // when done
+  counts?: {
+    graded: number;
+    skipped: number;
+    failed: number;
+    uploaded: number;
+    estimatedCostUsd: number; // US dollars, the API price of the tokens
+  }; // when done
   error?: string; // when failed
 }
 

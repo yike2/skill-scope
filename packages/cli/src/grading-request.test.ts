@@ -444,8 +444,8 @@ describe('runGradeRequest: a full run', () => {
 
     expect(fake.readPaths).toEqual([m60, h5]);
     expect(fake.gradeCalls).toEqual([
-      ['m60', { model: 'claude-x' }],
-      ['h5', { model: 'claude-x' }],
+      ['m60', { model: 'claude-x', onNoCost: expect.any(Function) }],
+      ['h5', { model: 'claude-x', onNoCost: expect.any(Function) }],
     ]);
     expect(result.sent.at(-1)).toEqual({
       type: 'done',

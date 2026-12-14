@@ -36,7 +36,7 @@ const LEVELS: Level[] = [0, 1, 2];
 
 /** Grades every Skill, Subagent and Rule File of one Session (docs/tech/grader.md 2). */
 export async function grade(session: Session, options: GradeOptions): Promise<GradeOutput> {
-  const { model, callModel = callClaudeCli, maxSessionChars = 400_000 } = options;
+  const { model, callModel = callClaudeCli, maxSessionChars = 400_000, onNoCost } = options;
 
   // The first shortening level that fits is used for every call (1.7).
   let rendered = '';
@@ -55,6 +55,7 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
   }
 
   const usage = new Map<string, ModelUsage>();
+  let estimatedCostUsd = 0;
 
   // One model call (1.6): a rejected call gives the fallback results; validate turns invalid
   // output into grader_failed results itself.
@@ -84,10 +85,12 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
         sum.cacheWrite += u.cacheWrite;
         usage.set(u.model, sum);
       }
+      estimatedCostUsd += response.costUsd ?? 0;
     } catch {
       // The error is dropped: its message may hold Session content or CLI output.
       return fallback(CALL_FAILED);
     }
+    if (response.costUsd === undefined) onNoCost?.();
     return validate(response.output);
   }
 
@@ -136,6 +139,7 @@ export async function grade(session: Session, options: GradeOptions): Promise<Gr
     sessionId: session.sessionId,
     grader: { model, promptVersion },
     usage: [...usage.values()],
+    estimatedCostUsd,
     results,
   };
 }

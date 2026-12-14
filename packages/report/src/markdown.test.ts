@@ -15,6 +15,7 @@ function report(patch: Partial<Report> = {}): Report {
       graderModels: ['sonnet'],
       promptVersions: ['v1'],
       gradedSessionIds: ['s-1'],
+      gradedSessionCostsUsd: [0.3],
       skippedSessions: [],
     },
     skills: [],
@@ -116,6 +117,7 @@ const EXAMPLE_REPORT: Report = {
     graderModels: ['sonnet'],
     promptVersions: ['4b1e07c9a2d3'],
     gradedSessionIds: ['3c8579df-2560-4ab0-9806-00453aca04a3', EXAMPLE_SESSION],
+    gradedSessionCostsUsd: [0.3, 0.12],
     skippedSessions: [
       {
         sessionId: '9d2e41aa-0c3b-4f6e-8a51-6e2f7d1c0b99',
@@ -174,7 +176,8 @@ const EXAMPLE_TEXT = [
   '',
   '- Grader model: `sonnet`',
   '- Prompt version: `4b1e07c9a2d3`',
-  '- Graded Sessions (2): `3c8579df-2560-4ab0-9806-00453aca04a3`, `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00`',
+  '- Graded Sessions (2): `3c8579df-2560-4ab0-9806-00453aca04a3` (`$0.30`), `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00` (`$0.12`)',
+  '- Estimated cost: `$0.42`, the API price of the tokens; with a Claude subscription it is not money charged.',
   '- Skipped Sessions (1): `9d2e41aa-0c3b-4f6e-8a51-6e2f7d1c0b99` (session_too_long: 612480 characters, limit 400000)',
   '',
   '## Skills',
@@ -239,7 +242,7 @@ describe('layout', () => {
   it('T8.3 shows one graded Session and no skipped Session', () => {
     const all = lines(renderMarkdown(report()));
 
-    expect(all).toContain('- Graded Sessions (1): `s-1`');
+    expect(all).toContain('- Graded Sessions (1): `s-1` (`$0.30`)');
     expect(all).toContain('- Skipped Sessions (0): none');
   });
 
@@ -268,6 +271,7 @@ describe('layout', () => {
           graderModels: ['sonnet', 'haiku'],
           promptVersions: ['v1', 'v2'],
           gradedSessionIds: ['s-1', 's-2'],
+          gradedSessionCostsUsd: [0.3, 0.12],
           skippedSessions: [],
         },
       }),
@@ -276,9 +280,65 @@ describe('layout', () => {
 
     expect(all).toContain('- Grader models: `sonnet`, `haiku`');
     expect(all).toContain('- Prompt versions: `v1`, `v2`');
-    expect(all).toContain('- Graded Sessions (2): `s-1`, `s-2`');
+    expect(all).toContain('- Graded Sessions (2): `s-1` (`$0.30`), `s-2` (`$0.12`)');
     expect(text).not.toContain('Grader model:');
     expect(text).not.toContain('Prompt version:');
+  });
+
+  it('T8.29 writes the total estimated cost right after the Graded Sessions line', () => {
+    const all = lines(
+      renderMarkdown(
+        report({
+          conditions: {
+            ...report().conditions,
+            gradedSessionIds: ['s-1', 's-2'],
+            gradedSessionCostsUsd: [0.1, 0.2],
+          },
+        }),
+      ),
+    );
+
+    const graded = all.findIndex((l) => l.startsWith('- Graded Sessions (2): '));
+    expect(graded).toBeGreaterThan(-1);
+    expect(all[graded + 1]).toBe(
+      '- Estimated cost: `$0.30`, the API price of the tokens; with a Claude subscription it is not money charged.',
+    );
+  });
+
+  it('T8.30 puts every $ of the Conditions inside a code span', () => {
+    const text = section(
+      renderMarkdown(
+        report({
+          conditions: {
+            ...report().conditions,
+            gradedSessionIds: ['s-1', 's-2'],
+            gradedSessionCostsUsd: [0.3, 12.345],
+          },
+        }),
+      ),
+      'Conditions',
+    );
+
+    expect(text).toContain('`$0.30`');
+    expect(text).toContain('`$12.35`');
+    for (const line of lines(text)) {
+      expect(line.replace(/(`+)[^`][\s\S]*?\1/g, '')).not.toContain('$');
+    }
+  });
+
+  it('T8.31 writes the same Conditions with the dev option', () => {
+    const r = report({
+      conditions: {
+        ...report().conditions,
+        gradedSessionIds: ['s-1', 's-2'],
+        gradedSessionCostsUsd: [0.3, 0.12],
+      },
+    });
+
+    const plain = section(renderMarkdown(r), 'Conditions');
+
+    expect(section(renderMarkdown(r, { dev: true }), 'Conditions')).toBe(plain);
+    expect(plain).toContain('- Estimated cost: `$0.42`, ');
   });
 
   it('T8.6 renders the Report of no outputs', () => {
@@ -290,6 +350,7 @@ describe('layout', () => {
       '- Grader model: none',
       '- Prompt version: none',
       '- Graded Sessions (0): none',
+      '- Estimated cost: `$0.00`, the API price of the tokens; with a Claude subscription it is not money charged.',
       '- Skipped Sessions (0): none',
       '',
       '## Skills',
@@ -722,6 +783,7 @@ describe('untrusted text', () => {
           graderModels: ['m`1'],
           promptVersions: ['v`2'],
           gradedSessionIds: ['s`3'],
+          gradedSessionCostsUsd: [0],
           skippedSessions: [],
         },
         ruleFiles: [
@@ -736,7 +798,7 @@ describe('untrusted text', () => {
 
     expect(all).toContain('- Grader model: ``m`1``');
     expect(all).toContain('- Prompt version: ``v`2``');
-    expect(all).toContain('- Graded Sessions (1): ``s`3``');
+    expect(all).toContain('- Graded Sessions (1): ``s`3`` (`$0.00`)');
     expect(all).toContain('### ``/repo/odd`name.md``');
     expect(text).toContain('- Session ``s`3`` at [1] (violated): ');
   });

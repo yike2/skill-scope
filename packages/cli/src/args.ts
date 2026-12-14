@@ -9,6 +9,8 @@ export interface GradeArgs {
   days: number;
   skipChangedWithinMinutes: number;
   limit: number;
+  /** Spending cap of the run in US dollars. */
+  maxCostUsd: number;
   db: string;
 }
 
@@ -26,7 +28,7 @@ export type ParsedArgs =
 
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
-  skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--db <path>]
+  skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
   skill-scope report [--db <path>]
   skill-scope connect --server <url>
   skill-scope daemon
@@ -37,7 +39,10 @@ Options for grade:
   --days <n>                       Skip Sessions older than n days (default 7)
   --skip-changed-within <minutes>  Skip Sessions changed in the last n minutes (default 30)
   --limit <n>                      Grade at most n Sessions (default 20)
+  --max-cost <usd>                 Stop starting Sessions once the run's estimated cost reaches this many US dollars (default 5)
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
+
+The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost.
 
 Options for report:
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
@@ -52,6 +57,7 @@ const GRADE_OPTIONS = {
   days: { type: 'string' },
   'skip-changed-within': { type: 'string' },
   limit: { type: 'string' },
+  'max-cost': { type: 'string' },
   db: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const;
@@ -92,6 +98,13 @@ function toInteger(value: string, min: number): number | undefined {
   if (!/^\d+$/.test(value)) return undefined;
   const n = Number(value);
   return Number.isSafeInteger(n) && n >= min ? n : undefined;
+}
+
+/** A positive number of US dollars with at most two decimals, else `undefined`. */
+function toUsd(value: string): number | undefined {
+  if (!/^\d+(\.\d{1,2})?$/.test(value)) return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 /** Parses argv (without node and the script). Never throws; opens and reads nothing. */
@@ -153,6 +166,12 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   if (skip === undefined) return usageError('--skip-changed-within must be an integer ≥ 0');
   const limit = toInteger(values.limit ?? '20', 1);
   if (limit === undefined) return usageError('--limit must be an integer ≥ 1');
+  const maxCostUsd = toUsd(values['max-cost'] ?? '5');
+  if (maxCostUsd === undefined) {
+    return usageError(
+      '--max-cost must be a positive number of US dollars with at most two decimals',
+    );
+  }
   if (values.db === '') return usageError('--db must not be empty');
 
   return {
@@ -162,6 +181,7 @@ export function parseCliArgs(args: string[]): ParsedArgs {
       days,
       skipChangedWithinMinutes: skip,
       limit,
+      maxCostUsd,
       db: values.db ?? defaultStorePath(),
     },
   };

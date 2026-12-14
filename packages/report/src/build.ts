@@ -9,6 +9,8 @@ import type {
   Suggestion,
 } from '@skill-scope/grader';
 
+import { estimatedCostUsd } from './cost.ts';
+
 // Merged Evaluation Results per Skill, Subagent and Rule File (docs/tech/report.md 1, 3).
 
 export interface Report {
@@ -25,6 +27,8 @@ export interface Conditions {
   promptVersions: string[];
   /** In input order, repeats kept. */
   gradedSessionIds: string[];
+  /** estimatedCostUsd of each graded Session, in the order of gradedSessionIds; 0 when absent. */
+  gradedSessionCostsUsd: number[];
   /** In input order, repeats kept. */
   skippedSessions: Omit<SkippedSession, 'status'>[];
 }
@@ -170,6 +174,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
     graderModels: [],
     promptVersions: [],
     gradedSessionIds: [],
+    gradedSessionCostsUsd: [],
     skippedSessions: [],
   };
   const skills = new Map<string, ObjectSummary>();
@@ -190,6 +195,7 @@ export function buildReport(outputs: GradeOutput[]): Report {
       conditions.promptVersions.push(grader.promptVersion);
     }
     conditions.gradedSessionIds.push(sessionId);
+    conditions.gradedSessionCostsUsd.push(estimatedCostUsd(output));
 
     for (const result of output.results) {
       const failed = result.cannotJudgeCause === 'grader_failed';

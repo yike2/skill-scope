@@ -13,6 +13,7 @@ The report package takes the Grader outputs of one or more Sessions, merges thei
 | List each problem with its quote, what the agent did, the likely cause and the suggested change, traced to the Session and events | Draw conclusions, rank objects as better or worse, or hide results below a number of Sessions |
 | Count the results without a problem; in the Markdown, leave out `cannot_judge` unless the dev option is set | Show the full content of a Skill, Subagent or Rule File, token usage or `contentHash` |
 | State the evaluation conditions found in the Grader outputs | Validate its input (it is the Grader's own output) |
+| State the estimated cost of each graded Session and the total | Enforce a spending cap (`docs/tech/core.md` 1.4) |
 
 The JSON is the shape the CLI, the benchmark and the web UI reuse; the Markdown is built from it, so both always say the same.
 
@@ -48,6 +49,7 @@ Only fields already in the Grader outputs:
 | Grader models | Distinct `grader.model` of the graded Sessions |
 | Prompt versions | Distinct `grader.promptVersion` of the graded Sessions |
 | Graded Sessions | Their `sessionId`s; the Markdown also shows the number |
+| Estimated costs | `estimatedCostUsd` of each graded Session, in the order of the Graded Sessions, 0 when absent (`docs/tech/grader.md` 3); the Markdown also shows the total |
 | Skipped Sessions | `sessionId`, `reason`, `chars` and `limit` of each `SkippedSession` |
 
 Several models or prompt versions are listed without comment. A single Session is shown the same way as many. Skipped Sessions contribute no objects.
@@ -71,7 +73,8 @@ Several models or prompt versions are listed without comment. A single Session i
 
 - Grader model: `sonnet`
 - Prompt version: `4b1e07c9a2d3`
-- Graded Sessions (2): `3c8579df-2560-4ab0-9806-00453aca04a3`, `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00`
+- Graded Sessions (2): `3c8579df-2560-4ab0-9806-00453aca04a3` (`$0.30`), `7f3d2c10-5a1e-4b7c-9d0e-2a6c1b9e4f00` (`$0.12`)
+- Estimated cost: `$0.42`, the API price of the tokens; with a Claude subscription it is not money charged.
 - Skipped Sessions (1): `9d2e41aa-0c3b-4f6e-8a51-6e2f7d1c0b99` (session_too_long: 612480 characters, limit 400000)
 
 ## Skills
@@ -121,6 +124,7 @@ The example is the default Markdown of a Report whose `CLAUDE.md` also has `cann
 
 - Sections always come in the order Conditions, Skills, Subagents, Rule Files, and Grader Failures last with the dev option. A kind with no objects shows "None graded." (an Antigravity Session has no Rule Files; this does not claim that none exist).
 - Conditions: "Grader model" and "Prompt version" become "Grader models" and "Prompt versions" when there is more than one value. Several values, Session IDs or skipped entries are joined with ", ". With no value the line shows "none": "- Grader model: none", "- Graded Sessions (0): none", "- Skipped Sessions (0): none".
+- Each graded Session id is followed by its estimated cost in parentheses, and the "Estimated cost" line with the total and its note comes right after "Graded Sessions"; with no graded Session it shows `$0.00`. Amounts are written with `formatUsd` (`$`, two decimals, no grouping) inside code spans: GitHub renders text between two `$` on one line as math, and a code span keeps `$0.30` readable in both the terminal and GitHub. The dev option does not change these lines.
 - An object with a problem gets a heading, a counts line and its problems, numbered "Problem 1", "Problem 2", … within that object. An object without a problem is one line under "Without problems"; that heading is left out when a kind has no such object.
 - Counts line: "1 Session." or "N Sessions.", then per label field the labels and counts, leaving out `cannot_judge` and a field with no other label. The Session count still includes every result merged.
 - `cannot_judge`, with either cause, is hidden by default: it is not in any counts line, and "Grader failed" and failure details are not shown. An occurrence keeps its labels as given.
@@ -179,6 +183,8 @@ import type {
 
 function buildReport(outputs: GradeOutput[]): Report;
 function renderMarkdown(report: Report, options?: MarkdownOptions): string;
+function estimatedCostUsd(output: GradeOutput): number; // estimatedCostUsd of a graded output, else 0
+function formatUsd(usd: number): string; // `$` and two decimals, no grouping: 0.4 → "$0.40", 1234.5 → "$1234.50"
 
 interface MarkdownOptions {
   dev?: boolean; // default false: show cannot_judge counts, Grader failed and failure details (1.6)
@@ -195,6 +201,7 @@ interface Conditions {
   graderModels: string[];
   promptVersions: string[];
   gradedSessionIds: string[];
+  gradedSessionCostsUsd: number[]; // estimatedCostUsd of each graded Session, in the order of gradedSessionIds; 0 when absent
   skippedSessions: Omit<SkippedSession, 'status'>[];
 }
 
@@ -242,7 +249,7 @@ interface Occurrence {
 
 - Optional fields are left out, never set to `undefined`, so `JSON.parse(JSON.stringify(report))` deep-equals the `Report`.
 - Neither function throws on input of the `GradeOutput` shape.
-- `index.ts` exports `buildReport`, `renderMarkdown` and the types.
+- `index.ts` exports `buildReport`, `renderMarkdown`, `estimatedCostUsd`, `formatUsd` and the types. `cost.ts` has no Node imports, so the CLI, the Markdown and the client pages of `apps/web` share one rule and one format.
 - The dev option changes only the Markdown; the `Report` is the same either way.
 
 ## 4. Class Architecture
@@ -253,7 +260,8 @@ interface Occurrence {
 | ------ | -------------- |
 | `build.ts` | The types of section 3 and `buildReport(outputs)` |
 | `markdown.ts` | `renderMarkdown(report, options)` and the helpers `code`, `block` and `prose` (1.7) |
-| `index.ts` | Exports `buildReport`, `renderMarkdown` and the types |
+| `cost.ts` | `estimatedCostUsd(output)` and `formatUsd(usd)` |
+| `index.ts` | Exports `buildReport`, `renderMarkdown`, `estimatedCostUsd`, `formatUsd` and the types |
 
 Plain functions and data only. No Markdown library: the text is built from strings. The package imports only types from `@skill-scope/grader`.
 
@@ -266,6 +274,8 @@ packages/report/
 └── src/
     ├── build.ts
     ├── build.test.ts
+    ├── cost.ts
+    ├── cost.test.ts
     ├── markdown.ts
     ├── markdown.test.ts
     └── index.ts
@@ -275,7 +285,8 @@ packages/report/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Build: Skills and Subagents merged by name across Sessions, a Skill and a Subagent of the same name kept apart; Rule Files merged by path with different `contentHash`; the same quote in two Sessions gives one problem with two occurrences, each with its Session ID and evidence; different quotes give two problems; problems without a quote form one problem; each occurrence keeps its own cause and suggestion; counts include problem labels; never listed as problems: `used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge` with either cause, and a result with a stray `suggestion` or `cause` but no problem label; a `grader_failed` Skill counted in `graderFailed` and `invocation.cannot_judge`; a failed Rule File counted in `sessions` and `graderFailed`; the `failure` of each `grader_failed` result listed in `failures` with its Session ID, in input order, for Skills, Subagents and Rule Files, a `grader_failed` result without `failure` counted but not listed, an `insufficient_evidence` result not listed, and no `failures` key when nothing is listed; skipped Sessions only in the conditions, adding no object; a `MEMORY.md` path kept; a repeated Session ID counted twice; output without `cause` or `quote`; a single Session; an empty list; distinct models and prompt versions; every ordering rule of 1.5, objects independent of input order; the JSON round trip; no `usage` or `contentHash` in the `Report` | `packages/report/src/build.test.ts` |
-| Unit | Markdown: the conditions, incl. a skipped Session with its reason and "none"; one line per object without a problem; the problem layout (quote, what the agent did with Session ID and positions, likely cause, suggested change); "None graded." for an empty kind; a nested pointer `[14, 3]`; a quote holding a backtick fence, and a reason holding `<script>`, `[x](https://example.com)`, `*`, `_` and a line break, all rendered as text; names starting or ending with a backtick as padded code spans; plain digits; no `undefined` in the text; by default no `cannot_judge` in any counts line and no "Grader failed" or failure detail, a field whose only label is `cannot_judge` left out of the counts line, and the other counts kept; with the dev option the counts lines of 1.6 with `cannot_judge` and "Grader failed: N.", and the "Grader Failures" section with one line per failure in kind and object order, "None." when there is none, and a failure holding a backtick as a code span | `packages/report/src/markdown.test.ts` |
+| Unit | Build: Skills and Subagents merged by name across Sessions, a Skill and a Subagent of the same name kept apart; Rule Files merged by path with different `contentHash`; the same quote in two Sessions gives one problem with two occurrences, each with its Session ID and evidence; different quotes give two problems; problems without a quote form one problem; each occurrence keeps its own cause and suggestion; counts include problem labels; never listed as problems: `used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge` with either cause, and a result with a stray `suggestion` or `cause` but no problem label; a `grader_failed` Skill counted in `graderFailed` and `invocation.cannot_judge`; a failed Rule File counted in `sessions` and `graderFailed`; the `failure` of each `grader_failed` result listed in `failures` with its Session ID, in input order, for Skills, Subagents and Rule Files, a `grader_failed` result without `failure` counted but not listed, an `insufficient_evidence` result not listed, and no `failures` key when nothing is listed; skipped Sessions only in the conditions, adding no object; a `MEMORY.md` path kept; a repeated Session ID counted twice; output without `cause` or `quote`; a single Session; an empty list; distinct models and prompt versions; every ordering rule of 1.5, objects independent of input order; the JSON round trip; no `usage` or `contentHash` in the `Report`; `gradedSessionCostsUsd` follows `gradedSessionIds` with 0 for an output without a cost, skipped Sessions add nothing, a repeated Session ID appears twice | `packages/report/src/build.test.ts` |
+| Unit | Markdown: the conditions, incl. a skipped Session with its reason and "none"; one line per object without a problem; the problem layout (quote, what the agent did with Session ID and positions, likely cause, suggested change); "None graded." for an empty kind; a nested pointer `[14, 3]`; a quote holding a backtick fence, and a reason holding `<script>`, `[x](https://example.com)`, `*`, `_` and a line break, all rendered as text; names starting or ending with a backtick as padded code spans; plain digits; no `undefined` in the text; by default no `cannot_judge` in any counts line and no "Grader failed" or failure detail, a field whose only label is `cannot_judge` left out of the counts line, and the other counts kept; with the dev option the counts lines of 1.6 with `cannot_judge` and "Grader failed: N.", and the "Grader Failures" section with one line per failure in kind and object order, "None." when there is none, and a failure holding a backtick as a code span; each graded Session's cost in a code span and the "Estimated cost" line with the total right after it, `$0.00` with no graded Session, every `$` inside a code span, the same lines with the dev option | `packages/report/src/markdown.test.ts` |
+| Unit | Cost: `estimatedCostUsd` of a graded output with a cost, one without (0) and a skipped output (0); `formatUsd` of `0`, `0.4`, `5`, `0.0049`, `0.006`, `12.345`, `1234.5` and `0.1 + 0.2` | `packages/report/src/cost.test.ts` |
 
 All test data is made up in the test files; no real Grader output or Session text is copied in.

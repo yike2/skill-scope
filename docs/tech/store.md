@@ -82,7 +82,7 @@ Only the Grader's output is stored: `save` writes exactly the `GradeOutput` it i
 - `quote`s: model-written text of 1 to 1,000 characters, meant to copy the wording of a Rule File instruction or of a Skill's or Subagent's text. The Grader checks only their shape, not that they are found in the source, and stores them as the model gave them (`docs/tech/grader.md` 1.4, 1.5), so a quote can hold any text copied from the Session;
 - model-written `reason`, `cause` and `suggestion` text, which may echo text the model saw in the Session;
 - the `failure` of a `grader_failed` result, built only from fixed phrases and field names (`docs/tech/grader.md` 1.6);
-- Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version and token usage.
+- Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version, token usage and the estimated cost.
 
 Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. The Runtime daemon uploads stored outputs only through the upload allowlist (`docs/dev/security.md` A06).
 
@@ -116,7 +116,7 @@ Two grading runs on the same database at the same time would both see a Session 
 - **Pid reuse.** If the operating system gives the pid of a crashed grading run to a new, live process, the lock looks held until that process ends. This is accepted for now.
 - **Experimental API.** `node:sqlite` is Stability 1.1 on Node 22 (1.2), so a Node update can change it; the store's use of it is kept to one file.
 - **Symlinks at the database path.** The store follows a symlink or hard link at the database path, so a `--db` path inside a folder that other users can write to is not safe. The default path is not affected.
-- **No migrations.** An output saved by an older Grader is returned as it was saved. `@skill-scope/report` already reads outputs without `quote`, `cause` or `suggestion` (`docs/tech/report.md` 1.3, 1.6).
+- **No migrations.** An output saved by an older Grader is returned as it was saved. `@skill-scope/report` already reads outputs without `quote`, `cause` or `suggestion` (`docs/tech/report.md` 1.3, 1.6), and an output saved before `estimatedCostUsd` existed has none and is read as 0 (`docs/tech/report.md` 1.4).
 
 ### 1.9 Notes
 

@@ -53,7 +53,7 @@ As someone who writes skills, subagents or rule files, I want to see an evaluati
 **US4 · Controlled spending**
 As a Skill author, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
 - [ ] It works with a single configured model.
-- [ ] I can set a spending cap and see the actual spend.
+- [ ] I can set a spending cap for each grading run and see its estimated cost, per run and per Session.
 
 ## 4. Success Metrics
 
@@ -61,7 +61,7 @@ As a Skill author, I want to choose the model used for grading and cap the spend
 |---|---|
 | Accurate evaluation results: agree with human judgment | Compare against human-labeled results |
 | Setup cost: steps and time from install to the first result | Run the install flow in a clean environment |
-| Grading cost: grading spend per session | Local spend log |
+| Grading cost: estimated cost per Session | Estimated cost per Session in the local store (`skill-scope report`) |
 | Session Reader coverage: every first-batch Session Reader reads real logs correctly | Per-agent tests |
 
 ## 5. Architecture and Technical Constraints

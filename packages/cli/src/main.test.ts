@@ -317,7 +317,9 @@ describe('main: the grading lock is released and the store closed', () => {
     const result = run(fake);
 
     await expect(result.code).resolves.toBe(1);
-    expect(result.stdout()).toBe('Saved 1 Session (1 graded, 0 skipped).\n');
+    expect(result.stdout()).toBe(
+      'Saved 1 Session (1 graded, 0 skipped).\nEstimated cost: $0.00 of the $5.00 cap.\n',
+    );
     expect(result.stderr()).toBe('skill-scope: grade failed (ERR_SQLITE_ERROR)\n');
     expect(mainCalls()).toEqual(['acquire', 'release', 'close']);
   });
@@ -329,7 +331,9 @@ describe('main: the grading lock is released and the store closed', () => {
     const result = run(fake);
 
     await expect(result.code).resolves.toBe(1);
-    expect(result.stdout()).toBe('Saved 1 Session (1 graded, 0 skipped).\n');
+    expect(result.stdout()).toBe(
+      'Saved 1 Session (1 graded, 0 skipped).\nEstimated cost: $0.00 of the $5.00 cap.\n',
+    );
     expect(result.stderr()).toBe('skill-scope: grade failed (ERR_INVALID_STATE)\n');
     expect(mainCalls().filter((call) => call === 'close')).toHaveLength(1);
   });

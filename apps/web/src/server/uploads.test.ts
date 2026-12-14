@@ -785,6 +785,39 @@ describe('unit (no DB)', () => {
     });
   });
 
+  // --- Unit (no DB): readOutputs, estimatedCostUsd ---
+
+  describe('readOutputs: estimatedCostUsd', () => {
+    const COST_RULE = `${OUT}.estimatedCostUsd must be a number of at least 0`;
+
+    it('UP-U-31: a graded output with an estimatedCostUsd of 0, 0.31 or 1e6 is accepted', () => {
+      for (const value of [0, 0.31, 1e6]) {
+        expectAccepted([changed(graded(), 'estimatedCostUsd', value)]);
+      }
+    });
+
+    it('UP-U-32: an estimatedCostUsd that is not a finite number of at least 0 is refused', () => {
+      for (const value of [-0.01, '0.5', null, true, NaN, Infinity, -Infinity, [], {}]) {
+        refusedOutput(changed(graded(), 'estimatedCostUsd', value), COST_RULE);
+      }
+      const text = JSON.stringify({ outputs: [graded()] }).replace(
+        '{"status":"graded",',
+        '{"status":"graded","estimatedCostUsd":1e400,',
+      );
+      expect(text).toContain('1e400');
+      const body = JSON.parse(text) as Record<string, unknown>;
+      expectRefused(body, COST_RULE);
+    });
+
+    it('UP-U-33: a skipped output with estimatedCostUsd is refused as a field that is not allowed', () => {
+      refusedOutput(
+        changed(skipped(), 'estimatedCostUsd', 0.31),
+        `${OUT} ${NOT_ALLOWED}`,
+        'estimatedCostUsd',
+      );
+    });
+  });
+
   // --- Unit (no DB): handlers ---
 
   describe('handlers', () => {
@@ -1423,5 +1456,20 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     }
     expect(refusedText).not.toContain(sentinel);
     expect(refusedText).not.toContain(key);
+  });
+
+  it('UP-I-22: an estimatedCostUsd is stored, answered in the history and in the report', async () => {
+    const { cookie } = await account('up-i-22');
+    const { token } = await created(cookie);
+    const output = changed(graded(sessionId('up-i-22')), 'estimatedCostUsd', 0.31);
+
+    expect(await stored(token, [output])).toEqual({
+      stored: [output.sessionId],
+      alreadyStored: [],
+    });
+    const items = await history(cookie);
+    expect(items.map((item) => item.output)).toEqual([output]);
+    const answered = (await reportOf(cookie)) as ReturnType<typeof buildReport>;
+    expect(answered.conditions.gradedSessionCostsUsd).toEqual([0.31]);
   });
 });
