@@ -1,6 +1,6 @@
 # Store
 
-`@skill-scope/store` is the local store: a SQLite storage adapter that keeps the Grader's output of each graded Session in one file on the user's machine, so that no Session is graded twice and Evaluation Results survive between runs. It also holds the grading lock that allows one grading run per database at a time (1.7). It implements the `StorageAdapter` interface of `@skill-scope/core` (`docs/tech/core.md` 1.5) and sends nothing over the network.
+`@skill-scope/store` is the local store: a SQLite storage adapter that keeps the Grader's output of each graded Session in one file on the user's machine, so that no Session is graded twice and Evaluation Results survive between runs. It also holds the grading lock that allows one grading run per database at a time (1.7), and remembers which outputs the Runtime daemon uploaded to which server (1.4). It implements the `StorageAdapter` interface of `@skill-scope/core` (`docs/tech/core.md` 1.5) and sends nothing over the network.
 
 ## 1. Functional Definition
 
@@ -13,7 +13,8 @@
 | Create the database file and its folder when missing | Validate the shape of a `GradeOutput`, or migrate older outputs |
 | Give the default database path (`defaultStorePath`) | Read options, print anything or exit (the CLI does, `docs/tech/cli.md`) |
 | Hold the grading lock: one grading run per database at a time (`acquireGradingLock`, `releaseGradingLock`) | Wait for a held lock or time a lock out |
-| Close the database (`close`) | Upload anything or run in the background |
+| Remember which Session ids were uploaded to a server (`listNotUploaded`, `markUploaded`) | Upload anything or run in the background |
+| Close the database (`close`) | |
 
 ### 1.2 SQLite Library
 
@@ -38,7 +39,7 @@ The file is `0600` and its folder `0700` because the stored output holds model-w
 
 ### 1.4 Schema
 
-Both tables are created on each open with `CREATE TABLE IF NOT EXISTS`:
+The three tables are created on each open with `CREATE TABLE IF NOT EXISTS`:
 
 ```sql
 CREATE TABLE IF NOT EXISTS grade_outputs (
@@ -50,6 +51,12 @@ CREATE TABLE IF NOT EXISTS grading_lock (
   id  INTEGER PRIMARY KEY CHECK (id = 1),  -- at most one row
   pid INTEGER NOT NULL                     -- process.pid of the grading run holding the lock
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS uploaded_outputs (
+  server     TEXT NOT NULL,  -- origin of the server, as in the daemon config (e.g. https://scope.example.com)
+  session_id TEXT NOT NULL,  -- the Session id of a grade_outputs row the server stored or already had
+  PRIMARY KEY (server, session_id)
+) STRICT;
 ```
 
 | Operation | SQL (parameterized) | Rule |
@@ -59,10 +66,13 @@ CREATE TABLE IF NOT EXISTS grading_lock (
 | `list()` | `SELECT session_id, output FROM grade_outputs ORDER BY session_id` | Every saved output, parsed with `JSON.parse` |
 | `acquireGradingLock()` | `BEGIN IMMEDIATE`; `SELECT pid FROM grading_lock WHERE id = 1`; `INSERT INTO grading_lock (id, pid) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET pid = excluded.pid`; `COMMIT` | Takes the lock unless a live process holds it (1.7) |
 | `releaseGradingLock()` | `DELETE FROM grading_lock WHERE id = 1 AND pid = ?` | Removes the lock only when this process holds it |
+| `listNotUploaded(server)` | `SELECT session_id, output FROM grade_outputs g WHERE NOT EXISTS (SELECT 1 FROM uploaded_outputs u WHERE u.server = ? AND u.session_id = g.session_id) ORDER BY session_id` | Every saved output not marked uploaded to `server`, parsed like `list()` |
+| `markUploaded(server, sessionIds)` | `BEGIN`; per id `INSERT INTO uploaded_outputs (server, session_id) VALUES (?, ?) ON CONFLICT DO NOTHING`; `COMMIT` (rollback and rethrow on error) | Marks the ids uploaded to `server`; ids already marked stay marked; an empty array changes nothing |
 
 - **Same Session id saved twice**: the later `save` replaces the earlier output. The table keeps one row per Session id, so `list()` returns one output per Session id, the newer one. This is the rule of `docs/tech/core.md` 1.5.
 - `list()` returns rows ordered by Session id, so the output is the same on every run. `StorageAdapter` promises no order, and `@skill-scope/report` sorts the objects itself.
-- There are exactly two tables, `grade_outputs` and `grading_lock`, and no other column: no timestamps, no paths, no schema version. #42–#44 need none of them. The lock row holds only a process id.
+- There are exactly three tables, `grade_outputs`, `grading_lock` and `uploaded_outputs`, and no other column: no timestamps, no paths, no schema version. #42–#44 need none of them. The lock row holds only a process id.
+- `uploaded_outputs` holds only a server origin and a Session id, so the daemon uploads each output once per server (`docs/tech/daemon.md` 1.6). It is keyed by server, so "uploaded" means "uploaded to this server": after `skill-scope connect` to another server, every output is pending again for that server. It has no foreign key; existing databases get the table on the next open, with no migration.
 - Every value goes into SQL through `?` parameters, never by string concatenation (OWASP A05).
 
 ### 1.5 What Is Stored
@@ -74,7 +84,7 @@ Only the Grader's output is stored: `save` writes exactly the `GradeOutput` it i
 - the `failure` of a `grader_failed` result, built only from fixed phrases and field names (`docs/tech/grader.md` 1.6);
 - Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version and token usage.
 
-Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. Any later upload (Runtime connected mode) must not send quotes or other model-written text as they are; only excerpts the user approved may leave the machine (PRD §5), and that upload is designed in its own issue.
+Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. The Runtime daemon uploads stored outputs only through the upload allowlist (`docs/dev/security.md` A06).
 
 ### 1.6 Errors
 
@@ -84,20 +94,20 @@ Storing this locally still satisfies the rule that raw Sessions never leave the 
 | The file exists but is not a SQLite database | `openSqliteStorage` throws, at the latest when the table is created |
 | A SQL statement fails (disk full, locked database) | The method rejects with that error |
 | `acquireGradingLock` meets another write in progress | It throws `SQLITE_BUSY` (no `busy_timeout` is set, so it does not wait); the lock is not taken. The CLI treats it as a fatal error |
-| A row's `output` is not valid JSON | `list()` rejects with the fixed message `stored output for Session <sessionId> is not valid JSON`; the row's text is not in the message |
+| A row's `output` is not valid JSON | `list()` and `listNotUploaded()` reject with the fixed message `stored output for Session <sessionId> is not valid JSON`; the row's text is not in the message |
 | A method is called after `close()` | The method rejects with the `node:sqlite` error |
 
 Error messages from the store never hold stored output text.
 
 ### 1.7 Grading Lock
 
-Two grading runs on the same database at the same time would both see a Session as not graded and grade it twice. The grading lock allows one grading run per database at a time. `skill-scope grade` takes it before `runGrading` and releases it afterwards; `skill-scope report` does not take it (`docs/tech/cli.md` 1.4, 1.6).
+Two grading runs on the same database at the same time would both see a Session as not graded and grade it twice. The grading lock allows one grading run per database at a time. `skill-scope grade` takes it before `runGrading` and releases it afterwards, and so does the Runtime daemon for each grading request (`docs/tech/daemon.md` 1.5); `skill-scope report` does not take it (`docs/tech/cli.md` 1.4, 1.6).
 
 - **A row, not a lock file.** A lock file can be created atomically, but taking over a stale file cannot: two runs that both find a stale file can each delete it and create their own, and then both hold the lock. In the database, the check and the take run in one `BEGIN IMMEDIATE` transaction, which SQLite serializes across processes, so the stale takeover is atomic too. There is also no other file, path or file mode to handle.
 - **Take**: `acquireGradingLock()` starts `BEGIN IMMEDIATE` and reads the row. When a row exists and its process is alive, it rolls back and returns `false`. Otherwise it writes `(1, process.pid)`, commits and returns `true`. On any error it rolls back and throws.
 - **Alive check**: `process.kill(pid, 0)`, which sends no signal. No error, or `EPERM` (the process exists but belongs to another user), means alive; `ESRCH` means the process is gone.
 - **Stale lock**: a grading run that crashed or was killed (Ctrl-C included; there are no signal handlers) leaves its row behind. The next `acquireGradingLock` finds its process gone and takes the lock over in the same transaction.
-- **Release**: `releaseGradingLock()` deletes the row only when it holds `process.pid`, so a run never removes a lock that another process holds. The caller releases in a `finally`, after success and after an error. `close()` does not release the lock; the row stays until it is released or taken over as stale.
+- **Release**: `releaseGradingLock()` deletes the row only when it holds `process.pid`, so a run never removes a lock that another process holds. The caller releases in a `finally`, after success and after an error, and only after its own `acquireGradingLock()` returned `true`: two callers in one process share a pid, so a refused caller's release would delete the holder's row. `close()` does not release the lock; the row stays until it is released or taken over as stale.
 - No waiting, no timeout and no retry: a held lock makes `acquireGradingLock` return `false` at once.
 
 ### 1.8 Known Limitations
@@ -126,12 +136,14 @@ flowchart LR
   F -->|save: upsert| G
   F -->|list: JSON.parse each row| G
   F -->|acquire / release lock| L[(grading_lock)]
+  F -->|listNotUploaded / markUploaded| U[(uploaded_outputs)]
 ```
 
-1. `openSqliteStorage(path)` creates the folder, creates the file as `0600` when missing, opens the database, sets the file mode and creates both tables (1.3, 1.4).
+1. `openSqliteStorage(path)` creates the folder, creates the file as `0600` when missing, opens the database, sets the file mode and creates the three tables (1.3, 1.4).
 2. `isGraded`, `save` and `list` each run one prepared statement (1.4).
 3. `acquireGradingLock` checks and takes the lock in one transaction; `releaseGradingLock` deletes the row this process holds (1.7).
-4. `close()` closes the database.
+4. `listNotUploaded` lists the outputs not marked uploaded to a server; `markUploaded` marks Session ids uploaded to it in one transaction (1.4).
+5. `close()` closes the database.
 
 ## 3. External Interface
 
@@ -152,12 +164,16 @@ interface SqliteStorage extends StorageAdapter {
   acquireGradingLock(): boolean;
   /** Releases the grading lock if this process holds it. */
   releaseGradingLock(): void;
+  /** Every saved output whose Session id is not marked uploaded to `server`, ordered by Session id. */
+  listNotUploaded(server: string): Promise<GradeOutput[]>;
+  /** Marks these Session ids uploaded to `server`. Ids already marked stay marked. */
+  markUploaded(server: string, sessionIds: string[]): Promise<void>;
   close(): void;
 }
 ```
 
 - `openSqliteStorage` is synchronous because `DatabaseSync` is; it throws on failure (1.6).
-- The three `StorageAdapter` methods return Promises and report errors as rejections. `acquireGradingLock` and `releaseGradingLock` are synchronous, like `openSqliteStorage`, and throw on failure.
+- The three `StorageAdapter` methods, `listNotUploaded` and `markUploaded` return Promises and report errors as rejections. `acquireGradingLock` and `releaseGradingLock` are synchronous, like `openSqliteStorage`, and throw on failure.
 - `index.ts` exports `openSqliteStorage`, `defaultStorePath` and the `SqliteStorage` type.
 
 ## 4. Class Architecture
@@ -166,10 +182,10 @@ interface SqliteStorage extends StorageAdapter {
 
 | Module | Responsibility |
 | ------ | -------------- |
-| `sqlite-storage.ts` | `openSqliteStorage()`, `defaultStorePath()`, the grading lock and the `SqliteStorage` type |
+| `sqlite-storage.ts` | `openSqliteStorage()`, `defaultStorePath()`, the grading lock, the uploaded Session ids and the `SqliteStorage` type |
 | `index.ts` | Exports |
 
-Plain functions and data only: `openSqliteStorage` returns an object of six functions over one `DatabaseSync`.
+Plain functions and data only: `openSqliteStorage` returns an object of eight functions over one `DatabaseSync`.
 
 ### 4.2 Directory Layout
 
@@ -187,9 +203,10 @@ packages/store/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Each test uses a fresh temporary folder. An empty store `list`s `[]`. An unknown Session id is not graded; it is graded after `save`. A graded output and a skipped output round-trip deep-equal, quotes included. Saving the same Session id twice leaves one row, and `list` gives only the newer output. Results survive `close()` and reopening the same path. A missing nested folder is created; the folder is `0700` and the file `0600`. A Session id holding `'`, `;` and `--` round-trips (parameterized SQL). The database holds exactly two tables, `grade_outputs` with exactly the columns `session_id` and `output`, and `grading_lock` with exactly `id` and `pid` (read from `sqlite_master` and `pragma table_info`), so nothing else from a Session can be stored. `list` is ordered by Session id. `defaultStorePath()` is under `os.homedir()` | `packages/store/src/sqlite-storage.test.ts` |
+| Unit | Each test uses a fresh temporary folder. An empty store `list`s `[]`. An unknown Session id is not graded; it is graded after `save`. A graded output and a skipped output round-trip deep-equal, quotes included. Saving the same Session id twice leaves one row, and `list` gives only the newer output. Results survive `close()` and reopening the same path. A missing nested folder is created; the folder is `0700` and the file `0600`. A Session id holding `'`, `;` and `--` round-trips (parameterized SQL). The database holds exactly three tables, `grade_outputs` with exactly the columns `session_id` and `output`, `grading_lock` with exactly `id` and `pid`, and `uploaded_outputs` with exactly `server` and `session_id` (read from `sqlite_master` and `pragma table_info`), so nothing else from a Session can be stored. `list` is ordered by Session id. `defaultStorePath()` is under `os.homedir()` | `packages/store/src/sqlite-storage.test.ts` |
 | Unit (rejected) | A row whose `output` is not valid JSON, written directly with SQL, makes `list` reject with the fixed message, which holds the Session id but no row text. A file that is not a SQLite database makes `openSqliteStorage` throw. A method called after `close()` rejects | `packages/store/src/sqlite-storage.test.ts` |
 | Unit (lock) | An empty lock is taken (`true`) and the row holds `process.pid`. A second store opened on the same path gets `false` while the first holds it, and `true` after the first releases it. A row holding the pid of a child process that has exited (`spawnSync(process.execPath, ['-e', ''])`) is taken over as stale. `releaseGradingLock` leaves a row holding another pid in place. The lock stays after `close()` until released. `isGraded`, `save` and `list` work while another store holds the lock | `packages/store/src/sqlite-storage.test.ts` |
+| Unit (uploaded) | A fresh store lists every saved output as not uploaded, by Session id. A marked id is gone for that server only, still listed for another server and still in `list()`. Marking an id twice keeps one row. Ids holding `'`, `;` and `--` are marked and filtered like any other. Marks survive `close()` and reopening. `markUploaded` with an empty array changes nothing. A corrupt row makes `listNotUploaded` reject with the fixed message and no row text. Both reject after `close()` | `packages/store/src/sqlite-storage.test.ts` |
 | Integration | `runGrading` from `@skill-scope/core` with fake steps and the SQLite store: a Session saved in one grading run is not read again in the next | `packages/store/src/sqlite-storage.test.ts` |
 
 No test touches the real `~/.skill-scope` folder. Test outputs carry a fixed marker in a `reason` so tests can check that error messages never hold it.
