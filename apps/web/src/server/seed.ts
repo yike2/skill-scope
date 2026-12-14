@@ -15,6 +15,18 @@ type TestAccount = (typeof testAccounts)[number];
 
 const BCRYPT_COST = 12; // as register (1.2)
 
+export const LOCAL_ONLY_REFUSAL =
+  'The seed runs only against a database on this machine (localhost, 127.0.0.1 or [::1])';
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// The test accounts never reach a database on another machine, whatever NODE_ENV says. A URL with
+// no host or a host query parameter is refused: pg would then take the host from elsewhere.
+function onThisMachine(databaseUrl: string): boolean {
+  if (!URL.canParse(databaseUrl)) return false;
+  const url = new URL(databaseUrl);
+  return LOCAL_HOSTS.has(url.hostname) && !url.searchParams.has('host');
+}
+
 // A token hash no token matches, so a seeded Runtime stays offline.
 function unusableTokenHash(): string {
   return createHash('sha256').update(randomBytes(32)).digest('hex');
@@ -100,6 +112,7 @@ export async function seed(databaseUrl: string): Promise<string[]> {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('The seed refuses to run with NODE_ENV=production');
   }
+  if (!onThisMachine(databaseUrl)) throw new Error(LOCAL_ONLY_REFUSAL);
   // Hashed before any transaction, so no lock is held during bcrypt.
   const hashes = await Promise.all(testAccounts.map((a) => hash(a.password, BCRYPT_COST)));
   const client = new Client({ connectionString: databaseUrl });

@@ -51,7 +51,7 @@ pnpm skill-scope daemon                  # stays connected to the server; grades
 pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000 over the mock API (USE_MOCK=1, no database)
 pnpm --filter @skill-scope/web migrate # applies apps/web/migrations to DATABASE_URL
-pnpm --filter @skill-scope/web seed    # writes the test accounts into DATABASE_URL (refuses NODE_ENV=production)
+pnpm --filter @skill-scope/web seed    # writes the test accounts into a DATABASE_URL on this machine, outside production
 pnpm --filter @skill-scope/web dev:server  # migrate, seed, then server.ts in dev mode; needs DATABASE_URL and AUTH_SECRET (openssl rand -base64 32)
 pnpm --filter @skill-scope/web build   # CI runs this and the E2E below for apps/web
 pnpm --filter @skill-scope/web exec node server.ts   # serves the build plus the Runtime WebSocket on PORT (default 3000)
