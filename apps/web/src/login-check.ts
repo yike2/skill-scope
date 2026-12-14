@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
 
-export const LOGIN_COOKIE = 'skill_scope_login';
+export const LOGIN_COOKIE = '__Host-skill_scope_login';
 
 const OPEN_PATHS = ['/', '/login', '/register'];
 
