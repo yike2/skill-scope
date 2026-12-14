@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { ErrorBody } from '../src/api.ts';
+import { copyToClipboard } from '../src/clipboard.ts';
 import { Button } from './ui/button.tsx';
 import {
   Dialog,
@@ -40,16 +41,6 @@ async function create(name: string): Promise<{ token: string } | 'login' | strin
     return ((await response.json()) as ErrorBody).error.message;
   } catch {
     return SOMETHING_WRONG;
-  }
-}
-
-async function copyToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator.clipboard?.writeText !== 'function') return false;
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
   }
 }
 

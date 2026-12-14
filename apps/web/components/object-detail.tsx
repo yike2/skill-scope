@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { labelCounts } from '../src/report-view.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
 import { LabelBadge } from './label-badge.tsx';
+import { NotUploadedNote } from './not-uploaded-note.tsx';
 import { ProblemCount } from './report-list.tsx';
 import {
   Breadcrumb,
@@ -77,7 +78,7 @@ function ProblemCard({ problem, number }: { problem: Problem; number: number }) 
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {problem.quote === undefined ? (
+        {problem.quote === undefined || problem.quote === '' ? (
           <p className="text-muted-foreground">Quote: none.</p>
         ) : (
           <pre className="rounded-r-md border-l-3 border-primary bg-quote-bg px-3.5 py-2.5 font-mono text-sm break-words whitespace-pre-wrap">
@@ -89,6 +90,32 @@ function ProblemCard({ problem, number }: { problem: Problem; number: number }) 
         ))}
       </CardContent>
     </Card>
+  );
+}
+
+/** The problems with only the occurrences that have uploaded text (reason not ''); problems left
+ *  with none are dropped. leftOut is true when any occurrence was dropped (scope 4). */
+function withText(problems: Problem[]): { shown: Problem[]; leftOut: boolean } {
+  let leftOut = false;
+  const shown: Problem[] = [];
+  for (const problem of problems) {
+    const occurrences = problem.occurrences.filter((o) => o.reason !== '');
+    if (occurrences.length < problem.occurrences.length) leftOut = true;
+    if (occurrences.length > 0) shown.push({ ...problem, occurrences });
+  }
+  return { shown, leftOut };
+}
+
+function Problems({ problems }: { problems: Problem[] }) {
+  const { shown, leftOut } = withText(problems);
+  if (shown.length === 0 && !leftOut) return <p className="text-muted-foreground">No problems.</p>;
+  return (
+    <>
+      {leftOut && <NotUploadedNote />}
+      {shown.map((p, i) => (
+        <ProblemCard key={i} problem={p} number={i + 1} />
+      ))}
+    </>
   );
 }
 
@@ -164,11 +191,7 @@ export function ObjectDetail(props: {
           <div className="flex flex-col gap-4.5 lg:flex-row lg:items-start">
             <Properties kindTitle={kindTitle} summary={summary} />
             <div className="flex min-w-0 flex-1 flex-col gap-4.5">
-              {summary.problems.length === 0 ? (
-                <p className="text-muted-foreground">No problems.</p>
-              ) : (
-                summary.problems.map((p, i) => <ProblemCard key={i} problem={p} number={i + 1} />)
-              )}
+              <Problems problems={summary.problems} />
             </div>
           </div>
         </>

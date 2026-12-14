@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import type { Upload } from '../api.ts';
 import { requireUser } from './auth.ts';
-import { MOCK_GRADE_OUTPUTS } from './grade-outputs.ts';
+import { mockOutputsOf } from './grade-outputs.ts';
 
 // Fixed upload time and Runtime name per mock Grader output; null is a Runtime revoked since.
 const UPLOADED: Record<string, { runtimeName: string | null; uploadedAt: string }> = {
@@ -38,6 +38,6 @@ function newestFirst(a: Upload, b: Upload): number {
 export function listUploads(request: NextRequest): NextResponse {
   const user = requireUser(request);
   if (user instanceof NextResponse) return user;
-  const outputs = user.email === 'empty@example.com' ? [] : MOCK_GRADE_OUTPUTS;
+  const outputs = mockOutputsOf(user.email);
   return NextResponse.json({ uploads: outputs.map(toUpload).sort(newestFirst) });
 }
