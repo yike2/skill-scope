@@ -1,12 +1,35 @@
 // Runtimes and their tokens over Postgres (docs/tech/web.md 1.3).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server.js';
+import type { WebSocket } from 'ws';
+import { NextResponse } from 'next/server.js';
 import type { Runtime } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { requireUser } from './auth.ts';
 import { query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE } from './http.ts';
+
+const SOCKETS = Symbol.for('skill-scope.runtime-sockets');
+
+/** One open Runtime WebSocket and the grading requests sent on it that are not finished yet. */
+export interface RuntimeSocket {
+  socket: WebSocket;
+  sent: Set<string>; // request ids
+}
+
+/** The open sockets by Runtime id, one map on globalThis (Symbol.for('skill-scope.runtime-sockets')). */
+export function runtimeSockets(): Map<string, RuntimeSocket> {
+  // server.ts and the Next.js route handlers load separate copies of this module.
+  const global = globalThis as { [SOCKETS]?: Map<string, RuntimeSocket> };
+  return (global[SOCKETS] ??= new Map());
+}
+
+/** The registry entry of a Runtime whose socket is OPEN, else undefined. */
+export function openSocket(runtimeId: string): RuntimeSocket | undefined {
+  const entry = runtimeSockets().get(runtimeId);
+  if (entry === undefined || entry.socket.readyState !== entry.socket.OPEN) return undefined;
+  return entry;
+}
 
 /** The Runtime a valid token belongs to. */
 export interface RuntimeAuth {
@@ -34,21 +57,20 @@ function tokenHash(token: string): string {
 }
 
 // Never logs the header, token or hash.
-function invalidToken(): NextResponse {
+function invalidToken(): undefined {
   console.warn('runtimes: invalid token');
-  return unauthorized(INVALID_TOKEN);
+  return undefined;
 }
 
-function noSuchRuntime(): NextResponse {
+export function noSuchRuntime(): NextResponse {
   return error(404, 'not_found', 'No such Runtime');
 }
 
-// `online` stays false until the Runtime WebSocket exists (3.2).
 function toRuntime({ id, name, created_at, last_upload_at }: RuntimeRow): Runtime {
   return {
     id,
     name,
-    online: false,
+    online: openSocket(id) !== undefined,
     createdAt: created_at.toISOString(),
     lastUploadAt: last_upload_at?.toISOString() ?? null,
   };
@@ -118,6 +140,8 @@ export async function revokeRuntime(request: NextRequest, id: string): Promise<N
       console.warn('runtimes: revoke of an unknown Runtime', { userId: user.id });
       return noSuchRuntime();
     }
+    // Its requests are failed already, so the close finds none open (3.2).
+    runtimeSockets().get(id)?.socket.close(4401, 'Runtime revoked');
     console.info('runtimes: revoked', { userId: user.id, runtimeId: id });
     return new NextResponse(null, { status: 204 });
   } catch (cause) {
@@ -125,19 +149,30 @@ export async function revokeRuntime(request: NextRequest, id: string): Promise<N
   }
 }
 
+/**
+ * The Runtime of an Authorization header value, or undefined when it is missing, malformed,
+ * unknown or revoked. Warns (never the header, token or hash) for a malformed, unknown or revoked
+ * one; no warning and no query for a missing or empty one. Throws on a database error.
+ */
+export async function runtimeForAuthorization(
+  header: string | null | undefined,
+): Promise<RuntimeAuth | undefined> {
+  if (!header) return undefined;
+  const token = BEARER_RE.exec(header)?.[1];
+  if (token === undefined) return invalidToken();
+  const [row] = await query<{ id: string; user_id: string }>(
+    'SELECT id, user_id FROM runtimes WHERE token_hash = $1',
+    [tokenHash(token)],
+  );
+  if (row === undefined) return invalidToken();
+  return { id: row.id, userId: row.user_id };
+}
+
 /** The Runtime of `Authorization: Bearer <token>`, or the 401 or 500 to answer. */
 export async function requireRuntime(request: NextRequest): Promise<RuntimeAuth | NextResponse> {
   try {
-    const header = request.headers.get('authorization');
-    if (!header) return unauthorized(INVALID_TOKEN);
-    const token = BEARER_RE.exec(header)?.[1];
-    if (token === undefined) return invalidToken();
-    const [row] = await query<{ id: string; user_id: string }>(
-      'SELECT id, user_id FROM runtimes WHERE token_hash = $1',
-      [tokenHash(token)],
-    );
-    if (row === undefined) return invalidToken();
-    return { id: row.id, userId: row.user_id };
+    const runtime = await runtimeForAuthorization(request.headers.get('authorization'));
+    return runtime ?? unauthorized(INVALID_TOKEN);
   } catch (cause) {
     return internalError('runtimes', cause);
   }

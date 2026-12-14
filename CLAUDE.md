@@ -31,11 +31,12 @@ These come first. When another rule or a skill pulls toward more, they win.
 - Server store: Postgres through `pg`, with SQL migrations run by `node-pg-migrate` (`apps/web/migrations/`)
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
 - Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`); Playwright E2E in Chromium
+- Runtime WebSocket: `ws` in `apps/web/server.ts`, the custom Node server around Next.js (`docs/tech/web.md` 3.2, 4.1)
 
 ## Commands
 
 ```sh
-pnpm install
+pnpm install             # also points git at .githooks/ (Gitleaks pre-commit); install gitleaks first: https://github.com/gitleaks/gitleaks#installing
 pnpm format:check        # prettier --check .   (pnpm format to write)
 pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
@@ -45,9 +46,12 @@ pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls t
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
+pnpm skill-scope connect --server <url>  # saves the server and a Runtime token (read from a prompt or stdin) in ~/.skill-scope/config.json
+pnpm skill-scope daemon                  # stays connected to the server; grades and uploads when a run is started on the web page; calls the model
 pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
-pnpm --filter @skill-scope/web build   # what CI runs for apps/web
+pnpm --filter @skill-scope/web build   # CI runs this and the E2E below for apps/web
+pnpm --filter @skill-scope/web exec node server.ts   # serves the build plus the Runtime WebSocket on PORT (default 3000)
 pnpm --filter @skill-scope/web e2e     # Playwright E2E against next dev; first: pnpm --filter @skill-scope/web exec playwright install chromium
 pnpm --filter @skill-scope/web test-db # test Postgres (Docker) on 127.0.0.1:55432; then TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm test:unit
 
@@ -85,7 +89,7 @@ is the exception: Next.js builds it (`next build`, also run in CI).
 
 - **Strict TDD.** Commit the failing tests first, then the minimum implementation that makes them
   pass, then refactor. The history should read `test(...)` → `feat(...)` → `refactor(...)`.
-- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run by hand.
+- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run in CI and by hand.
 - Coverage minimum is 70% for lines, functions, branches and statements, enforced in
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
@@ -110,6 +114,7 @@ Do:
 Don't:
 
 - Read or print `.env` files, tokens, model keys or other secrets.
+- Skip the Gitleaks pre-commit hook (`git commit --no-verify`); a false positive goes into `.gitleaks.toml` with a reason.
 - Work around the permission rules in `.claude/settings.json` (shared; personal overrides go in
   the git-ignored `.claude/settings.local.json`).
 - Commit, push or merge without explicit approval (except the Feature workflow commits).
@@ -120,7 +125,7 @@ Don't:
 
 ## Definition of Done
 
-- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` and `pnpm --filter @skill-scope/web build` pass
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`, `pnpm --filter @skill-scope/web build` and `pnpm --filter @skill-scope/web e2e` pass
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change

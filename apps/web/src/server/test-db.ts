@@ -23,10 +23,13 @@ export function testDatabaseUrl(): string {
   return TEST_DATABASE_URL;
 }
 
-/** The node-pg-migrate runner, up, over apps/web/migrations, with the advisory lock and no log. */
-export function migrate(): ReturnType<typeof runner> {
+/**
+ * The node-pg-migrate runner, up, over apps/web/migrations, with the advisory lock and no log;
+ * into the test database, or the one given (a throwaway database).
+ */
+export function migrate(databaseUrl = testDatabaseUrl()): ReturnType<typeof runner> {
   return runner({
-    databaseUrl: testDatabaseUrl(),
+    databaseUrl,
     dir: MIGRATIONS_DIR,
     direction: 'up',
     migrationsTable: 'pgmigrations',

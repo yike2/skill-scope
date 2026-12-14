@@ -175,6 +175,19 @@ describe('AppShell', () => {
     expect(resultsLink().hasAttribute('aria-current')).toBe(false);
   });
 
+  it('SHELL-16: only the current entry carries data-active, which the active style keys on', async () => {
+    navigation.pathname = '/runtimes';
+    const { unmount } = renderShell();
+    await settle();
+    expect(resultsLink().hasAttribute('data-active'), 'inactive entry').toBe(false);
+    unmount();
+
+    navigation.pathname = '/results';
+    renderShell();
+    await settle();
+    expect(resultsLink().hasAttribute('data-active'), 'active entry').toBe(true);
+  });
+
   it("SHELL-05: the sidebar shows the user's email", async () => {
     renderShell();
     await waitFor(() => {
