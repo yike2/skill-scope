@@ -1,3 +1,5 @@
+import type { GradeOutput } from '@skill-scope/grader';
+
 export interface Credentials {
   email: string;
   password: string;
@@ -12,3 +14,54 @@ export interface User {
 export interface ErrorBody {
   error: { code: string; message: string };
 }
+
+export interface Runtime {
+  id: string;
+  name: string;
+  online: boolean;
+  createdAt: string;
+  lastUploadAt: string | null;
+}
+
+export interface Upload {
+  sessionId: string;
+  runtimeName: string | null; // null once the Runtime is revoked
+  uploadedAt: string;
+  output: GradeOutput;
+}
+
+export interface UploadResult {
+  stored: string[]; // Session ids stored now
+  alreadyStored: string[]; // Session ids the user already had
+}
+
+export interface GradingOptions {
+  model: string;
+  days?: number; // default 7
+  skipChangedWithinMinutes?: number; // default 30
+  limit?: number; // default 20
+}
+
+export interface GradingRequest {
+  id: string;
+  runtimeId: string | null; // null once the Runtime is revoked
+  status: 'waiting' | 'running' | 'done' | 'failed';
+  options: Required<GradingOptions>;
+  createdAt: string;
+  finishedAt: string | null;
+  counts?: { graded: number; skipped: number; failed: number; uploaded: number }; // when done
+  error?: string; // when failed
+}
+
+// Server to daemon (docs/tech/web.md 3.2)
+export type ServerMessage = {
+  type: 'grade';
+  requestId: string;
+  options: Required<GradingOptions>;
+};
+
+// Daemon to server (docs/tech/web.md 3.2)
+export type DaemonMessage =
+  | { type: 'started'; requestId: string }
+  | { type: 'done'; requestId: string; counts: { graded: number; skipped: number; failed: number } }
+  | { type: 'failed'; requestId: string; error: string };

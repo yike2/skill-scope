@@ -17,6 +17,18 @@ jobs:
     name: Format, lint, typecheck, test, build, audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:19.0
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +67,8 @@ jobs:
 
       - name: Unit tests with coverage
         id: test
+        env:
+          TEST_DATABASE_URL: postgres://postgres@localhost:55432/postgres
         run: pnpm test:unit
 
       - name: Upload coverage report
