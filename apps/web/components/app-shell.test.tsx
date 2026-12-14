@@ -7,7 +7,7 @@ import { ThemeProvider } from './theme-provider.tsx';
 
 const navigation = vi.hoisted(() => ({
   router: { replace: (() => {}) as (url: string) => void },
-  pathname: '/',
+  pathname: '/results',
 }));
 
 vi.mock('next/navigation', () => ({
@@ -52,7 +52,7 @@ function matchMediaStub(query: string): MediaQueryList {
 beforeEach(() => {
   replace = vi.fn<(url: string) => void>();
   navigation.router = { replace };
-  navigation.pathname = '/';
+  navigation.pathname = '/results';
   me = () => Promise.resolve(answer(200, { user: meUser('full@example.com') }));
   logout = () => Promise.resolve(answer(204, null));
   fetchMock = vi.fn<typeof fetch>((input) => {
@@ -123,7 +123,7 @@ function expectShellWithoutEmail(): void {
   const side = sidebar();
   expect(side.textContent ?? '').not.toContain('@');
   expect(within(side).queryAllByText('Skill Scope').length).toBeGreaterThanOrEqual(1);
-  expect(resultsLink().getAttribute('href')).toBe('/');
+  expect(resultsLink().getAttribute('href')).toBe('/results');
   expect(screen.queryAllByRole('button', { name: 'Log out' })).toHaveLength(1);
 }
 
@@ -138,11 +138,11 @@ describe('AppShell', () => {
     expect(side.contains(content)).toBe(false);
   });
 
-  it('SHELL-02: Evaluation Results is the only sidebar link, current on /', async () => {
+  it('SHELL-02: Evaluation Results is the only sidebar link, current on /results', async () => {
     renderShell();
     await settle();
     const link = resultsLink();
-    expect(link.getAttribute('href')).toBe('/');
+    expect(link.getAttribute('href')).toBe('/results');
     expect(link.getAttribute('aria-current')).toBe('page');
     expect(within(sidebar()).queryAllByRole('link')).toHaveLength(1);
   });
@@ -171,7 +171,7 @@ describe('AppShell', () => {
     expect(resultsLink().hasAttribute('data-active'), 'inactive entry').toBe(false);
     unmount();
 
-    navigation.pathname = '/';
+    navigation.pathname = '/results';
     renderShell();
     await settle();
     expect(resultsLink().hasAttribute('data-active'), 'active entry').toBe(true);

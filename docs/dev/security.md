@@ -7,10 +7,12 @@ keys never leave the user's machine.
 
 **A01 Broken Access Control** (now includes SSRF)
 The server must isolate users: every query is scoped by the logged-in user or the Runtime's user, and another user's data answers `404`, so its ids are not revealed. Any server-side fetch of a user-supplied URL is allowlisted (SSRF).
+On the authorization page a pending request belongs to no one, so any logged-in user with its user code can read it; once a user authorizes or denies it, it belongs to that user and answers `404` to everyone else.
 
 **A02 Security Misconfiguration**
 Safe defaults for the server, Next.js and reverse proxy: no debug output in production, strict
 CORS, security headers, no default credentials.
+Every response of `apps/web` carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (`next.config.ts`), so no page can be framed; it is the only CSP directive so far.
 The committed test accounts of the mock API are default credentials, so the mock is for local development only and answers `404` in a production build (`docs/tech/web.md` 1.10).
 `next-themes` renders a short inline script at the start of the page body that sets the colour scheme before paint; a Content Security Policy added later must allow it with a nonce.
 The test Postgres of the integration tests uses `trust` auth with no password: the `test-db` script of `apps/web` binds it to `127.0.0.1` only, and in CI it is a job service reachable only from the runner. It holds no real data and is thrown away after each run.
@@ -27,7 +29,7 @@ The `postgres:19.0` Docker image is pinned by tag, not digest, outside the lockf
 
 **A04 Cryptographic Failures**
 Gitleaks keeps secrets out of git: `.githooks/pre-commit` (turned on by `pnpm install`) scans staged changes and blocks the commit, and CI scans the full history with Gitleaks 8.30.1, downloaded and checked against its SHA-256. The binary is outside the lockfile and `pnpm audit`; locally each developer installs it by hand. False positives are allowlisted in `.gitleaks.toml` with a reason.
-TLS only between the browser, the daemon and the server, WebSocket included: the daemon accepts `http` only for the loopback hosts `localhost`, `127.0.0.1` and `[::1]` (local development). Passwords are hashed with bcrypt. A Runtime token is shown once on the web page, stored on the server only as a hash, and kept on the machine in `~/.skill-scope/config.json` with mode `0600` in a `0700` folder (`docs/tech/daemon.md` 1.3). Accepted: `connect` follows a symlink at the config path, and the daemon does not check the file's mode when it reads it (`docs/tech/daemon.md` 1.8). Model keys are never uploaded.
+TLS only between the browser, the daemon and the server, WebSocket included: the daemon accepts `http` only for the loopback hosts `localhost`, `127.0.0.1` and `[::1]` (local development). Passwords are hashed with bcrypt. A Runtime token is shown once on the web page, or answered once to the CLI that holds the device code (never to the authorization page), stored on the server only as a hash, and kept on the machine in `~/.skill-scope/config.json` with mode `0600` in a `0700` folder (`docs/tech/daemon.md` 1.3). Accepted: `connect` follows a symlink at the config path, and the daemon does not check the file's mode when it reads it (`docs/tech/daemon.md` 1.8). Model keys are never uploaded.
 
 **A05 Injection**
 Parameterized SQL only, in both the local SQLite store and server Postgres. No shell
@@ -42,7 +44,15 @@ The server can send a Runtime only one kind of message, a grading run with a mod
 Accepted risks from a hostile server: a flood of `grade` or junk messages, an uncapped upload answer body, a 1 s reconnect loop (`docs/tech/daemon.md` 1.8).
 
 **A07 Authentication Failures**
-Accounts use an email and a password; a failed login gives one answer whether or not the email is registered. The login JWT travels in an httpOnly, `Secure`, `SameSite=Lax` cookie. A Runtime token belongs to one user and is revoked from the web page; a revoked token is refused on upload and closes its WebSocket. Known limitations: there is no login rate limit yet, and logout only clears the cookie: the login JWT is stateless, so a copied one stays valid until it expires or `AUTH_SECRET` changes.
+Accounts use an email and a password; a failed login gives one answer whether or not the email is registered. The login JWT travels in an httpOnly, `Secure`, `SameSite=Lax` cookie. A Runtime token belongs to one user and is revoked from the web page; a revoked token is refused on upload and closes its WebSocket.
+After login or register the page goes only to a same-site relative path from `next` (`safeNext`), otherwise to `/results`, so the login page cannot be used as an open redirect.
+Browser authorization (`docs/tech/web.md` 1.3): the authorization page needs login, and the user code alone gives nothing; the device code, the only way to collect the token, never reaches the page or any page route answer. `GET` never changes a request; Authorize and Deny are `POST` with the `SameSite=Lax` login cookie, so a page on another site cannot submit them for the user. `SameSite` is per site, not per origin: another origin on the same registrable domain (a subdomain) would still send the cookie, so every origin on the site's domain is trusted. The page shows the Runtime name and the code and tells the user to authorize only a request they just started whose code matches their terminal. A request expires after 10 minutes, its token is answered once, and there are 2.6 × 10^10 user codes; a bound request answers `404` to other users. Two attacks remain, with their guards:
+
+- Forward: an attacker starts a request on their machine and tricks a logged-in victim into authorizing it, so the attacker's machine gets a token for the victim's account (it could upload into it and receive grading requests, but not read the victim's Evaluation Results). Guarded by the name, code and warning on the page, the short expiry and one use. The attacker's CLI also learns the victim's email from the poll answer; accepted, since the victim chose to authorize.
+- Reverse: a logged-in attacker authorizes a victim's pending user code (seen over a shoulder or guessed), so the victim's CLI gets a token for the attacker's account and later uploads the victim's results there. Guarded by the user code being shown only in the victim's terminal and browser, the code space and the expiry, and by the email of the authorizing account in the poll answer, which the CLI shows so the victim sees the account is not theirs.
+
+Clickjacking: a framed `/authorize` on another site is loaded cross-site, so the `SameSite=Lax` login cookie is not sent and the frame is sent to `/login`; the framing headers of A02 forbid framing at all.
+Known limitations: there is no rate limit on login, authorization requests, polling or code entry yet, and logout only clears the cookie: the login JWT is stateless, so a copied one stays valid until it expires or `AUTH_SECRET` changes.
 Until the real server exists, auth is a local-only mock with no bcrypt and in-memory logins (`docs/tech/web.md` 1.10).
 
 **A08 Software or Data Integrity Failures**

@@ -40,7 +40,7 @@ The user starts grading manually through the CLI; results stay on the machine an
 Local mode plus a **Runtime**: the user can also start grading from the web page, and the Runtime daemon grades on the machine and uploads the results to the server.
 
 **Runtime**:
-One machine registered with the server, identified by a token the user created on the web page. The Runtime daemon on that machine keeps a connection to the server open while it runs; the Runtime is online while that connection is open.
+One machine registered with the server, identified by a token, created when the user authorizes the machine in the browser or creates one on the web page. The Runtime daemon on that machine keeps a connection to the server open while it runs; the Runtime is online while that connection is open.
 _Avoid_: agent, device, client
 
 ## Relationships

@@ -135,7 +135,7 @@ export function ObjectDetail(props: {
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
-              <Link href="/">Evaluation Results</Link>
+              <Link href="/results">Evaluation Results</Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />

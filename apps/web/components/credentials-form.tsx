@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Credentials, ErrorBody } from '../src/api.ts';
+import { RESULTS_PATH } from '../src/safe-next.ts';
 import { Button } from './ui/button.tsx';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './ui/card.tsx';
 import { Field, FieldGroup, FieldLabel } from './ui/field.tsx';
@@ -24,8 +25,11 @@ const MODES = {
 };
 
 // Shared by /login and /register. API messages are shown as React text, never as HTML.
-export function CredentialsForm({ mode }: { mode: keyof typeof MODES }) {
+// `next` is already checked by safeNext; the switch link keeps it so the user still comes back.
+export function CredentialsForm({ mode, next }: { mode: keyof typeof MODES; next: string }) {
   const { title, path, other } = MODES[mode];
+  const otherHref =
+    next === RESULTS_PATH ? other.href : `${other.href}?next=${encodeURIComponent(next)}`;
   const router = useRouter();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,7 +50,7 @@ export function CredentialsForm({ mode }: { mode: keyof typeof MODES }) {
         body: JSON.stringify(credentials),
       });
       if (response.ok) {
-        router.replace('/');
+        router.replace(next);
         return;
       }
       const body = (await response.json()) as ErrorBody;
@@ -99,7 +103,7 @@ export function CredentialsForm({ mode }: { mode: keyof typeof MODES }) {
             </FieldGroup>
           </CardContent>
           <CardFooter className="mt-4 flex justify-between">
-            <Link href={other.href} className="text-sm underline-offset-4 hover:underline">
+            <Link href={otherHref} className="text-sm underline-offset-4 hover:underline">
               {other.text}
             </Link>
             <Button type="submit" disabled={busy}>

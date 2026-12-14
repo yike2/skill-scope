@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+import { buildReport } from '@skill-scope/report';
+import type { Report } from '@skill-scope/report';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MOCK_GRADE_OUTPUTS } from '../src/mock/grade-outputs.ts';
+import { LandingPage } from './landing-page.tsx';
+
+afterEach(() => {
+  cleanup();
+});
+
+const MOCK_REPORT = buildReport(MOCK_GRADE_OUTPUTS);
+const HERO = 'See how your Skills, Subagents and Rule Files perform in real Sessions.';
+const LEDE =
+  'Skill Scope reads the Claude Code Sessions on your machine and gives every Skill, Subagent and Rule File instruction its own Evaluation Result, so you can see which ones help and which need changes.';
+const PRIVACY =
+  'Skill Scope reads and grades your Sessions on your machine. Raw Sessions and code are not uploaded to the Skill Scope server.';
+const GITHUB = 'https://github.com/yike2/skill-scope';
+const OPEN_RESULTS = 'Open Evaluation Results';
+
+function renderPage(loggedIn: boolean, report: Report = MOCK_REPORT): HTMLElement {
+  return render(<LandingPage loggedIn={loggedIn} report={report} />).container;
+}
+
+function one<T extends Element>(found: T[], what: string): T {
+  expect(found, what).toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error(`no ${what}`);
+  return el;
+}
+
+function headerOf(container: HTMLElement): HTMLElement {
+  return one(Array.from(container.querySelectorAll<HTMLElement>('header')), 'header');
+}
+
+function figureOf(container: HTMLElement): HTMLElement {
+  return one(Array.from(container.querySelectorAll<HTMLElement>('figure')), 'figure');
+}
+
+/** The section that holds the h1. */
+function heroOf(): HTMLElement {
+  const section = screen.getByRole('heading', { level: 1 }).closest('section');
+  expect(section, 'a section holding the h1').not.toBeNull();
+  if (section === null) throw new Error('no hero section');
+  return section;
+}
+
+function hrefOf(scope: HTMLElement, name: string): string | null {
+  return one(within(scope).queryAllByRole('link', { name }), name).getAttribute('href');
+}
+
+function follows(a: Node, b: Node): boolean {
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
+describe('LandingPage', () => {
+  it('LAND-01: logged out, the header shows Log in and Register', () => {
+    const container = renderPage(false);
+    const header = headerOf(container);
+    expect(hrefOf(header, 'Log in')).toBe('/login');
+    expect(hrefOf(header, 'Register')).toBe('/register');
+    expect(screen.queryAllByRole('link', { name: OPEN_RESULTS })).toHaveLength(0);
+  });
+
+  it('LAND-02: logged in, the header and the hero each hold one Open Evaluation Results link', () => {
+    const container = renderPage(true);
+    expect(hrefOf(headerOf(container), OPEN_RESULTS)).toBe('/results');
+    expect(hrefOf(heroOf(), OPEN_RESULTS)).toBe('/results');
+    expect(screen.queryAllByRole('link', { name: 'Log in' })).toHaveLength(0);
+    expect(screen.queryAllByRole('link', { name: 'Register' })).toHaveLength(0);
+  });
+
+  it('LAND-03: logged out, the hero holds Register and Log in', () => {
+    renderPage(false);
+    const hero = heroOf();
+    expect(hrefOf(hero, 'Register')).toBe('/register');
+    expect(hrefOf(hero, 'Log in')).toBe('/login');
+  });
+
+  it('LAND-04: exactly one h1, with the hero sentence', () => {
+    renderPage(false);
+    const h1 = one(screen.queryAllByRole('heading', { level: 1 }), 'h1');
+    expect(h1.textContent).toBe(HERO);
+    expect(screen.getByText(LEDE)).toBeDefined();
+  });
+
+  it('LAND-05: the product picture is the ReportList inside an inert frame', () => {
+    const container = renderPage(false);
+    const figure = figureOf(container);
+    expect(within(figure).getAllByText('Skills', { exact: true }).length).toBeGreaterThanOrEqual(1);
+    const skill = within(figure).getByText('example-plugin:grilling', { exact: true });
+    const frame = skill.closest('[inert]');
+    expect(frame, 'an inert ancestor').not.toBeNull();
+    expect(frame !== null && figure.contains(frame)).toBe(true);
+    const caption = one(Array.from(figure.querySelectorAll('figcaption')), 'figcaption');
+    expect(caption.textContent ?? '').toMatch(/mock data/i);
+  });
+
+  it('LAND-06: no link outside the frame points to a detail page', () => {
+    const container = renderPage(false);
+    const details = Array.from(container.querySelectorAll('a[href]')).filter((a) => {
+      const href = a.getAttribute('href') ?? '';
+      return (
+        href.startsWith('/skills/') ||
+        href.startsWith('/subagents/') ||
+        href.startsWith('/rule-files')
+      );
+    });
+    expect(details.length, 'detail links in the frame').toBeGreaterThan(0);
+    for (const link of details) {
+      expect(link.closest('[inert]'), link.getAttribute('href') ?? '').not.toBeNull();
+    }
+  });
+
+  it('LAND-07: the steps list has 3 items in order with the three commands', () => {
+    const container = renderPage(false);
+    const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
+    const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
+    expect(list, 'an ol after How it works').toBeDefined();
+    if (list === undefined) throw new Error('no steps list');
+    const items = Array.from(list.children).filter((el) => el.tagName === 'LI');
+    expect(items).toHaveLength(3);
+    const titles = [
+      'Install the CLI',
+      'Grade recent Sessions on your machine',
+      'Read an Evaluation Result per Skill, Subagent and Rule File instruction',
+    ];
+    titles.forEach((title, i) => {
+      expect(items[i]?.textContent ?? '', `step ${i + 1}`).toContain(title);
+    });
+    const commands = Array.from(list.querySelectorAll('code')).map((c) => c.textContent);
+    for (const command of [
+      'pnpm install',
+      'pnpm skill-scope grade --model sonnet',
+      'pnpm skill-scope report',
+    ]) {
+      expect(commands, command).toContain(command);
+    }
+  });
+
+  it('LAND-08: the privacy section says grading runs on the machine and claims nothing more', () => {
+    const container = renderPage(false);
+    const heading = screen.getByRole('heading', { level: 2, name: 'Grading runs on your machine' });
+    const text = screen.getByText(PRIVACY);
+    expect(follows(heading, text), 'the text follows the heading').toBe(true);
+    const page = (container.textContent ?? '').toLowerCase();
+    for (const claim of [
+      'never leave',
+      'daemon',
+      'spending',
+      'Codex',
+      'Antigravity',
+      'claude -p',
+      'uploads your',
+      'are uploaded',
+    ]) {
+      expect(page, claim).not.toContain(claim.toLowerCase());
+    }
+  });
+
+  it('LAND-09: the GitHub link is in the footer only', () => {
+    const container = renderPage(false);
+    const link = one(Array.from(container.querySelectorAll(`a[href="${GITHUB}"]`)), 'GitHub link');
+    expect(link.closest('footer')).not.toBeNull();
+    expect(link.hasAttribute('target')).toBe(false);
+  });
+
+  it('LAND-10: an empty Report still renders the frame', () => {
+    const container = renderPage(false, buildReport([]));
+    const figure = figureOf(container);
+    expect(
+      within(figure).getByText(
+        'No Evaluation Results yet. They appear after the first grading run.',
+      ),
+    ).toBeDefined();
+  });
+});

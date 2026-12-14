@@ -15,26 +15,36 @@ function expectRedirect(response: NextResponse): void {
   expect(new URL(location ?? '', 'http://localhost').pathname).toBe('/login');
 }
 
+/** The `next` query value of a redirect's location. */
+function nextOf(response: NextResponse): string | null {
+  expect(response.status).toBe(307);
+  const location = response.headers.get('location');
+  expect(location).not.toBeNull();
+  const url = new URL(location ?? '', 'http://localhost');
+  expect(url.pathname).toBe('/login');
+  return url.searchParams.get('next');
+}
+
 function expectPass(response: NextResponse): void {
   expect(response.headers.get('location')).toBeNull();
   expect(response.headers.get('x-middleware-next')).toBe('1');
 }
 
 describe('loginCheck', () => {
-  it('CHECK-01: / without the cookie redirects to /login', () => {
-    expectRedirect(check('/'));
+  it('CHECK-01: /results without the cookie redirects to /login', () => {
+    expectRedirect(check('/results'));
   });
 
   it('CHECK-02: another page path without the cookie redirects to /login', () => {
     expectRedirect(check('/runtimes'));
   });
 
-  it('CHECK-03: / with an empty cookie value redirects to /login', () => {
-    expectRedirect(check('/', `${LOGIN_COOKIE}=`));
+  it('CHECK-03: /results with an empty cookie value redirects to /login', () => {
+    expectRedirect(check('/results', `${LOGIN_COOKIE}=`));
   });
 
-  it('CHECK-04: / with only a cookie of another name redirects to /login', () => {
-    expectRedirect(check('/', 'other=abc'));
+  it('CHECK-04: /results with only a cookie of another name redirects to /login', () => {
+    expectRedirect(check('/results', 'other=abc'));
   });
 
   it('CHECK-05: /login without the cookie passes', () => {
@@ -45,12 +55,39 @@ describe('loginCheck', () => {
     expectPass(check('/register'));
   });
 
-  it('CHECK-07: / with a non-empty login cookie passes', () => {
+  it('CHECK-07: /results with a non-empty login cookie passes', () => {
     expect(LOGIN_COOKIE).toBe('skill_scope_login');
-    expectPass(check('/', `${LOGIN_COOKIE}=some-login-id`));
+    expectPass(check('/results', `${LOGIN_COOKIE}=some-login-id`));
   });
 
   it('CHECK-08: /login-help without the cookie redirects to /login', () => {
     expectRedirect(check('/login-help'));
+  });
+
+  it('CHECK-09: / passes without the cookie and with one', () => {
+    expectPass(check('/'));
+    expectPass(check('/', `${LOGIN_COOKIE}=some-login-id`));
+  });
+
+  it('CHECK-10: /runtimes without the cookie redirects with next=/runtimes', () => {
+    expect(nextOf(check('/runtimes'))).toBe('/runtimes');
+  });
+
+  it('CHECK-11: /authorize?code=WDJB-MJHT without the cookie keeps the query in next', () => {
+    expect(nextOf(check('/authorize?code=WDJB-MJHT'))).toBe('/authorize?code=WDJB-MJHT');
+  });
+
+  it('CHECK-12: an encoded detail path keeps its encoding in next', () => {
+    expect(nextOf(check('/skills/example-plugin%3Agrilling'))).toBe(
+      '/skills/example-plugin%3Agrilling',
+    );
+    expect(nextOf(check('/rule-files?path=%2Fhome%2Fuser%2FCLAUDE.md'))).toBe(
+      '/rule-files?path=%2Fhome%2Fuser%2FCLAUDE.md',
+    );
+  });
+
+  it('CHECK-13: /login?next=%2Fresults and /register?next=%2Fresults without the cookie pass', () => {
+    expectPass(check('/login?next=%2Fresults'));
+    expectPass(check('/register?next=%2Fresults'));
   });
 });
