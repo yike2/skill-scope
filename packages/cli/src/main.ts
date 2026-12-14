@@ -2,14 +2,24 @@ import type { RunGradingOptions } from '@skill-scope/core';
 import { openSqliteStorage } from '@skill-scope/store';
 
 import { parseCliArgs, USAGE } from './args.ts';
+import { runConnectCommand } from './connect.ts';
+import { runDaemonCommand } from './daemon.ts';
 import { runGradeCommand } from './grade.ts';
 import { runReportCommand } from './report.ts';
+import { terminalInput } from './terminal.ts';
+import type { TerminalInput } from './terminal.ts';
 
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
-  /** Tests only: replace the grading run's steps and clock (docs/tech/core.md 3). */
+  /** Tests only: replace the grading run's steps and clock; also used by the daemon's runs. */
   steps?: Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession' | 'now'>;
+  /** Tests only: the input of `connect`. Default: terminalInput(process.stdin). */
+  input?: TerminalInput;
+  /** Tests only: the wait between reconnects of `daemon`. Default: setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Tests only: how long `daemon` waits for a server ping before it reconnects. Default 70_000. */
+  pingTimeoutMs?: number;
 }
 
 /** The error's string `code`, else its cause's string `code`, else `unknown`. Never the message. */
@@ -24,10 +34,14 @@ function errorCode(error: unknown): string {
   return 'unknown';
 }
 
-/** Removes terminal control characters except `\n` and `\t`: other C0 (incl. ESC and `\r`), DEL and C1. */
+/**
+ * Removes terminal control characters except `\n` and `\t`: other C0 (incl. ESC and `\r`), DEL
+ * and C1; and the bidi controls U+061C, U+200E, U+200F, U+202A-U+202E and U+2066-U+2069. Other
+ * format characters, such as ZWJ and ZWNJ, are kept.
+ */
 function stripControlChars(text: string): string {
-  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f
-  return text.replace(/[^\P{Cc}\t\n]/gu, '');
+  // C0 except \t and \n, DEL and C1: \x00-\x08, \x0b-\x1f, \x7f-\x9f; then the bidi controls
+  return text.replace(/[^\P{Cc}\t\n]|[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, '');
 }
 
 /** Runs one command and returns its exit code. Never throws. */
@@ -48,6 +62,14 @@ export async function main(args: string[], rawIo: CliIo): Promise<number> {
   }
 
   try {
+    if (parsed.kind === 'connect') {
+      return await runConnectCommand(parsed.options.server, {
+        stdout: io.stdout,
+        stderr: io.stderr,
+        input: io.input ?? terminalInput(process.stdin),
+      });
+    }
+    if (parsed.kind === 'daemon') return await runDaemonCommand(io);
     const storage = openSqliteStorage(parsed.options.db);
     try {
       return parsed.kind === 'grade'

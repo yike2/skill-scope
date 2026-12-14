@@ -2,13 +2,21 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MockInstance } from 'vitest';
+import type { Mock, MockInstance } from 'vitest';
+import type { WebSocket } from 'ws';
 import type { ErrorBody, Runtime, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { register } from './auth.ts';
 import { closeDb, query } from './db.ts';
-import { createRuntime, listRuntimes, requireRuntime, revokeRuntime } from './runtimes.ts';
-import type { RuntimeAuth } from './runtimes.ts';
+import {
+  createRuntime,
+  listRuntimes,
+  openSocket,
+  requireRuntime,
+  revokeRuntime,
+  runtimeSockets,
+} from './runtimes.ts';
+import type { RuntimeAuth, RuntimeSocket } from './runtimes.ts';
 import { TEST_DATABASE_URL, usePostgres } from './test-db.ts';
 
 const BASE = 'http://localhost/api';
@@ -38,6 +46,19 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+// Every registry entry a test added is removed, also when the registry throws (the stub).
+const addedEntries: string[] = [];
+
+afterEach(() => {
+  for (const id of addedEntries.splice(0)) {
+    try {
+      runtimeSockets().delete(id);
+    } catch {
+      // Nothing was added.
+    }
+  }
 });
 
 // --- Helpers ---
@@ -125,6 +146,33 @@ async function expectInvalidToken(result: RuntimeAuth | NextResponse): Promise<v
   expect(await response.json()).toEqual(INVALID_TOKEN_BODY);
 }
 
+// The WebSocket readyState values (CONNECTING, OPEN, CLOSING, CLOSED).
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSING = 2;
+const CLOSED = 3;
+
+interface StubEntry extends RuntimeSocket {
+  close: Mock<(code?: number, reason?: string) => void>;
+}
+
+/** A registry entry whose socket is a stub with the given readyState. */
+function stubEntry(readyState: number, onClose: () => void = () => {}): StubEntry {
+  const close = vi.fn((code?: number, reason?: string) => {
+    void code;
+    void reason;
+    onClose();
+  });
+  const socket = { readyState, OPEN, send: vi.fn(), close };
+  return { socket: socket as unknown as WebSocket, sent: new Set<string>(), close };
+}
+
+/** Puts `entry` into the registry under `id`; removed again in afterEach. */
+function addEntry(id: string, entry: RuntimeSocket): void {
+  addedEntries.push(id);
+  runtimeSockets().set(id, entry);
+}
+
 // --- Unit (no DB) ---
 
 describe('unit (no DB)', () => {
@@ -202,6 +250,28 @@ describe('unit (no DB)', () => {
       }
       expect(error).not.toHaveBeenCalled();
     }
+  });
+
+  it('RT-U-05: runtimeSockets answers one Map, shared with a fresh copy of the module', async () => {
+    const sockets = runtimeSockets();
+    expect(sockets).toBeInstanceOf(Map);
+    expect(runtimeSockets()).toBe(sockets);
+    vi.resetModules();
+    const copy = await import('./runtimes.ts');
+    expect(copy.runtimeSockets).not.toBe(runtimeSockets);
+    expect(copy.runtimeSockets()).toBe(sockets);
+  });
+
+  it('RT-U-06: openSocket answers the entry only while its socket is OPEN', () => {
+    const id = randomUUID();
+    const open = stubEntry(OPEN);
+    addEntry(id, open);
+    expect(openSocket(id)).toBe(open);
+    for (const state of [CONNECTING, CLOSING, CLOSED]) {
+      addEntry(id, stubEntry(state));
+      expect(openSocket(id), String(state)).toBeUndefined();
+    }
+    expect(openSocket(randomUUID())).toBeUndefined();
   });
 });
 
@@ -745,5 +815,68 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
         expect(text).not.toContain(sha256(hidden));
       }
     }
+  });
+
+  // Online and revoke with an open socket
+
+  it('RT-I-21: online comes from the registry: true only for an OPEN entry of the Runtime', async () => {
+    const { cookie } = await account('rt-i-21');
+    const other = await account('rt-i-21-other');
+    const open = await created(cookie, 'made-up open');
+    const closed = await created(cookie, 'made-up closed');
+    const none = await created(cookie, 'made-up none');
+    const theirs = await created(other.cookie, 'made-up theirs');
+    addEntry(open.runtime.id, stubEntry(OPEN));
+    addEntry(closed.runtime.id, stubEntry(CLOSED));
+    addEntry(theirs.runtime.id, stubEntry(OPEN));
+
+    const runtimes = await list(cookie);
+    expect(
+      runtimes.map(({ id, online }) => ({ id, online })).sort((x, y) => (x.id < y.id ? -1 : 1)),
+    ).toEqual(
+      [
+        { id: open.runtime.id, online: true },
+        { id: closed.runtime.id, online: false },
+        { id: none.runtime.id, online: false },
+      ].sort((x, y) => (x.id < y.id ? -1 : 1)),
+    );
+    expect(await list(other.cookie)).toEqual([{ ...theirs.runtime, online: true }]);
+  });
+
+  it('RT-I-22: revoke closes the open socket with 4401 after its requests are failed', async () => {
+    const { user, cookie } = await account('rt-i-22');
+    const { runtime } = await created(cookie);
+    const waiting = await insertRequest(user.id, runtime.id, 'waiting');
+    let seen: Promise<{ status: string; error: string | null }[]> | undefined;
+    const entry = stubEntry(OPEN, () => {
+      seen = query<{ status: string; error: string | null }>(
+        'SELECT status, error FROM grading_requests WHERE id = $1',
+        [waiting],
+      );
+    });
+    addEntry(runtime.id, entry);
+
+    const response = await revoke(cookie, runtime.id);
+    expect(response.status).toBe(204);
+    expect(entry.close).toHaveBeenCalledTimes(1);
+    expect(entry.close.mock.calls[0]?.[0]).toBe(4401);
+    expect(await seen).toEqual([{ status: 'failed', error: 'Runtime revoked' }]);
+
+    const without = await created(cookie, 'made-up without socket');
+    expect((await revoke(cookie, without.runtime.id)).status).toBe(204);
+  });
+
+  it('RT-I-23: revoking another user’s Runtime with an open socket answers 404 and closes nothing', async () => {
+    const { cookie } = await account('rt-i-23');
+    const other = await account('rt-i-23-other');
+    const theirs = await created(other.cookie);
+    const entry = stubEntry(OPEN);
+    addEntry(theirs.runtime.id, entry);
+
+    const response = await revoke(cookie, theirs.runtime.id);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(NO_SUCH_RUNTIME_BODY);
+    expect(entry.close).not.toHaveBeenCalled();
+    expect(await list(other.cookie)).toEqual([{ ...theirs.runtime, online: true }]);
   });
 });

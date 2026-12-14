@@ -12,6 +12,10 @@ export interface SqliteStorage extends StorageAdapter {
   acquireGradingLock(): boolean;
   /** Releases the grading lock if this process holds it. */
   releaseGradingLock(): void;
+  /** Every saved output whose Session id is not marked uploaded to `server`, ordered by Session id. */
+  listNotUploaded(server: string): Promise<GradeOutput[]>;
+  /** Marks these Session ids uploaded to `server`. Ids already marked stay marked. */
+  markUploaded(server: string, sessionIds: string[]): Promise<void>;
   close(): void;
 }
 
@@ -24,6 +28,12 @@ CREATE TABLE IF NOT EXISTS grade_outputs (
 CREATE TABLE IF NOT EXISTS grading_lock (
   id  INTEGER PRIMARY KEY CHECK (id = 1),
   pid INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS uploaded_outputs (
+  server     TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  PRIMARY KEY (server, session_id)
 ) STRICT;
 `;
 
@@ -48,22 +58,21 @@ export function openSqliteStorage(path: string): SqliteStorage {
       'INSERT INTO grading_lock (id, pid) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET pid = excluded.pid',
     );
     const releaseLockStmt = db.prepare('DELETE FROM grading_lock WHERE id = 1 AND pid = ?');
+    const listNotUploadedStmt = db.prepare(
+      'SELECT session_id, output FROM grade_outputs g WHERE NOT EXISTS ' +
+        '(SELECT 1 FROM uploaded_outputs u WHERE u.server = ? AND u.session_id = g.session_id) ' +
+        'ORDER BY session_id',
+    );
+    const markUploadedStmt = db.prepare(
+      'INSERT INTO uploaded_outputs (server, session_id) VALUES (?, ?) ON CONFLICT DO NOTHING',
+    );
 
     return {
       isGraded: async (sessionId) => isGradedStmt.get(sessionId) !== undefined,
       save: async (output) => {
         saveStmt.run(output.sessionId, JSON.stringify(output));
       },
-      list: async () =>
-        listStmt.all().map((row) => {
-          // STRICT schema: both columns are TEXT NOT NULL.
-          const sessionId = row.session_id as string;
-          try {
-            return JSON.parse(row.output as string) as GradeOutput;
-          } catch {
-            throw new Error(`stored output for Session ${sessionId} is not valid JSON`);
-          }
-        }),
+      list: async () => listStmt.all().map(parseRow),
       acquireGradingLock: () => {
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -84,6 +93,17 @@ export function openSqliteStorage(path: string): SqliteStorage {
       releaseGradingLock: () => {
         releaseLockStmt.run(process.pid);
       },
+      listNotUploaded: async (server) => listNotUploadedStmt.all(server).map(parseRow),
+      markUploaded: async (server, sessionIds) => {
+        db.exec('BEGIN');
+        try {
+          for (const sessionId of sessionIds) markUploadedStmt.run(server, sessionId);
+          db.exec('COMMIT');
+        } catch (error) {
+          if (db.isTransaction) db.exec('ROLLBACK');
+          throw error;
+        }
+      },
       close: () => {
         db.close();
       },
@@ -97,6 +117,17 @@ export function openSqliteStorage(path: string): SqliteStorage {
 /** `join(os.homedir(), '.skill-scope', 'skill-scope.db')`. */
 export function defaultStorePath(): string {
   return join(homedir(), '.skill-scope', 'skill-scope.db');
+}
+
+/** Parses a `grade_outputs` row; the error names only the Session id, never the row text. */
+function parseRow(row: Record<string, unknown>): GradeOutput {
+  // STRICT schema: both columns are TEXT NOT NULL.
+  const sessionId = row.session_id as string;
+  try {
+    return JSON.parse(row.output as string) as GradeOutput;
+  } catch {
+    throw new Error(`stored output for Session ${sessionId} is not valid JSON`);
+  }
 }
 
 /** Whether the process exists: `kill(pid, 0)` sends no signal; `EPERM` means it exists. */
