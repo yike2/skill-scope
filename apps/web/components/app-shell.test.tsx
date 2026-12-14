@@ -171,7 +171,7 @@ describe('AppShell', () => {
     expect(resultsLink().hasAttribute('data-active'), 'inactive entry').toBe(false);
     unmount();
 
-    navigation.pathname = '/';
+    navigation.pathname = '/results';
     renderShell();
     await settle();
     expect(resultsLink().hasAttribute('data-active'), 'active entry').toBe(true);
