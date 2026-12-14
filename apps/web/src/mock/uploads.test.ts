@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorBody, Upload } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { login, logout, register } from './auth.ts';
-import { MOCK_GRADE_OUTPUTS } from './grade-outputs.ts';
+import { MOCK_GRADE_OUTPUTS, MOCK_GRADE_OUTPUTS_WITHOUT_TEXT } from './grade-outputs.ts';
 import { listUploads } from './uploads.ts';
 import testAccounts from './test-accounts.json';
 
@@ -191,6 +191,52 @@ describe('Upload history mock', () => {
     expect(s2.status === 'graded' && s2.estimatedCostUsd).toBe(0.47);
     expect(s3.status).toBe('skipped');
     expect('estimatedCostUsd' in s3).toBe(false);
+  });
+
+  it('UPL-13: a no-consent@example.com login gets the same three uploads with the outputs without text', async () => {
+    const found = account('no-consent@example.com');
+    const loggedIn = await login(post('login', { email: found.email, password: found.password }));
+    const { user } = (await loggedIn.json()) as { user: { id: string; email: string } };
+    const uploads = await uploadsOf(getUploads(loginCookieOf(loggedIn)));
+    const meta = (list: Upload[]) =>
+      list.map(({ sessionId, runtimeName, uploadedAt }) => ({
+        sessionId,
+        runtimeName,
+        uploadedAt,
+      }));
+    expect(meta(uploads)).toEqual(meta(await fullUploads()));
+    expect(meta(uploads)).toEqual([
+      { sessionId: S3, runtimeName: 'work-laptop', uploadedAt: WORK_UPLOAD },
+      { sessionId: S2, runtimeName: 'work-laptop', uploadedAt: WORK_UPLOAD },
+      { sessionId: S1, runtimeName: null, uploadedAt: REVOKED_UPLOAD },
+    ]);
+    for (const upload of uploads) {
+      const expected = MOCK_GRADE_OUTPUTS_WITHOUT_TEXT.find(
+        (o) => o.sessionId === upload.sessionId,
+      );
+      expect(expected, `output without text of ${upload.sessionId}`).toBeDefined();
+      expect(upload.output).toEqual(expected);
+    }
+    const s1 = uploadOf(uploads, S1).output;
+    const s2 = uploadOf(uploads, S2).output;
+    const s3 = uploadOf(uploads, S3).output;
+    for (const [output, cost] of [
+      [s1, 0.31],
+      [s2, 0.47],
+    ] as const) {
+      expect(output.status).toBe('graded');
+      if (output.status !== 'graded') continue;
+      expect(output.estimatedCostUsd).toBe(cost);
+      expect(output.results.length).toBeGreaterThan(0);
+      for (const result of output.results) expect(result.reason).toBe('');
+    }
+    expect(s3).toEqual(mockOutput(S3));
+    expect('estimatedCostUsd' in s3).toBe(false);
+    const text = JSON.stringify(uploads);
+    expect(text).not.toContain(user.id);
+    expect(text).not.toContain(user.email);
+    expect(text).not.toContain('"userId"');
+    expect(text).not.toContain('"email"');
   });
 
   describe('production', () => {

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { EvaluationResult, GradedSession } from '@skill-scope/grader';
+import type {
+  EvaluationResult,
+  GradedSession,
+  GradeOutput,
+  InstructionResult,
+  RuleFileResult,
+} from '@skill-scope/grader';
 import { buildReport } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
 import { NextRequest } from 'next/server';
@@ -8,7 +14,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorBody } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { login, logout, register } from './auth.ts';
-import { MOCK_GRADE_OUTPUTS } from './grade-outputs.ts';
+import {
+  MOCK_GRADE_OUTPUTS,
+  MOCK_GRADE_OUTPUTS_WITHOUT_TEXT,
+  mockOutputsOf,
+} from './grade-outputs.ts';
 import { report } from './report.ts';
 import testAccounts from './test-accounts.json';
 
@@ -73,6 +83,71 @@ function allResults(): EvaluationResult[] {
   return gradedOutputs().flatMap((o) => o.results);
 }
 
+/** The derived output at this index; fails when it is missing. */
+function derivedAt(index: number): GradeOutput {
+  const found = MOCK_GRADE_OUTPUTS_WITHOUT_TEXT[index];
+  expect(found, `MOCK_GRADE_OUTPUTS_WITHOUT_TEXT[${index}]`).toBeDefined();
+  if (found === undefined) throw new Error(`no derived output at ${index}`);
+  return found;
+}
+
+/** Each graded source output with its index and the derived graded output at that index. */
+function gradedPairs(): [number, GradedSession, GradedSession][] {
+  const pairs: [number, GradedSession, GradedSession][] = [];
+  for (const [index, source] of MOCK_GRADE_OUTPUTS.entries()) {
+    if (source.status !== 'graded') continue;
+    const derived = derivedAt(index);
+    expect(derived.status, `status at ${index}`).toBe('graded');
+    if (derived.status !== 'graded') throw new Error(`derived output ${index} not graded`);
+    pairs.push([index, source, derived]);
+  }
+  return pairs;
+}
+
+/** Each source result with the derived result at the same index; fails when one is missing. */
+function resultPairs(): [EvaluationResult, EvaluationResult][] {
+  const pairs: [EvaluationResult, EvaluationResult][] = [];
+  for (const [index, source, derived] of gradedPairs()) {
+    for (const [i, result] of source.results.entries()) {
+      const found = derived.results[i];
+      expect(found, `result ${i} of output ${index}`).toBeDefined();
+      if (found === undefined) throw new Error(`no derived result ${i} of output ${index}`);
+      expect(found.target.kind, `kind of result ${i} of output ${index}`).toBe(result.target.kind);
+      pairs.push([result, found]);
+    }
+  }
+  return pairs;
+}
+
+function asRuleFile(result: EvaluationResult): RuleFileResult {
+  if (result.target.kind !== 'rule_file' || !('instructions' in result)) {
+    throw new Error('not a Rule File result');
+  }
+  return result;
+}
+
+/** Each source instruction with the derived instruction at the same index. */
+function instructionPairs(): [InstructionResult, InstructionResult][] {
+  const pairs: [InstructionResult, InstructionResult][] = [];
+  for (const [source, derived] of resultPairs()) {
+    if (source.target.kind !== 'rule_file') continue;
+    const from = asRuleFile(source).instructions;
+    const to = asRuleFile(derived).instructions;
+    expect(to, `instructions of ${source.target.path}`).toHaveLength(from.length);
+    for (const [i, instruction] of from.entries()) {
+      const found = to[i];
+      if (found === undefined) throw new Error(`no derived instruction ${i}`);
+      pairs.push([instruction, found]);
+    }
+  }
+  return pairs;
+}
+
+/** Keys of the derived object that the source object does not have. */
+function extraKeys(source: object, derived: object): string[] {
+  return Object.keys(derived).filter((key) => !(key in source));
+}
+
 describe('report route', () => {
   it('RPT-01: a full@example.com login gets the Mock Report', async () => {
     const response = getReport(await loginCookie('full@example.com'));
@@ -123,6 +198,23 @@ describe('report route', () => {
     const value = await loginCookie('full@example.com');
     expect(logout(withCookie(`${AUTH}/logout`, 'POST', value)).status).toBe(204);
     await expectError(getReport(value), 401, 'unauthorized');
+  });
+
+  it('RPT-09: a no-consent@example.com login gets the Report of the outputs without text', async () => {
+    const response = getReport(await loginCookie('no-consent@example.com'));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { report: Report };
+    expect(body).toEqual({ report: buildReport(MOCK_GRADE_OUTPUTS_WITHOUT_TEXT) });
+    const { skills, subagents, ruleFiles } = body.report;
+    const problems = [...skills, ...subagents, ...ruleFiles].flatMap((o) => o.problems);
+    expect(problems.length).toBeGreaterThan(0);
+    for (const problem of problems) {
+      expect(problem.quote === undefined || problem.quote === '', 'no quote but empty').toBe(true);
+      for (const occurrence of problem.occurrences) expect(occurrence.reason).toBe('');
+    }
+    expect(ruleFiles.length).toBeGreaterThan(0);
+    for (const ruleFile of ruleFiles)
+      expect(ruleFile.path.startsWith('~/'), ruleFile.path).toBe(true);
   });
 
   describe('production', () => {
@@ -232,5 +324,233 @@ describe('mock Grader outputs', () => {
     expect(reviewer?.problems).toHaveLength(1);
     expect(reviewer?.problems[0]).toBeDefined();
     expect(reviewer?.problems[0] && 'quote' in reviewer.problems[0]).toBe(false);
+  });
+});
+
+describe('mock Grader outputs without text', () => {
+  it('DATA-11: the same outputs in the same order, with the same status and Session id', () => {
+    expect(MOCK_GRADE_OUTPUTS_WITHOUT_TEXT).toHaveLength(MOCK_GRADE_OUTPUTS.length);
+    for (const [index, source] of MOCK_GRADE_OUTPUTS.entries()) {
+      const derived = derivedAt(index);
+      expect(derived.status, `status at ${index}`).toBe(source.status);
+      expect(derived.sessionId, `Session id at ${index}`).toBe(source.sessionId);
+    }
+    expect(MOCK_GRADE_OUTPUTS_WITHOUT_TEXT.map((o) => o.sessionId)).toEqual([S1, S2, S3]);
+  });
+
+  it('DATA-12: every result and instruction has reason empty, every instruction quote empty', () => {
+    const pairs = gradedPairs();
+    expect(pairs).toHaveLength(2);
+    for (const [index, source, derived] of pairs) {
+      expect(derived.results, `results of output ${index}`).toHaveLength(source.results.length);
+    }
+    const results = resultPairs();
+    expect(results.length).toBeGreaterThan(0);
+    for (const [, derived] of results) expect(derived.reason).toBe('');
+    const instructions = instructionPairs();
+    expect(instructions.length).toBeGreaterThan(0);
+    for (const [, derived] of instructions) {
+      expect(derived.reason).toBe('');
+      expect(derived.quote).toBe('');
+    }
+  });
+
+  it('DATA-13: no quote, cause or suggestion key on Skills and Subagents, none of cause or suggestion on instructions', () => {
+    const agents = resultPairs().filter(([source]) => source.target.kind !== 'rule_file');
+    const sourceAgents = allResults().filter((r) => r.target.kind !== 'rule_file');
+    expect(agents).toHaveLength(sourceAgents.length);
+    for (const [source, derived] of agents) {
+      const name = source.target.kind === 'rule_file' ? source.target.path : source.target.name;
+      for (const key of ['quote', 'cause', 'suggestion']) {
+        expect(key in derived, `${name}: ${key}`).toBe(false);
+      }
+    }
+    const instructions = instructionPairs();
+    const sourceInstructions = allResults().flatMap((r) =>
+      'instructions' in r ? r.instructions : [],
+    );
+    expect(instructions).toHaveLength(sourceInstructions.length);
+    for (const [, derived] of instructions) {
+      expect('cause' in derived).toBe(false);
+      expect('suggestion' in derived).toBe(false);
+    }
+  });
+
+  it('DATA-14: Rule File paths under /home/user/ start with ~/ instead', () => {
+    const ruleFiles = resultPairs().filter(([source]) => source.target.kind === 'rule_file');
+    expect(ruleFiles).toHaveLength(3);
+    const paths = ruleFiles.map(([source, derived]) => {
+      if (source.target.kind !== 'rule_file' || derived.target.kind !== 'rule_file') {
+        throw new Error('not a Rule File');
+      }
+      expect(source.target.path.startsWith('/home/user/')).toBe(true);
+      expect(derived.target.path).toBe(`~/${source.target.path.slice('/home/user/'.length)}`);
+      return derived.target.path;
+    });
+    expect(paths).toEqual(['~/example/CLAUDE.md', '~/example/CLAUDE.md', '~/example/AGENTS.md']);
+    expect(JSON.stringify(MOCK_GRADE_OUTPUTS_WITHOUT_TEXT)).not.toContain('/home/user');
+  });
+
+  it('DATA-15: everything else is unchanged and no key is added', () => {
+    const pairs = gradedPairs();
+    expect(pairs.map(([, , derived]) => derived.estimatedCostUsd)).toEqual([0.31, 0.47]);
+    for (const [index, source, derived] of pairs) {
+      expect(derived.grader, `grader of ${index}`).toEqual(source.grader);
+      expect(derived.usage, `usage of ${index}`).toEqual(source.usage);
+      expect(derived.estimatedCostUsd, `cost of ${index}`).toBe(source.estimatedCostUsd);
+      expect(derived.results, `results of ${index}`).toHaveLength(source.results.length);
+      expect(extraKeys(source, derived), `keys of output ${index}`).toEqual([]);
+    }
+    for (const [source, derived] of resultPairs()) {
+      expect(extraKeys(source, derived)).toEqual([]);
+      expect(extraKeys(source.target, derived.target)).toEqual([]);
+      expect(derived.cannotJudgeCause).toBe(source.cannotJudgeCause);
+      expect(derived.failure).toBe(source.failure);
+      if (source.target.kind === 'rule_file' && derived.target.kind === 'rule_file') {
+        expect(derived.target.contentHash).toBe(source.target.contentHash);
+        expect(asRuleFile(derived).instructions).toHaveLength(
+          asRuleFile(source).instructions.length,
+        );
+        continue;
+      }
+      if (!('invocation' in source) || !('invocation' in derived)) throw new Error('not an agent');
+      expect(derived.target).toEqual(source.target);
+      expect(derived.invocation).toBe(source.invocation);
+      expect(derived.execution).toBe(source.execution);
+      expect(derived.evidence).toEqual(source.evidence);
+    }
+    for (const [source, derived] of instructionPairs()) {
+      expect(extraKeys(source, derived)).toEqual([]);
+      expect(derived.adherence).toBe(source.adherence);
+      expect(derived.evidence).toEqual(source.evidence);
+      expect(derived.cannotJudgeCause).toBe(source.cannotJudgeCause);
+    }
+  });
+
+  it('DATA-16: the skipped output S3 is unchanged', () => {
+    const source = MOCK_GRADE_OUTPUTS[2];
+    expect(source?.status).toBe('skipped');
+    const derived = derivedAt(2);
+    expect(derived).toEqual(source);
+    expect(derived).toMatchObject({ reason: 'session_too_long', chars: 612480, limit: 400000 });
+  });
+
+  it('DATA-17: MOCK_GRADE_OUTPUTS is not changed and shares no object with the derived outputs', () => {
+    expect(MOCK_GRADE_OUTPUTS_WITHOUT_TEXT).toHaveLength(MOCK_GRADE_OUTPUTS.length);
+    for (const result of allResults()) {
+      expect(result.reason).not.toBe('');
+      if ('instructions' in result) {
+        expect(result.target.path.startsWith('/home/user/')).toBe(true);
+        for (const instruction of result.instructions) {
+          expect(instruction.reason).not.toBe('');
+          expect(instruction.quote).not.toBe('');
+        }
+      }
+    }
+    const grilling = allResults().filter(
+      (r) => r.target.kind === 'skill' && r.target.name === 'example-plugin:grilling',
+    );
+    expect(grilling).toHaveLength(2);
+    for (const result of grilling) {
+      expect('quote' in result && result.quote).toBe(
+        'Use when the user wants a plan stress-tested before any code is written.',
+      );
+      expect('cause' in result && typeof result.cause).toBe('string');
+      expect('suggestion' in result && result.suggestion !== undefined).toBe(true);
+    }
+    const sourceObjects = new Set<object>();
+    for (const output of gradedOutputs()) {
+      sourceObjects.add(output);
+      sourceObjects.add(output.results);
+      for (const result of output.results) {
+        sourceObjects.add(result);
+        if ('instructions' in result) {
+          sourceObjects.add(result.instructions);
+          for (const instruction of result.instructions) sourceObjects.add(instruction);
+        }
+      }
+    }
+    for (const [index, , derived] of gradedPairs()) {
+      expect(sourceObjects.has(derived), `output ${index}`).toBe(false);
+      expect(sourceObjects.has(derived.results), `results of ${index}`).toBe(false);
+      for (const result of derived.results) {
+        expect(sourceObjects.has(result)).toBe(false);
+        if ('instructions' in result) {
+          expect(sourceObjects.has(result.instructions)).toBe(false);
+          for (const instruction of result.instructions) {
+            expect(sourceObjects.has(instruction)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('DATA-18: the Report of the outputs without text is what the account sees', () => {
+    const derived = buildReport(MOCK_GRADE_OUTPUTS_WITHOUT_TEXT);
+    const source = mockReport();
+    const skill = (name: string) => derived.skills.find((s) => s.name === name);
+    const subagent = (name: string) => derived.subagents.find((s) => s.name === name);
+    const ruleFile = (path: string) => derived.ruleFiles.find((r) => r.path === path);
+
+    const grilling = skill('example-plugin:grilling');
+    expect(grilling, 'Skill example-plugin:grilling').toBeDefined();
+    expect(grilling?.problems).toHaveLength(1);
+    expect(grilling?.problems[0] !== undefined && 'quote' in grilling.problems[0]).toBe(false);
+    expect(grilling?.problems[0]?.occurrences.map((o) => o.sessionId)).toEqual([S1, S2]);
+    const reviewer = subagent('code-reviewer');
+    expect(reviewer, 'Subagent code-reviewer').toBeDefined();
+    expect(reviewer?.problems).toHaveLength(1);
+    expect(reviewer?.problems[0]?.occurrences).toHaveLength(1);
+    const claudeMd = ruleFile('~/example/CLAUDE.md');
+    expect(claudeMd, 'Rule File ~/example/CLAUDE.md').toBeDefined();
+    expect(claudeMd?.problems).toHaveLength(1);
+    expect(claudeMd?.problems[0]?.quote).toBe('');
+    expect(claudeMd?.problems[0]?.occurrences).toHaveLength(2);
+    const occurrences = [grilling, reviewer, claudeMd].flatMap((o) =>
+      (o?.problems ?? []).flatMap((p) => p.occurrences),
+    );
+    expect(occurrences).toHaveLength(5);
+    for (const occurrence of occurrences) expect(occurrence.reason).toBe('');
+
+    expect(skill('archify')?.problems).toEqual([]);
+    expect(skill('tdd')?.problems).toEqual([]);
+    expect(subagent('Explore')?.problems).toEqual([]);
+    expect(ruleFile('~/example/AGENTS.md')?.problems).toEqual([]);
+
+    for (const object of source.skills) {
+      const found = skill(object.name);
+      expect(found, object.name).toBeDefined();
+      expect(found?.sessions).toBe(object.sessions);
+      expect(found?.invocation).toEqual(object.invocation);
+      expect(found?.execution).toEqual(object.execution);
+    }
+    for (const object of source.subagents) {
+      const found = subagent(object.name);
+      expect(found, object.name).toBeDefined();
+      expect(found?.sessions).toBe(object.sessions);
+      expect(found?.invocation).toEqual(object.invocation);
+      expect(found?.execution).toEqual(object.execution);
+    }
+    for (const object of source.ruleFiles) {
+      const path = `~/${object.path.slice('/home/user/'.length)}`;
+      const found = ruleFile(path);
+      expect(found, path).toBeDefined();
+      expect(found?.sessions).toBe(object.sessions);
+      expect(found?.adherence).toEqual(object.adherence);
+    }
+  });
+
+  it.each([
+    ['empty@example.com', () => []],
+    ['no-consent@example.com', () => MOCK_GRADE_OUTPUTS_WITHOUT_TEXT],
+    ['full@example.com', () => MOCK_GRADE_OUTPUTS],
+    ['registered-user@example.com', () => MOCK_GRADE_OUTPUTS],
+  ] as const)('DATA-19: mockOutputsOf(%s)', (email, expected) => {
+    const outputs = mockOutputsOf(email);
+    expect(outputs).toEqual(expected());
+    if (email === 'no-consent@example.com') {
+      expect(outputs).toHaveLength(MOCK_GRADE_OUTPUTS.length);
+      expect(outputs).not.toEqual(MOCK_GRADE_OUTPUTS);
+    }
   });
 });

@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
+import type {
+  EvaluationResult,
+  GradedSession,
+  GradeOutput,
+  InstructionResult,
+  SkillResult,
+  SubagentResult,
+} from '@skill-scope/grader';
 import { buildReport } from '@skill-scope/report';
-import type { ObjectSummary, Occurrence, RuleFileSummary } from '@skill-scope/report';
+import type { ObjectSummary, Occurrence, Report, RuleFileSummary } from '@skill-scope/report';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MOCK_GRADE_OUTPUTS } from '../src/mock/grade-outputs.ts';
@@ -218,6 +226,121 @@ const RAW_VALUES = [
   'cannot_judge',
   'cannot judge',
 ];
+
+// --- #104: results uploaded without text (reason '') ---
+
+const NOTE =
+  'The text of these results was not uploaded. The detailed report is on the machine that graded them: give this prompt to your coding agent there.';
+const GRILLING_QUOTE = 'Use when the user wants a plan stress-tested before any code is written.';
+const NO_CONSENT_CLAUDE_MD = '~/example/CLAUDE.md';
+
+/** A Skill or Subagent result as uploaded without consent: reason '', no quote, cause or suggestion. */
+function agentWithoutText<R extends SkillResult | SubagentResult>(result: R): R {
+  const copy: R = { ...result, reason: '' };
+  delete copy.quote;
+  delete copy.cause;
+  delete copy.suggestion;
+  return copy;
+}
+
+/** An instruction as uploaded without consent: quote and reason '', no cause or suggestion. */
+function instructionWithoutText(instruction: InstructionResult): InstructionResult {
+  const copy: InstructionResult = { ...instruction, quote: '', reason: '' };
+  delete copy.cause;
+  delete copy.suggestion;
+  return copy;
+}
+
+function resultWithoutText(result: EvaluationResult): EvaluationResult {
+  if (result.target.kind === 'rule_file' && 'instructions' in result) {
+    return { ...result, reason: '', instructions: result.instructions.map(instructionWithoutText) };
+  }
+  if ('invocation' in result) return agentWithoutText(result);
+  throw new Error('unknown result');
+}
+
+/** The result with this Rule File path replaced; other results unchanged. */
+function withPath(result: EvaluationResult, from: string, to: string): EvaluationResult {
+  if (!('instructions' in result) || result.target.path !== from) return result;
+  return { ...result, target: { ...result.target, path: to } };
+}
+
+function outputWithoutText(output: GradeOutput): GradeOutput {
+  if (output.status === 'skipped') return output;
+  return { ...output, results: output.results.map(resultWithoutText) };
+}
+
+/** The Mock Report as built from the mock Grader outputs with every text removed. */
+const NO_TEXT_REPORT = buildReport(MOCK_GRADE_OUTPUTS.map(outputWithoutText));
+
+function gradedOf(sessionId: string, results: EvaluationResult[]): GradedSession {
+  return {
+    status: 'graded',
+    sessionId,
+    grader: { model: 'sonnet', promptVersion: 'mock00000001' },
+    usage: [],
+    results,
+  };
+}
+
+/** The mock Grader result in this Session for this Skill, Subagent or Rule File path. */
+function mockResult(sessionId: string, name: string): EvaluationResult {
+  const output = MOCK_GRADE_OUTPUTS.find((o) => o.sessionId === sessionId);
+  if (output === undefined || output.status !== 'graded') throw new Error(`no graded ${sessionId}`);
+  const found = output.results.find(
+    (r) => (r.target.kind === 'rule_file' ? r.target.path : r.target.name) === name,
+  );
+  if (found === undefined) throw new Error(`no result for ${name} in ${sessionId}`);
+  return found;
+}
+
+function mockAgent(sessionId: string, name: string): SkillResult | SubagentResult {
+  const found = mockResult(sessionId, name);
+  if (!('invocation' in found)) throw new Error(`${name} is not a Skill or Subagent`);
+  return found;
+}
+
+function skillOf(report: Report, name: string): ObjectSummary {
+  const found = report.skills.find((s) => s.name === name);
+  if (found === undefined) throw new Error(`Skill ${name} missing`);
+  return found;
+}
+
+function subagentOf(report: Report, name: string): ObjectSummary {
+  const found = report.subagents.find((s) => s.name === name);
+  if (found === undefined) throw new Error(`Subagent ${name} missing`);
+  return found;
+}
+
+function ruleFileOf(report: Report, path: string): RuleFileSummary {
+  const found = report.ruleFiles.find((r) => r.path === path);
+  if (found === undefined) throw new Error(`Rule File ${path} missing`);
+  return found;
+}
+
+/** The paragraphs that hold exactly the not-uploaded note. */
+function notesIn(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>('p')).filter((p) => seen(p) === NOTE);
+}
+
+function copyButtons(): HTMLElement[] {
+  return screen.queryAllByRole('button', { name: 'Copy prompt' });
+}
+
+/** The note shows once, with one Copy prompt button; returns its paragraph. */
+function expectNoteOnce(container: HTMLElement): HTMLElement {
+  const notes = notesIn(container);
+  expect(notes, 'one not-uploaded note').toHaveLength(1);
+  expect(copyButtons(), 'one Copy prompt button').toHaveLength(1);
+  const [note] = notes;
+  if (note === undefined) throw new Error('no not-uploaded note');
+  return note;
+}
+
+function expectNoNote(container: HTMLElement, where: string): void {
+  expect(textOf(container), `${where}: note`).not.toContain(NOTE);
+  expect(copyButtons(), `${where}: Copy prompt button`).toHaveLength(0);
+}
 
 describe('ObjectDetail', () => {
   it('DET-01: a Skill with a problem shows its counts and quote', () => {
@@ -706,4 +829,249 @@ describe('ObjectDetail', () => {
     expect(container.querySelector('b')).toBeNull();
     expect(container.querySelector('script')).toBeNull();
   });
+});
+
+describe('ObjectDetail: results uploaded without text', () => {
+  it('DET-22: a Skill whose only problem has two occurrences without text shows only the note, once', () => {
+    const summary = skillOf(NO_TEXT_REPORT, 'example-plugin:grilling');
+    expect(summary.problems).toHaveLength(1);
+    expect(summary.problems[0]?.occurrences.map((o) => [o.sessionId, o.reason])).toEqual([
+      [S1, ''],
+      [S2, ''],
+    ]);
+    const { container } = render(
+      <ObjectDetail kind="skill" name="example-plugin:grilling" summary={summary} />,
+    );
+    expectNoteOnce(container);
+    expect(problemCards(container)).toHaveLength(0);
+    const main = mainText(container);
+    expect(main).not.toContain('Problem');
+    expect(main).not.toContain('Quote: none.');
+    expect(container.querySelector('pre')).toBeNull();
+    expect(main).not.toContain(S1);
+    expect(main).not.toContain(S2);
+    expect(main).not.toContain('No problems.');
+  });
+
+  it('DET-23: the panel of that Skill is unchanged by the leaving out', () => {
+    const summary = skillOf(NO_TEXT_REPORT, 'example-plugin:grilling');
+    const { container } = render(
+      <ObjectDetail kind="skill" name="example-plugin:grilling" summary={summary} />,
+    );
+    expect(panelTerms(container)).toEqual([
+      'Kind',
+      'Sessions',
+      'Invocation',
+      'Execution',
+      'Problems',
+    ]);
+    expect(property(container, 'Kind')).toBe('Skill');
+    expect(property(container, 'Sessions')).toBe('2');
+    expect(badgesIn(propertyDd(container, 'Invocation'))).toEqual([
+      ['unwarranted 1', 'bad'],
+      ['missed 1', 'bad'],
+    ]);
+    expect(badgesIn(propertyDd(container, 'Execution'))).toEqual([['followed 1', 'good']]);
+    expect(property(container, 'Problems')).toBe('1 problem');
+  });
+
+  it('DET-24: a mixed Skill keeps the card with text, numbered from 1, below the note', () => {
+    const report = buildReport([
+      gradedOf(S1, [agentWithoutText(mockAgent(S1, 'example-plugin:grilling'))]),
+      gradedOf(S2, [mockAgent(S2, 'example-plugin:grilling')]),
+    ]);
+    const summary = skillOf(report, 'example-plugin:grilling');
+    expect(summary.problems.map((p) => p.quote)).toEqual([undefined, GRILLING_QUOTE]);
+    const { container } = render(
+      <ObjectDetail kind="skill" name="example-plugin:grilling" summary={summary} />,
+    );
+    const note = expectNoteOnce(container);
+    const cards = problemCards(container);
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no card');
+    expect(isBefore(note, card)).toBe(true);
+    expect(within(card).queryAllByRole('heading', { level: 2 }).map(seen)).toEqual(['Problem 1']);
+    expect(textOf(container)).not.toContain('Problem 2');
+    expect(Array.from(card.querySelectorAll('pre')).map((pre) => pre.textContent)).toEqual([
+      GRILLING_QUOTE,
+    ]);
+    elementWithText(card, `Session ${S2}`);
+    expect(textOf(card)).toContain(HTML_REASON);
+    expect(mainText(container)).not.toContain(S1);
+    expect(property(container, 'Problems')).toBe('2 problems');
+  });
+
+  it('DET-25: a quote-less Subagent problem keeps only its occurrence with text', () => {
+    const withText = mockAgent(S1, 'code-reviewer');
+    const report = buildReport([
+      gradedOf(S1, [withText]),
+      gradedOf(S2, [agentWithoutText(withText)]),
+    ]);
+    const summary = subagentOf(report, 'code-reviewer');
+    expect(summary.problems).toHaveLength(1);
+    expect(summary.problems[0]?.occurrences.map((o) => o.sessionId)).toEqual([S1, S2]);
+    const { container } = render(
+      <ObjectDetail kind="subagent" name="code-reviewer" summary={summary} />,
+    );
+    const note = expectNoteOnce(container);
+    const cards = problemCards(container);
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no card');
+    expect(isBefore(note, card)).toBe(true);
+    expect(within(card).queryAllByRole('heading', { level: 2 }).map(seen)).toEqual(['Problem 1']);
+    expect(textOf(card)).toContain('Quote: none.');
+    expect(container.querySelector('pre')).toBeNull();
+    elementWithText(card, `Session ${S1}`);
+    expect(occurrenceBadges(container, S1, withText.reason)).toEqual([
+      'used as needed',
+      'done poorly',
+    ]);
+    expect(termValues(card, 'Likely cause')).toEqual([withText.cause]);
+    expect(termValues(card, 'Suggested change')).toEqual([
+      `${withText.suggestion?.change} Why: ${withText.suggestion?.reason}`,
+    ]);
+    expect(mainText(container)).not.toContain(S2);
+  });
+
+  it('DET-26: a Rule File whose violated instructions are without text shows only the note', () => {
+    const report = buildReport(
+      MOCK_GRADE_OUTPUTS.map(outputWithoutText).map((output) =>
+        output.status === 'skipped'
+          ? output
+          : {
+              ...output,
+              results: output.results.map((r) => withPath(r, CLAUDE_MD, NO_CONSENT_CLAUDE_MD)),
+            },
+      ),
+    );
+    const summary = ruleFileOf(report, NO_CONSENT_CLAUDE_MD);
+    expect(summary.problems).toHaveLength(1);
+    expect(summary.problems[0]?.quote).toBe('');
+    expect(summary.problems[0]?.occurrences).toHaveLength(2);
+    const { container } = render(
+      <ObjectDetail kind="rule_file" name={NO_CONSENT_CLAUDE_MD} summary={summary} />,
+    );
+    expectNoteOnce(container);
+    expect(problemCards(container)).toHaveLength(0);
+    expect(container.querySelector('pre')).toBeNull();
+    const main = mainText(container);
+    expect(main).not.toContain('Quote: none.');
+    expect(main).not.toContain('No problems.');
+    expect(badgesIn(propertyDd(container, 'Adherence'))).toEqual([
+      ['followed 2', 'good'],
+      ['violated 2', 'bad'],
+      ['not applicable 1', 'neutral'],
+    ]);
+    expect(property(container, 'Problems')).toBe('1 problem');
+  });
+
+  it('DET-27: a mixed Rule File keeps the instruction with text, below the note', () => {
+    const report = buildReport([
+      gradedOf(S1, [mockResult(S1, CLAUDE_MD)]),
+      gradedOf(S2, [resultWithoutText(mockResult(S2, CLAUDE_MD))]),
+    ]);
+    const summary = ruleFileOf(report, CLAUDE_MD);
+    expect(summary.problems.map((p) => p.quote)).toEqual([
+      'Run the tests before every commit.',
+      '',
+    ]);
+    const { container } = render(
+      <ObjectDetail kind="rule_file" name={CLAUDE_MD} summary={summary} />,
+    );
+    const note = expectNoteOnce(container);
+    const cards = problemCards(container);
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no card');
+    expect(isBefore(note, card)).toBe(true);
+    expect(within(card).queryAllByRole('heading', { level: 2 }).map(seen)).toEqual(['Problem 1']);
+    expect(card.querySelector('pre')?.textContent).toBe('Run the tests before every commit.');
+    elementWithText(card, `Session ${S1}`);
+    expect(mainText(container)).not.toContain(S2);
+    for (const pre of Array.from(container.querySelectorAll('pre'))) {
+      expect(seen(pre), 'no empty pre').not.toBe('');
+    }
+  });
+
+  it('DET-28: a problem with an empty quote and an occurrence with text shows Quote: none.', () => {
+    const summary: ObjectSummary = {
+      name: 'alpha',
+      sessions: 1,
+      invocation: { missed: 1 },
+      execution: {},
+      graderFailed: 0,
+      problems: [
+        {
+          quote: '',
+          occurrences: [
+            {
+              sessionId: S1,
+              labels: ['missed'],
+              reason: 'The agent reviewed the plan without loading the Skill.',
+              evidence: [[3]],
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(<ObjectDetail kind="skill" name="alpha" summary={summary} />);
+    const cards = problemCards(container);
+    expect(cards).toHaveLength(1);
+    expect(textOf(cards[0] ?? container)).toContain('Quote: none.');
+    expect(container.querySelector('pre')).toBeNull();
+    expect(textOf(container)).toContain('The agent reviewed the plan without loading the Skill.');
+    expectNoNote(container, 'alpha');
+  });
+
+  it.each([
+    ...MOCK_REPORT.skills.map((s) => ['skill', s.name] as const),
+    ...MOCK_REPORT.subagents.map((s) => ['subagent', s.name] as const),
+    ...MOCK_REPORT.ruleFiles.map((r) => ['rule_file', r.path] as const),
+  ])('DET-29: no note for %s %s of the Mock Report, uploaded with text', (kind, name) => {
+    const summary =
+      kind === 'skill'
+        ? mockSkill(name)
+        : kind === 'subagent'
+          ? mockSubagent(name)
+          : mockRuleFile(name);
+    const { container } = render(<ObjectDetail kind={kind} name={name} summary={summary} />);
+    expectNoNote(container, name);
+    expect(problemCards(container)).toHaveLength(summary.problems.length);
+  });
+
+  it.each([
+    ['skill', 'archify'],
+    ['skill', 'tdd'],
+    ['subagent', 'Explore'],
+    ['rule_file', AGENTS_MD],
+  ] as const)(
+    'DET-30: results without text that hold no problem bring no note: %s %s',
+    (kind, name) => {
+      const withText =
+        kind === 'skill'
+          ? mockSkill(name)
+          : kind === 'subagent'
+            ? mockSubagent(name)
+            : mockRuleFile(name);
+      const shown = render(<ObjectDetail kind={kind} name={name} summary={withText} />);
+      const panelWithText = seen(panelOf(shown.container));
+      const badgesWithText = badgesIn(panelOf(shown.container));
+      cleanup();
+
+      const withoutText =
+        kind === 'skill'
+          ? skillOf(NO_TEXT_REPORT, name)
+          : kind === 'subagent'
+            ? subagentOf(NO_TEXT_REPORT, name)
+            : ruleFileOf(NO_TEXT_REPORT, name);
+      expect(withoutText.problems).toEqual([]);
+      const { container } = render(<ObjectDetail kind={kind} name={name} summary={withoutText} />);
+      expect(mainText(container)).toContain('No problems.');
+      expectNoNote(container, name);
+      expect(seen(panelOf(container))).toBe(panelWithText);
+      expect(badgesIn(panelOf(container))).toEqual(badgesWithText);
+    },
+  );
 });

@@ -185,3 +185,16 @@ export const MOCK_GRADE_OUTPUTS: GradeOutput[] = [
     limit: 400000,
   },
 ];
+
+/** MOCK_GRADE_OUTPUTS with their text as the daemon leaves it without consent
+ *  (docs/dev/security.md A06): reason '' on every result and instruction, an instruction's quote
+ *  '', no quote, cause or suggestion elsewhere, and /home/user/ in a Rule File path as ~/.
+ *  estimatedCostUsd is kept, so the cost lines still show. Skipped outputs unchanged. */
+export const MOCK_GRADE_OUTPUTS_WITHOUT_TEXT: GradeOutput[] = [];
+
+/** The mock Grader outputs of a test account: none for empty@example.com, the outputs without
+ *  text for no-consent@example.com, MOCK_GRADE_OUTPUTS for anyone else. */
+export function mockOutputsOf(email: string): GradeOutput[] {
+  void email;
+  throw new Error('not implemented');
+}
