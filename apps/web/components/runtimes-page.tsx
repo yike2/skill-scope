@@ -1,0 +1,339 @@
+'use client';
+
+import { InboxIcon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { GradingRequest, Runtime } from '../src/api.ts';
+import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
+import { GradingDialog } from './grading-dialog.tsx';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './ui/alert-dialog.tsx';
+import { Badge } from './ui/badge.tsx';
+import { Button } from './ui/button.tsx';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
+
+export const POLL_MS = 3000;
+
+const LOGIN_URL = '/login?next=%2Fruntimes';
+const HEAD = 'h-9 px-4 text-xs tracking-[0.08em] text-muted-foreground uppercase';
+const SECTION_HEAD = 'text-xs tracking-[0.08em] text-muted-foreground uppercase';
+const CELL = 'min-w-0 p-0 whitespace-normal md:px-4 md:py-2.5';
+const ROW =
+  'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-row-border px-4 py-2.5 hover:bg-transparent md:table-row md:p-0';
+const STATUS_TONE = {
+  waiting: 'neutral',
+  running: 'neutral',
+  done: 'good',
+  failed: 'bad',
+} as const;
+
+interface Lists {
+  runtimes: Runtime[];
+  requests: GradingRequest[];
+}
+
+function isOpen(request: GradingRequest): boolean {
+  return request.status === 'waiting' || request.status === 'running';
+}
+
+function Time({ iso }: { iso: string }) {
+  return (
+    <time dateTime={iso} className="text-muted-foreground tabular-nums">
+      {new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}
+    </time>
+  );
+}
+
+// Both lists, 'login' for a 401 on either, or 'failed'.
+async function fetchLists(): Promise<Lists | 'login' | 'failed'> {
+  try {
+    const [runtimes, requests] = await Promise.all([
+      fetch('/api/runtimes'),
+      fetch('/api/grading-requests'),
+    ]);
+    if (runtimes.status === 401 || requests.status === 401) return 'login';
+    if (!runtimes.ok || !requests.ok) return 'failed';
+    const [r, g] = (await Promise.all([runtimes.json(), requests.json()])) as [
+      { runtimes: Runtime[] },
+      { requests: GradingRequest[] },
+    ];
+    return { runtimes: r.runtimes, requests: g.requests };
+  } catch {
+    return 'failed';
+  }
+}
+
+// Revoke after a confirmation; the dialog stays open on an error.
+function RevokeButton({ runtime, onRevoked }: { runtime: Runtime; onRevoked: () => void }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  function change(next: boolean) {
+    setOpen(next);
+    setFailed(false);
+  }
+
+  async function revoke() {
+    setBusy(true);
+    setFailed(false);
+    let status: number | null;
+    try {
+      const response = await fetch(`/api/runtimes/${encodeURIComponent(runtime.id)}`, {
+        method: 'DELETE',
+      });
+      status = response.status;
+    } catch {
+      status = null;
+    }
+    setBusy(false);
+    if (status === 401) router.replace(LOGIN_URL);
+    else if (status === 204 || status === 404) {
+      setOpen(false);
+      onRevoked();
+    } else setFailed(true);
+  }
+
+  return (
+    <>
+      <Button variant="ghost" size="sm" onClick={() => change(true)}>
+        Revoke
+      </Button>
+      <AlertDialog open={open} onOpenChange={change}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-all">Revoke {runtime.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its token stops working, and a grading run waiting or running on it fails. Evaluation
+              Results it uploaded are kept.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {failed && (
+            <p role="alert" className="text-sm text-destructive">
+              Could not revoke the Runtime. Try again.
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={busy} onClick={() => void revoke()}>
+              Revoke
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function EmptyLine({ text }: { text: string }) {
+  return (
+    <Empty className="rounded-lg border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <InboxIcon aria-hidden />
+        </EmptyMedia>
+        <EmptyDescription>{text}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: () => void }) {
+  if (runtimes.length === 0) {
+    return <EmptyLine text="No Runtimes yet. Create one to connect a machine." />;
+  }
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <Table className="block md:table">
+        <TableHeader className="max-md:sr-only">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className={HEAD}>Name</TableHead>
+            <TableHead className={HEAD}>Status</TableHead>
+            <TableHead className={HEAD}>Created</TableHead>
+            <TableHead className={HEAD}>Last upload</TableHead>
+            <TableHead className={HEAD}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="block md:table-row-group">
+          {runtimes.map((runtime) => (
+            <TableRow key={runtime.id} className={ROW}>
+              <TableCell className={`${CELL} font-mono font-medium break-all`}>
+                {runtime.name}
+              </TableCell>
+              <TableCell className={`${CELL} col-start-2 row-start-1`}>
+                <Badge variant={runtime.online ? 'good' : 'neutral'}>
+                  {runtime.online ? 'online' : 'offline'}
+                </Badge>
+              </TableCell>
+              <TableCell className={`${CELL} col-span-2`}>
+                <span className="text-muted-foreground md:hidden">Created </span>
+                <Time iso={runtime.createdAt} />
+              </TableCell>
+              <TableCell className={`${CELL} col-span-2`}>
+                <span className="text-muted-foreground md:hidden">Last upload </span>
+                {runtime.lastUploadAt === null ? (
+                  <span className="text-muted-foreground">Never</span>
+                ) : (
+                  <Time iso={runtime.lastUploadAt} />
+                )}
+              </TableCell>
+              <TableCell className={`${CELL} col-span-2 md:text-right`}>
+                <div className="flex gap-2 md:justify-end">
+                  <GradingDialog runtime={runtime} onStarted={onChange} />
+                  <RevokeButton runtime={runtime} onRevoked={onChange} />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function Result({ request }: { request: GradingRequest }) {
+  if (request.status === 'done' && request.counts !== undefined) {
+    const { graded, skipped, failed, uploaded } = request.counts;
+    return (
+      <span className="tabular-nums">
+        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded`}
+      </span>
+    );
+  }
+  if (request.status === 'failed' && request.error !== undefined) {
+    return <span className="break-words">{request.error}</span>;
+  }
+  return (
+    <>
+      <span aria-hidden className="text-faint">
+        —
+      </span>
+      <span className="sr-only">None yet</span>
+    </>
+  );
+}
+
+function RequestsTable({ lists }: { lists: Lists }) {
+  if (lists.requests.length === 0) return <EmptyLine text="No grading requests yet." />;
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <Table className="block md:table">
+        <TableHeader className="max-md:sr-only">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className={HEAD}>Started</TableHead>
+            <TableHead className={HEAD}>Runtime</TableHead>
+            <TableHead className={HEAD}>Options</TableHead>
+            <TableHead className={HEAD}>Status</TableHead>
+            <TableHead className={HEAD}>Result</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="block md:table-row-group">
+          {lists.requests.map((request) => {
+            const name = lists.runtimes.find((r) => r.id === request.runtimeId)?.name;
+            const { model, days, skipChangedWithinMinutes, limit } = request.options;
+            return (
+              <TableRow key={request.id} className={ROW}>
+                <TableCell className={`${CELL} col-start-2 row-start-1 md:whitespace-nowrap`}>
+                  <Time iso={request.createdAt} />
+                </TableCell>
+                <TableCell className={`${CELL} col-span-2 font-mono break-all md:min-w-36`}>
+                  {name ?? <span className="font-sans text-muted-foreground">Revoked Runtime</span>}
+                </TableCell>
+                <TableCell className={`${CELL} col-span-2`}>
+                  <span className="break-all">{model}</span>
+                  {` · ${days} days · skip changed within ${skipChangedWithinMinutes} min · limit ${limit}`}
+                </TableCell>
+                <TableCell className={`${CELL} col-start-1 row-start-1`}>
+                  <Badge variant={STATUS_TONE[request.status]}>{request.status}</Badge>
+                </TableCell>
+                <TableCell className={`${CELL} col-span-2`}>
+                  <Result request={request} />
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+// The /runtimes page (docs/tech/web.md 1.7): the Runtimes and the latest grading requests, polled
+// every 3 seconds while a request is waiting or running. Every value is React text.
+export function RuntimesPage(): ReactNode {
+  const router = useRouter();
+  const [lists, setLists] = useState<Lists | null>(null);
+  const [failed, setFailed] = useState(false);
+  const latest = useRef(0);
+
+  // Only the latest load's answer applies; an older one that arrives late is dropped.
+  const load = useCallback(async () => {
+    const n = ++latest.current;
+    const outcome = await fetchLists();
+    if (n !== latest.current) return;
+    if (outcome === 'login') router.replace(LOGIN_URL);
+    else if (outcome === 'failed') setFailed(true);
+    else {
+      setLists(outcome);
+      setFailed(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const counter = latest;
+    void (async () => {
+      await load();
+    })();
+    // On leaving the page, drop any answer still in flight, so a late 401 cannot redirect.
+    return () => {
+      counter.current++;
+    };
+  }, [load]);
+
+  const open = lists?.requests.some(isOpen) ?? false;
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [open, load]);
+
+  if (lists === null && !failed) return null;
+  const reload = () => void load();
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4.5 p-4 md:px-8 md:py-6">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-lg font-semibold">Runtimes</h1>
+        <CreateRuntimeDialog onCreated={reload} />
+      </div>
+      {failed && (
+        <p role="alert" className="text-destructive">
+          Could not load the Runtimes. Try again.
+        </p>
+      )}
+      {lists !== null && (
+        <>
+          <section className="flex flex-col gap-2">
+            <h2 className={SECTION_HEAD}>Runtimes</h2>
+            <RuntimesTable runtimes={lists.runtimes} onChange={reload} />
+          </section>
+          <section className="flex flex-col gap-2">
+            <h2 className={SECTION_HEAD}>Grading requests</h2>
+            <RequestsTable lists={lists} />
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

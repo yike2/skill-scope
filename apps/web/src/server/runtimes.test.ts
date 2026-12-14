@@ -491,6 +491,20 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(await runtimeRows(user.id)).toEqual([]);
   });
 
+  it('RT-I-21: names with a control or format character answer 400 naming name and store no row', async () => {
+    const { user, cookie } = await account('rt-i-21');
+    for (const name of [
+      'made-up\u001b[31m',
+      'made-up\u200eruntime',
+      'made-up\u202eruntime',
+      'made-up\truntime',
+      'made-up\u007f',
+    ]) {
+      await expectError(await create(cookie, { name }), 400, 'bad_request', 'name');
+    }
+    expect(await runtimeRows(user.id)).toEqual([]);
+  });
+
   it('RT-I-06: other body keys are ignored; the given token does not authenticate', async () => {
     const { user, cookie } = await account('rt-i-06');
     const other = await account('rt-i-06-other');

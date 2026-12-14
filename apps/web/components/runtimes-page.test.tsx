@@ -1,0 +1,645 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
+import type { GradingRequest, Runtime } from '../src/api.ts';
+import { RuntimesPage } from './runtimes-page.tsx';
+
+const navigation = vi.hoisted(() => ({
+  router: { replace: (() => {}) as (url: string) => void },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation.router,
+  usePathname: () => '/runtimes',
+}));
+
+const RUNTIMES_URL = '/api/runtimes';
+const REQUESTS_URL = '/api/grading-requests';
+const LOGIN_URL = '/login?next=%2Fruntimes';
+const HTML = '<img src=x onerror=alert(1)>';
+const LOAD_ERROR = 'Could not load the Runtimes. Try again.';
+const REVOKE_ERROR = 'Could not revoke the Runtime. Try again.';
+const REVOKE_DESCRIPTION =
+  'Its token stops working, and a grading run waiting or running on it fails. Evaluation Results it uploaded are kept.';
+const NO_RUNTIMES = 'No Runtimes yet. Create one to connect a machine.';
+const NO_REQUESTS = 'No grading requests yet.';
+const TOKEN = `ssr_${'a'.repeat(43)}`;
+
+const WORK: Runtime = {
+  id: 'rt-1',
+  name: 'work-laptop',
+  online: true,
+  createdAt: '2026-12-05T09:00:00.000Z',
+  lastUploadAt: '2026-12-10T14:20:00.000Z',
+};
+const HOME: Runtime = {
+  id: 'rt-2',
+  name: 'home-desktop',
+  online: false,
+  createdAt: '2026-12-02T18:30:00.000Z',
+  lastUploadAt: null,
+};
+
+const NEW_RUNTIME: Runtime = {
+  id: 'rt-new',
+  name: 'new-laptop',
+  online: false,
+  createdAt: '2026-12-12T00:00:00.000Z',
+  lastUploadAt: null,
+};
+const OLD_RUNTIME: Runtime = { ...NEW_RUNTIME, id: 'rt-old', name: 'old-laptop' };
+
+function gradingRequest(
+  id: string,
+  status: GradingRequest['status'],
+  runtimeId: string | null,
+  extra: Partial<GradingRequest> = {},
+): GradingRequest {
+  return {
+    id,
+    runtimeId,
+    status,
+    options: { model: 'sonnet', days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+    createdAt: '2026-12-11T10:00:00.000Z',
+    finishedAt: null,
+    ...extra,
+  };
+}
+
+const WAITING = gradingRequest('gr-1', 'waiting', HOME.id);
+const RUNNING = gradingRequest('gr-2', 'running', HOME.id, {
+  options: { model: 'opus', days: 3, skipChangedWithinMinutes: 0, limit: 5 },
+  createdAt: '2026-12-11T09:55:00.000Z',
+});
+const DONE = gradingRequest('gr-3', 'done', WORK.id, {
+  createdAt: '2026-12-10T14:00:00.000Z',
+  finishedAt: '2026-12-10T14:20:00.000Z',
+  counts: { graded: 12, skipped: 3, failed: 1, uploaded: 15 },
+});
+const FAILED = gradingRequest('gr-4', 'failed', WORK.id, {
+  options: { model: 'haiku', days: 7, skipChangedWithinMinutes: 30, limit: 5 },
+  createdAt: '2026-12-09T08:00:00.000Z',
+  finishedAt: '2026-12-09T08:00:05.000Z',
+  error: 'Another grading run is using this database',
+});
+const CLOSED = [DONE, FAILED];
+
+type Handler = () => Promise<Response>;
+
+let replace: Mock<(url: string) => void>;
+let fetchMock: Mock<typeof fetch>;
+let runtimesHandler: Handler;
+let requestsHandler: Handler;
+let routes: Record<string, Handler>;
+
+function answer(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  } as Response;
+}
+
+function urlOf(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.pathname : input.url;
+}
+
+function failing(status: number): Handler {
+  return () =>
+    Promise.resolve(answer(status, { error: { code: 'x', message: `answered ${status}` } }));
+}
+
+const networkError: Handler = () => Promise.reject(new TypeError('Failed to fetch'));
+
+function deferred(): { handler: Handler; resolve: (response: Response) => void } {
+  let resolve: (response: Response) => void = () => {};
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
+  return { handler: () => promise, resolve };
+}
+
+/** What the two GETs answer from now on. */
+function serve(runtimes: Runtime[], requests: GradingRequest[]): void {
+  runtimesHandler = () => Promise.resolve(answer(200, { runtimes }));
+  requestsHandler = () => Promise.resolve(answer(200, { requests }));
+}
+
+beforeEach(() => {
+  replace = vi.fn<(url: string) => void>();
+  navigation.router = { replace };
+  serve([WORK, HOME], [WAITING, RUNNING, DONE, FAILED]);
+  routes = {};
+  fetchMock = vi.fn<typeof fetch>((input, init) => {
+    const key = `${init?.method ?? 'GET'} ${urlOf(input)}`;
+    if (key === `GET ${RUNTIMES_URL}`) return runtimesHandler();
+    if (key === `GET ${REQUESTS_URL}`) return requestsHandler();
+    const handler = routes[key];
+    return handler === undefined ? Promise.resolve(answer(599, null)) : handler();
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+// --- Helpers ---
+
+/** Fakes only the interval, so fetch promises, React and Radix still run. */
+function fakeInterval(): void {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+}
+
+/** Lets pending promises, effects and one real macrotask run, twice. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  }
+}
+
+async function advance(ms: number): Promise<void> {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  await settle();
+}
+
+function gets(url: string): number {
+  return fetchMock.mock.calls.filter(
+    ([input, init]) => (init?.method ?? 'GET') === 'GET' && urlOf(input) === url,
+  ).length;
+}
+
+function expectGets(count: number): void {
+  expect(gets(RUNTIMES_URL), 'GET /api/runtimes').toBe(count);
+  expect(gets(REQUESTS_URL), 'GET /api/grading-requests').toBe(count);
+}
+
+function calls(method: string): string[] {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method === method)
+    .map(([input]) => urlOf(input));
+}
+
+async function renderPage(): Promise<ReturnType<typeof render>> {
+  const rendered = render(<RuntimesPage />);
+  await settle();
+  return rendered;
+}
+
+function hasButton(row: Element, name: string): boolean {
+  return Array.from(row.querySelectorAll('button')).some((b) => b.textContent?.trim() === name);
+}
+
+/** Table rows with data cells; by DOM, so a modal dialog's aria-hidden does not hide them. */
+function dataRows(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('tr')).filter(
+    (row) => row.querySelector('td') !== null,
+  );
+}
+
+function runtimeRows(): HTMLElement[] {
+  return dataRows().filter((row) => hasButton(row, 'Revoke'));
+}
+
+function requestRows(): HTMLElement[] {
+  return dataRows().filter((row) => !hasButton(row, 'Revoke'));
+}
+
+function runtimeNames(): string[] {
+  return runtimeRows().map((row) => {
+    const found = [WORK, HOME, NEW_RUNTIME, OLD_RUNTIME].find(
+      (r) => within(row).queryAllByText(r.name, { exact: true }).length > 0,
+    );
+    return found?.name ?? row.textContent ?? '';
+  });
+}
+
+function runtimeRow(name: string): HTMLElement {
+  const found = runtimeRows().filter(
+    (row) => within(row).queryAllByText(name, { exact: true }).length > 0,
+  );
+  expect(found, `one Runtime row named ${name}`).toHaveLength(1);
+  const [row] = found;
+  if (row === undefined) throw new Error(`no Runtime row named ${name}`);
+  return row;
+}
+
+function requestRow(index: number): HTMLElement {
+  const row = requestRows()[index];
+  if (row === undefined) throw new Error(`no request row ${index}`);
+  return row;
+}
+
+function times(row: HTMLElement): (string | null)[] {
+  return Array.from(row.querySelectorAll('time')).map((t) => t.getAttribute('dateTime'));
+}
+
+function startButton(row: HTMLElement): HTMLButtonElement {
+  return within(row).getByRole<HTMLButtonElement>('button', { name: 'Start grading' });
+}
+
+function openRevoke(name: string): HTMLElement {
+  fireEvent.click(within(runtimeRow(name)).getByRole('button', { name: 'Revoke' }));
+  return screen.getByRole('alertdialog');
+}
+
+function confirmButton(): HTMLButtonElement {
+  return within(screen.getByRole('alertdialog')).getByRole<HTMLButtonElement>('button', {
+    name: 'Revoke',
+  });
+}
+
+describe('RuntimesPage', () => {
+  it('RTPAGE-01: both lists load on mount and nothing shows before they answer', async () => {
+    const runtimes = deferred();
+    const requests = deferred();
+    runtimesHandler = runtimes.handler;
+    requestsHandler = requests.handler;
+    render(<RuntimesPage />);
+    await settle();
+    expectGets(1);
+    expect(screen.queryAllByRole('heading')).toHaveLength(0);
+    expect(screen.queryAllByRole('table')).toHaveLength(0);
+    runtimes.resolve(answer(200, { runtimes: [WORK, HOME] }));
+    requests.resolve(answer(200, { requests: CLOSED }));
+    await settle();
+    expect(screen.getByRole('heading', { level: 1, name: 'Runtimes' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 2, name: 'Runtimes' })).toBeDefined();
+    expect(screen.getByRole('heading', { level: 2, name: 'Grading requests' })).toBeDefined();
+    expectGets(1);
+  });
+
+  it('RTPAGE-02: Runtime rows in the order answered with name, badge and times', async () => {
+    serve([HOME, WORK], CLOSED);
+    await renderPage();
+    expect(runtimeNames()).toEqual(['home-desktop', 'work-laptop']);
+    const work = runtimeRow('work-laptop');
+    expect(within(work).getByText('online', { exact: true })).toBeDefined();
+    expect(times(work)).toEqual([WORK.createdAt, WORK.lastUploadAt]);
+    const home = runtimeRow('home-desktop');
+    expect(within(home).getByText('offline', { exact: true })).toBeDefined();
+    expect(times(home)).toEqual([HOME.createdAt]);
+    expect(within(home).getByText('Never', { exact: true })).toBeDefined();
+    expect(within(work).queryByText('Never', { exact: true })).toBeNull();
+  });
+
+  it('RTPAGE-03: Start grading is enabled only on the online row; each row has Revoke', async () => {
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    expect(startButton(runtimeRow('work-laptop')).disabled).toBe(false);
+    expect(startButton(runtimeRow('home-desktop')).disabled).toBe(true);
+    for (const name of ['work-laptop', 'home-desktop']) {
+      expect(within(runtimeRow(name)).getAllByRole('button', { name: 'Revoke' })).toHaveLength(1);
+    }
+  });
+
+  it('RTPAGE-04: a name, an error and a model holding HTML show as text', async () => {
+    const htmlRuntime = { ...WORK, name: HTML };
+    serve(
+      [htmlRuntime],
+      [
+        gradingRequest('gr-html-1', 'failed', WORK.id, { error: HTML }),
+        gradingRequest('gr-html-2', 'done', WORK.id, {
+          options: { model: HTML, days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+          counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+        }),
+      ],
+    );
+    await renderPage();
+    expect(runtimeRow(HTML)).toBeDefined();
+    expect(requestRow(0).textContent ?? '').toContain(HTML);
+    expect(requestRow(1).textContent ?? '').toContain(HTML);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('RTPAGE-05: a 100-character name with no spaces sits in a break-all element', async () => {
+    const long = 'a'.repeat(100);
+    serve([{ ...WORK, name: long }], CLOSED);
+    await renderPage();
+    const [shown] = within(runtimeRow(long)).getAllByText(long, { exact: true });
+    if (shown === undefined) throw new Error('name not shown');
+    expect(shown.closest('.break-all')).not.toBeNull();
+  });
+
+  it('RTPAGE-06: request rows show status, result, options and the Runtime name', async () => {
+    serve([WORK, HOME], [WAITING, RUNNING, DONE, FAILED]);
+    await renderPage();
+    expect(requestRows()).toHaveLength(4);
+    const [waiting, running, done, failed] = [0, 1, 2, 3].map(requestRow) as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(within(waiting).getByText('waiting', { exact: true })).toBeDefined();
+    expect(within(running).getByText('running', { exact: true })).toBeDefined();
+    expect(within(done).getByText('done', { exact: true })).toBeDefined();
+    expect(within(failed).getByText('failed', { exact: true })).toBeDefined();
+    expect(done.textContent ?? '').toContain('12 graded, 3 skipped, 1 failed, 15 uploaded');
+    expect(failed.textContent ?? '').toContain('Another grading run is using this database');
+    expect(within(waiting).getByText('None yet')).toBeDefined();
+    expect(within(running).getByText('None yet')).toBeDefined();
+    expect(waiting.textContent ?? '').toContain(
+      'sonnet · 7 days · skip changed within 30 min · limit 20',
+    );
+    expect(running.textContent ?? '').toContain(
+      'opus · 3 days · skip changed within 0 min · limit 5',
+    );
+    expect(waiting.textContent ?? '').toContain('home-desktop');
+    expect(done.textContent ?? '').toContain('work-laptop');
+    expect(done.textContent ?? '').not.toContain('home-desktop');
+  });
+
+  it('RTPAGE-07: a revoked or unknown Runtime shows as Revoked Runtime', async () => {
+    serve(
+      [WORK],
+      [
+        gradingRequest('gr-null', 'failed', null, { error: 'Runtime revoked' }),
+        gradingRequest('gr-gone', 'done', 'rt-gone', {
+          counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+        }),
+      ],
+    );
+    await renderPage();
+    expect(requestRows()).toHaveLength(2);
+    for (const row of requestRows()) {
+      expect(row.textContent ?? '').toContain('Revoked Runtime');
+      expect(row.textContent ?? '').not.toContain('work-laptop');
+    }
+  });
+
+  it('RTPAGE-08: empty lists show both empty-state lines and the create button', async () => {
+    serve([], []);
+    await renderPage();
+    expect(screen.getByText(NO_RUNTIMES)).toBeDefined();
+    expect(screen.getByText(NO_REQUESTS)).toBeDefined();
+    expect(dataRows()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Create Runtime' })).toBeDefined();
+  });
+
+  it.each([
+    ['waiting', WAITING],
+    ['running', RUNNING],
+  ])('RTPAGE-09: with one %s request it polls every 3 s', async (_what, open) => {
+    fakeInterval();
+    serve([WORK, HOME], [open, DONE]);
+    await renderPage();
+    expectGets(1);
+    await advance(2999);
+    expectGets(1);
+    await advance(1);
+    expectGets(2);
+    await advance(3000);
+    expectGets(3);
+  });
+
+  it('RTPAGE-10: with only done and failed requests it does not poll', async () => {
+    fakeInterval();
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    await advance(10_000);
+    expectGets(1);
+  });
+
+  it('RTPAGE-11: polling stops when a poll answers no open request', async () => {
+    fakeInterval();
+    serve([WORK, HOME], [WAITING]);
+    await renderPage();
+    serve([WORK, HOME], [{ ...WAITING, status: 'done', counts: DONE.counts }]);
+    await advance(3000);
+    expectGets(2);
+    await advance(6000);
+    expectGets(2);
+  });
+
+  it('RTPAGE-12: unmounting stops polling', async () => {
+    fakeInterval();
+    serve([WORK, HOME], [WAITING]);
+    const { unmount } = await renderPage();
+    unmount();
+    await advance(10_000);
+    expectGets(1);
+  });
+
+  it.each([
+    ['a 500', failing(500)],
+    ['a network error', networkError],
+  ])('RTPAGE-13: a failed poll keeps the lists and keeps polling: %s', async (_what, failure) => {
+    fakeInterval();
+    serve([WORK, HOME], [WAITING, DONE]);
+    await renderPage();
+    runtimesHandler = failure;
+    await advance(3000);
+    expectGets(2);
+    expect(screen.getByRole('alert').textContent).toBe(LOAD_ERROR);
+    expect(runtimeNames()).toEqual(['work-laptop', 'home-desktop']);
+    expect(requestRows()).toHaveLength(2);
+    serve([WORK, HOME], [WAITING, DONE]);
+    await advance(3000);
+    expectGets(3);
+  });
+
+  it('RTPAGE-14: an older answer arriving after a newer one is dropped', async () => {
+    fakeInterval();
+    serve([WORK], [WAITING]);
+    await renderPage();
+    const heldRuntimes = deferred();
+    const heldRequests = deferred();
+    runtimesHandler = heldRuntimes.handler;
+    requestsHandler = heldRequests.handler;
+    await advance(3000);
+    expectGets(2);
+    serve([NEW_RUNTIME], [WAITING]);
+    await advance(3000);
+    expectGets(3);
+    expect(runtimeNames()).toEqual(['new-laptop']);
+    heldRuntimes.resolve(answer(200, { runtimes: [OLD_RUNTIME] }));
+    heldRequests.resolve(answer(200, { requests: [WAITING] }));
+    await settle();
+    expect(runtimeNames()).toEqual(['new-laptop']);
+    expect(screen.queryAllByText('old-laptop')).toHaveLength(0);
+  });
+
+  it('RTPAGE-15: an open grading dialog keeps its input across a poll', async () => {
+    fakeInterval();
+    serve([WORK, HOME], [WAITING]);
+    await renderPage();
+    fireEvent.click(startButton(runtimeRow('work-laptop')));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Model'), { target: { value: 'other' } });
+    fireEvent.change(within(dialog).getByLabelText('Model name'), {
+      target: { value: 'claude-sonnet-4-5' },
+    });
+    await advance(3000);
+    expectGets(2);
+    const still = screen.getByRole('dialog');
+    expect(within(still).getByLabelText<HTMLInputElement>('Model name').value).toBe(
+      'claude-sonnet-4-5',
+    );
+  });
+
+  it.each([
+    ['/api/runtimes', 'runtimes'],
+    ['/api/grading-requests', 'requests'],
+  ] as const)('RTPAGE-16: a 401 from %s on the first load goes to login', async (_url, which) => {
+    if (which === 'runtimes') runtimesHandler = failing(401);
+    else requestsHandler = failing(401);
+    await renderPage();
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(LOGIN_URL);
+    });
+  });
+
+  it('RTPAGE-17: a 401 on a poll goes to login', async () => {
+    fakeInterval();
+    serve([WORK, HOME], [WAITING]);
+    await renderPage();
+    expect(replace).not.toHaveBeenCalled();
+    requestsHandler = failing(401);
+    await advance(3000);
+    expect(replace).toHaveBeenCalledWith(LOGIN_URL);
+  });
+
+  it.each([
+    ['/api/runtimes answers 500', 'runtimes'],
+    ['/api/grading-requests answers 500', 'requests'],
+    ['fetch rejects', 'network'],
+  ] as const)(
+    'RTPAGE-18: a failed first load shows the alert and no table: %s',
+    async (_what, kind) => {
+      if (kind === 'runtimes') runtimesHandler = failing(500);
+      if (kind === 'requests') requestsHandler = failing(500);
+      if (kind === 'network') {
+        runtimesHandler = networkError;
+        requestsHandler = networkError;
+      }
+      await renderPage();
+      expect(screen.getByRole('alert').textContent).toBe(LOAD_ERROR);
+      expect(screen.queryAllByRole('table')).toHaveLength(0);
+      expect(screen.queryByText(NO_RUNTIMES)).toBeNull();
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it('RTPAGE-19: Revoke asks first, names the Runtime as text, and Cancel sends nothing', async () => {
+    for (const name of ['work-laptop', HTML]) {
+      serve([{ ...WORK, name }, HOME], CLOSED);
+      await renderPage();
+      const confirm = openRevoke(name);
+      expect(within(confirm).getByRole('heading', { name: `Revoke ${name}?` })).toBeDefined();
+      expect(within(confirm).getByText(REVOKE_DESCRIPTION)).toBeDefined();
+      expect(document.querySelector('img')).toBeNull();
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+      expect(calls('DELETE')).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('RTPAGE-20: confirming sends the DELETE, waits with the button disabled, then 204 closes and reloads', async () => {
+    const slashed = { ...WORK, id: 'rt/9', name: 'slash-laptop' };
+    const pending = deferred();
+    routes['DELETE /api/runtimes/rt%2F9'] = pending.handler;
+    serve([slashed, HOME], CLOSED);
+    await renderPage();
+    openRevoke('slash-laptop');
+    fireEvent.click(confirmButton());
+    await settle();
+    expect(calls('DELETE')).toEqual(['/api/runtimes/rt%2F9']);
+    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+    expect(confirmButton().disabled).toBe(true);
+    serve([HOME], CLOSED);
+    pending.resolve(answer(204, null));
+    await settle();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expectGets(2);
+    expect(runtimeNames()).toEqual(['home-desktop']);
+  });
+
+  it('RTPAGE-21: a 404 to the revoke also closes and reloads', async () => {
+    routes['DELETE /api/runtimes/rt-1'] = failing(404);
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    openRevoke('work-laptop');
+    fireEvent.click(confirmButton());
+    await settle();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expectGets(2);
+  });
+
+  it.each([
+    ['a 500', failing(500)],
+    ['a network error', networkError],
+  ])(
+    'RTPAGE-22: a failed revoke keeps the dialog open with a message: %s',
+    async (_what, failure) => {
+      routes['DELETE /api/runtimes/rt-1'] = failure;
+      serve([WORK, HOME], CLOSED);
+      await renderPage();
+      openRevoke('work-laptop');
+      fireEvent.click(confirmButton());
+      await settle();
+      const confirm = screen.getByRole('alertdialog');
+      expect(within(confirm).getByRole('alert').textContent).toBe(REVOKE_ERROR);
+      expectGets(1);
+    },
+  );
+
+  it('RTPAGE-23: a 401 to the revoke goes to login', async () => {
+    routes['DELETE /api/runtimes/rt-1'] = failing(401);
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    openRevoke('work-laptop');
+    fireEvent.click(confirmButton());
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(LOGIN_URL);
+    });
+  });
+
+  it('RTPAGE-24: after a start, both lists reload once and the new request shows', async () => {
+    const started = gradingRequest('gr-new', 'waiting', WORK.id, {
+      options: { model: 'sonnet', days: 2, skipChangedWithinMinutes: 30, limit: 20 },
+      createdAt: '2026-12-12T00:00:00.000Z',
+    });
+    routes['POST /api/runtimes/rt-1/grading-requests'] = () =>
+      Promise.resolve(answer(202, { request: started }));
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    fireEvent.click(startButton(runtimeRow('work-laptop')));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Model'), { target: { value: 'sonnet' } });
+    serve([WORK, HOME], [started, ...CLOSED]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expectGets(2);
+    expect(requestRows()).toHaveLength(3);
+    expect(requestRow(0).textContent ?? '').toContain('sonnet · 2 days');
+  });
+
+  it('RTPAGE-25: after a create, both lists reload once and the new Runtime shows', async () => {
+    routes['POST /api/runtimes'] = () =>
+      Promise.resolve(answer(201, { runtime: NEW_RUNTIME, token: TOKEN }));
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Runtime' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'new-laptop' } });
+    serve([NEW_RUNTIME, WORK, HOME], CLOSED);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await settle();
+    expect(within(screen.getByRole('dialog')).getByText(TOKEN)).toBeDefined();
+    expectGets(2);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(runtimeNames()).toEqual(['new-laptop', 'work-laptop', 'home-desktop']);
+    expectGets(2);
+  });
+});

@@ -16,9 +16,9 @@ import {
   markDone,
   markFailed,
   markStarted,
-  readGradingOptions,
   startGradingRequest,
 } from './grading-requests.ts';
+import { checkGradingOptions } from '../grading-options.ts';
 import { createRuntime, revokeRuntime, runtimeSockets } from './runtimes.ts';
 import type { RuntimeSocket } from './runtimes.ts';
 import {
@@ -182,10 +182,10 @@ function addEntry(runtimeId: string, readyState = OPEN, sendError?: Error): Stub
   return entry;
 }
 
-/** readGradingOptions refused the body with a message naming `field` and not holding `hidden`. */
+/** checkGradingOptions refused the body with a message naming `field` and not holding `hidden`. */
 function expectRefused(body: Record<string, unknown>, field: string, hidden?: string): void {
   const label = inspect(body);
-  const answer = readGradingOptions(body);
+  const answer = checkGradingOptions(body);
   expect(typeof answer, label).toBe('string');
   expect(answer, label).toContain(field);
   if (hidden !== undefined) expect(answer, label).not.toContain(hidden);
@@ -249,18 +249,18 @@ describe('unit (no DB)', () => {
     await closeDb();
   });
 
-  // readGradingOptions
+  // checkGradingOptions
 
   it('GR-U-01: only a model answers the four options with the defaults', () => {
-    expect(readGradingOptions({ model: MODEL })).toEqual(DEFAULTS);
+    expect(checkGradingOptions({ model: MODEL })).toEqual(DEFAULTS);
   });
 
   it('GR-U-02: each number at its lower edge and at Number.MAX_SAFE_INTEGER is answered as given', () => {
     const lower = { model: MODEL, days: 1, skipChangedWithinMinutes: 0, limit: 1 };
-    expect(readGradingOptions(lower)).toEqual(lower);
+    expect(checkGradingOptions(lower)).toEqual(lower);
     const max = Number.MAX_SAFE_INTEGER;
     for (const field of ['days', 'skipChangedWithinMinutes', 'limit']) {
-      expect(readGradingOptions({ model: MODEL, [field]: max }), field).toEqual({
+      expect(checkGradingOptions({ model: MODEL, [field]: max }), field).toEqual({
         ...DEFAULTS,
         [field]: max,
       });
@@ -277,7 +277,7 @@ describe('unit (no DB)', () => {
       'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-',
     ];
     for (const model of models) {
-      expect(readGradingOptions({ model }), model).toEqual({ ...DEFAULTS, model });
+      expect(checkGradingOptions({ model }), model).toEqual({ ...DEFAULTS, model });
     }
   });
 
@@ -287,7 +287,7 @@ describe('unit (no DB)', () => {
         '"__proto__":{"polluted":true}}',
     ) as Record<string, unknown>;
     expect(Object.hasOwn(body, '__proto__')).toBe(true);
-    const answer = readGradingOptions(body);
+    const answer = checkGradingOptions(body);
     expect(typeof answer).toBe('object');
     expect(Object.keys(answer).sort()).toEqual(OPTION_KEYS);
     expect(answer).toEqual({ ...DEFAULTS, days: 3 });
@@ -320,13 +320,13 @@ describe('unit (no DB)', () => {
   });
 
   it('GR-U-09: checking stops at the first failing field: model, days, skipChangedWithinMinutes, limit', () => {
-    const first = readGradingOptions({ model: '-rf', limit: 0 });
+    const first = checkGradingOptions({ model: '-rf', limit: 0 });
     expect(first).toContain('model');
     expect(first).not.toContain('limit');
-    const second = readGradingOptions({ model: MODEL, days: 0, limit: 0 });
+    const second = checkGradingOptions({ model: MODEL, days: 0, limit: 0 });
     expect(second).toContain('days');
     expect(second).not.toContain('limit');
-    const third = readGradingOptions({ model: MODEL, skipChangedWithinMinutes: -1, limit: 0 });
+    const third = checkGradingOptions({ model: MODEL, skipChangedWithinMinutes: -1, limit: 0 });
     expect(third).toContain('skipChangedWithinMinutes');
     expect(third).not.toContain('limit');
   });

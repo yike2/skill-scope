@@ -1,0 +1,348 @@
+// @vitest-environment jsdom
+import { inspect } from 'node:util';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
+import type { Runtime } from '../src/api.ts';
+import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
+
+const navigation = vi.hoisted(() => ({
+  router: { replace: (() => {}) as (url: string) => void },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => navigation.router,
+}));
+
+const CREATE_URL = '/api/runtimes';
+const LOGIN_URL = '/login?next=%2Fruntimes';
+const TOKEN = `ssr_${'T0kenPart_-'.repeat(4).slice(0, 43)}`;
+const COMMAND = 'pnpm skill-scope connect --server http://localhost:3000';
+const HTML = '<img src=x onerror=alert(1)>';
+const ERROR = 'Something went wrong. Try again.';
+const ONCE = 'Copy this token now. It is shown only once.';
+const PASTE = 'Paste the token when it asks for it.';
+const COPIED = 'Copied.';
+const COPY_FAILED = 'Could not copy. Select the token and copy it.';
+const RUNTIME: Runtime = {
+  id: '0d1e2f30-4a5b-4c6d-8e7f-9a0b1c2d3e4f',
+  name: 'work-laptop',
+  online: false,
+  createdAt: '2026-12-12T00:00:00.000Z',
+  lastUploadAt: null,
+};
+
+type Handler = () => Promise<Response>;
+type CloseWay = 'Done' | 'Escape' | 'the close button' | 'a click outside';
+
+let replace: Mock<(url: string) => void>;
+let onCreated: Mock<() => void>;
+let fetchMock: Mock<typeof fetch>;
+let createHandler: Handler;
+let writeText: Mock<(text: string) => Promise<void>>;
+
+function answer(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  } as Response;
+}
+
+function urlOf(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.pathname : input.url;
+}
+
+const createdAnswer: Handler = () =>
+  Promise.resolve(answer(201, { runtime: RUNTIME, token: TOKEN }));
+
+function failing(status: number, code = 'x', message = `answered ${status}`): Handler {
+  return () => Promise.resolve(answer(status, { error: { code, message } }));
+}
+
+const networkError: Handler = () => Promise.reject(new TypeError('Failed to fetch'));
+
+function deferred(): { handler: Handler; resolve: (response: Response) => void } {
+  let resolve: (response: Response) => void = () => {};
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
+  return { handler: () => promise, resolve };
+}
+
+function setClipboard(value: unknown): void {
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
+}
+
+beforeEach(() => {
+  replace = vi.fn<(url: string) => void>();
+  navigation.router = { replace };
+  onCreated = vi.fn<() => void>();
+  createHandler = createdAnswer;
+  fetchMock = vi.fn<typeof fetch>((input, init) => {
+    if (init?.method === 'POST' && urlOf(input) === CREATE_URL) return createHandler();
+    return Promise.resolve(answer(599, null));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+  setClipboard({ writeText });
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, 'clipboard');
+});
+
+/** Lets pending promises and effects run. */
+async function flush(): Promise<void> {
+  await act(async () => {});
+}
+
+/** Lets a macrotask run, so Radix registers its outside-pointer listener (it closes on the click after the pointer down). */
+async function nextTask(): Promise<void> {
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
+function renderDialog(): void {
+  render(<CreateRuntimeDialog onCreated={onCreated} />);
+}
+
+function open(): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: 'Create Runtime' }));
+  return screen.getByRole('dialog');
+}
+
+function dialog(): HTMLElement {
+  return screen.getByRole('dialog');
+}
+
+function nameField(): HTMLInputElement {
+  return within(dialog()).getByLabelText<HTMLInputElement>('Name');
+}
+
+function submit(name: string): void {
+  fireEvent.change(nameField(), { target: { value: name } });
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Create' }));
+}
+
+function createCalls(): RequestInit[] {
+  return fetchMock.mock.calls
+    .filter(([input, init]) => init?.method === 'POST' && urlOf(input) === CREATE_URL)
+    .map(([, init]) => init ?? {});
+}
+
+function sentBody(): unknown {
+  const [call] = createCalls();
+  if (call === undefined) throw new Error('no create request');
+  return JSON.parse(String(call.body));
+}
+
+/** The text of an element's own text nodes, not its children's. */
+function ownText(el: Element): string {
+  return Array.from(el.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((node) => node.textContent ?? '')
+    .join('');
+}
+
+function codeWithText(text: string): HTMLElement | undefined {
+  return Array.from(document.querySelectorAll<HTMLElement>('code')).find(
+    (el) => el.textContent === text,
+  );
+}
+
+async function createdStep(): Promise<void> {
+  renderDialog();
+  open();
+  submit('work-laptop');
+  await within(dialog()).findByText(TOKEN);
+}
+
+async function closeBy(way: CloseWay): Promise<void> {
+  if (way === 'Done') {
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Done' }));
+  } else if (way === 'Escape') {
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+  } else if (way === 'the close button') {
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+  } else {
+    await nextTask();
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+  }
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+}
+
+describe('CreateRuntimeDialog', () => {
+  it('CRDLG-01: the trigger opens the form with an empty Name and its hint', () => {
+    renderDialog();
+    const shown = open();
+    expect(within(shown).getByRole('heading', { name: 'Create Runtime' })).toBeDefined();
+    expect(nameField().value).toBe('');
+    expect(within(shown).getByText('1 to 100 characters, such as work-laptop.')).toBeDefined();
+  });
+
+  it('CRDLG-02: Create posts the name as typed; Create is disabled while pending', async () => {
+    const pending = deferred();
+    createHandler = pending.handler;
+    renderDialog();
+    open();
+    submit('  work-laptop  ');
+    await flush();
+    expect(createCalls()).toHaveLength(1);
+    expect(sentBody()).toStrictEqual({ name: '  work-laptop  ' });
+    expect(
+      within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Create' }).disabled,
+    ).toBe(true);
+    pending.resolve(answer(201, { runtime: RUNTIME, token: TOKEN }));
+    await flush();
+  });
+
+  it('CRDLG-03: after 201 the token, the command and the notes show; onCreated is called once', async () => {
+    await createdStep();
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    const shown = dialog();
+    expect(within(shown).getByText(ONCE)).toBeDefined();
+    expect(within(shown).getByText(PASTE)).toBeDefined();
+    expect(codeWithText(TOKEN), 'the token in a code element').toBeDefined();
+    expect(codeWithText(COMMAND), 'the command in a code element').toBeDefined();
+    expect(codeWithText(TOKEN)).not.toBe(codeWithText(COMMAND));
+  });
+
+  it('CRDLG-04: the token is shown apart from the command', async () => {
+    await createdStep();
+    const command = codeWithText(COMMAND);
+    if (command === undefined) throw new Error('no command element');
+    expect(command.textContent ?? '').not.toContain(TOKEN);
+    const holders = Array.from(document.body.querySelectorAll('*')).filter((el) =>
+      ownText(el).includes(TOKEN),
+    );
+    expect(holders).toHaveLength(1);
+  });
+
+  it('CRDLG-05: Copy token writes the token to the clipboard and shows Copied.', async () => {
+    await createdStep();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Copy token' }));
+    expect(await within(dialog()).findByText(COPIED)).toBeDefined();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(TOKEN);
+  });
+
+  it.each([
+    ['writeText rejects', 'reject'],
+    ['no navigator.clipboard', 'missing'],
+  ] as const)('CRDLG-06: a failed copy shows the fallback text: %s', async (_what, kind) => {
+    if (kind === 'reject') {
+      writeText.mockImplementation(() => Promise.reject(new Error('denied')));
+    } else {
+      setClipboard(undefined);
+    }
+    await createdStep();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Copy token' }));
+    expect(await within(dialog()).findByText(COPY_FAILED)).toBeDefined();
+    expect(within(dialog()).queryByText(COPIED)).toBeNull();
+  });
+
+  it('CRDLG-07: while the create is pending the dialog cannot be closed', async () => {
+    const pending = deferred();
+    createHandler = pending.handler;
+    renderDialog();
+    open();
+    submit('work-laptop');
+    await flush();
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    const close = within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Close' });
+    expect(close.disabled).toBe(true);
+    fireEvent.click(close);
+    await flush();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    await nextTask();
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    await flush();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    pending.resolve(answer(201, { runtime: RUNTIME, token: TOKEN }));
+    expect(await within(dialog()).findByText(TOKEN)).toBeDefined();
+  });
+
+  it.each<CloseWay>(['Done', 'Escape', 'the close button', 'a click outside'])(
+    'CRDLG-08: closing clears the token: %s',
+    async (way) => {
+      await createdStep();
+      await closeBy(way);
+      expect(document.body.textContent ?? '').not.toContain(TOKEN);
+      open();
+      expect(nameField().value).toBe('');
+      expect(document.body.textContent ?? '').not.toContain(TOKEN);
+      expect(within(dialog()).queryByRole('button', { name: 'Copy token' })).toBeNull();
+    },
+  );
+
+  it('CRDLG-09: a 400 shows the answer’s message as text and stays on the form', async () => {
+    for (const [name, message] of [
+      ['', 'The name must be 1 to 100 characters after trimming'],
+      ['work-laptop', HTML],
+    ] as const) {
+      fetchMock.mockClear();
+      createHandler = failing(400, 'bad_request', message);
+      renderDialog();
+      open();
+      submit(name);
+      await flush();
+      expect(sentBody()).toStrictEqual({ name });
+      expect(within(dialog()).getByRole('alert').textContent).toBe(message);
+      expect(document.querySelector('img')).toBeNull();
+      expect(nameField()).toBeDefined();
+      expect(onCreated).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['a 500', failing(500)],
+    ['a network error', networkError],
+  ])('CRDLG-10: %s shows the generic error and stays on the form', async (_what, handler) => {
+    createHandler = handler;
+    renderDialog();
+    open();
+    submit('work-laptop');
+    await flush();
+    expect(within(dialog()).getByRole('alert').textContent).toBe(ERROR);
+    expect(nameField()).toBeDefined();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('CRDLG-11: a 401 goes to the login page and does not call onCreated', async () => {
+    createHandler = failing(401, 'unauthorized', 'Not logged in');
+    renderDialog();
+    open();
+    submit('work-laptop');
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(LOGIN_URL);
+    });
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('CRDLG-12: the token is never written to storage, the URL or the console', async () => {
+    const methods = ['log', 'info', 'warn', 'error', 'debug'] as const;
+    const spies = methods.map((method) => vi.spyOn(console, method));
+    await createdStep();
+    await closeBy('Done');
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(window.location.href).not.toContain(TOKEN);
+    for (const spy of spies) {
+      const printed = spy.mock.calls.flat().map((arg) => inspect(arg, { depth: null }));
+      for (const text of printed) expect(text).not.toContain(TOKEN);
+    }
+  });
+});

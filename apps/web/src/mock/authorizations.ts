@@ -9,6 +9,7 @@ import type {
   TokenPoll,
   User,
 } from '../api.ts';
+import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { USER_CODE_ALPHABET, normaliseUserCode } from '../user-code.ts';
 import { badRequest, inProduction, notFound, readObject, requireUser } from './auth.ts';
 
@@ -42,8 +43,6 @@ const state: MockAuthorizationsState = (store.skillScopeMockAuthorizations ??= {
 
 const EXPIRES_IN = 600; // seconds
 const INTERVAL = 5; // seconds
-const MAX_NAME = 100;
-const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
 
 function randomCode(): string {
   return randomBytes(32).toString('base64url');
@@ -85,14 +84,8 @@ export async function createAuthorization(request: NextRequest): Promise<NextRes
   if (inProduction()) return notFound();
   const body = await readObject(request);
   if (body instanceof NextResponse) return body;
-  if (typeof body.name !== 'string') return badRequest('The name must be a string');
-  const name = body.name.trim();
-  if (name.length < 1 || name.length > MAX_NAME) {
-    return badRequest(`The name must be 1 to ${MAX_NAME} characters`);
-  }
-  if (CONTROL_OR_FORMAT.test(name)) {
-    return badRequest('The name must not hold control or format characters');
-  }
+  const name = checkRuntimeName(body.name);
+  if (name === null) return badRequest(RUNTIME_NAME_RULE);
   const created: MockAuthorization = {
     deviceCode: randomCode(),
     userCode: newUserCode(),

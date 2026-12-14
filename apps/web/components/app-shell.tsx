@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { ListIcon, LogOutIcon, SearchIcon } from 'lucide-react';
+import { ListIcon, LogOutIcon, SearchIcon, ServerIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -35,12 +35,14 @@ function isResultsPage(pathname: string): boolean {
 function ignore(): void {}
 
 // The app shell of the signed-in pages (web-design skill, rule 7): the sidebar with the product
-// name, Evaluation Results, the theme switch, the user's email and Log out. The email is React text.
+// name, Evaluation Results and Runtimes, the theme switch, the user's email and Log out. The email
+// is React text.
 export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const router = useRouter();
   const pathname = usePathname();
   const [email, setEmail] = useState('');
   const active = isResultsPage(pathname);
+  const runtimesActive = pathname === '/runtimes';
 
   useEffect(() => {
     void (async () => {
@@ -90,6 +92,18 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
                   <Link href="/results" aria-current={active ? 'page' : undefined}>
                     <ListIcon aria-hidden />
                     <span>Evaluation Results</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={runtimesActive}
+                  className={cn(!runtimesActive && 'text-muted-foreground')}
+                >
+                  <Link href="/runtimes" aria-current={runtimesActive ? 'page' : undefined}>
+                    <ServerIcon aria-hidden />
+                    <span>Runtimes</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
