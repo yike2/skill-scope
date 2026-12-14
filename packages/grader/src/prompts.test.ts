@@ -177,6 +177,23 @@ describe('quotes and reloaded Rule Files', () => {
   });
 });
 
+describe('Session content in written text', () => {
+  it('T3.15 asks in the Answer section to keep Session content out of reason, cause and suggestion', () => {
+    const rule =
+      '- In "reason", "cause" and both "suggestion" fields, leave out what only the Session shows: its code, file paths, personal names, email addresses, URLs, secrets such as keys, tokens and passwords, and the user\'s own words. Refer to it by its pointer instead. You may write the names of the Skill, Subagent or Rule File and wording from their own text.';
+    expect(SYSTEM_PROMPT).toContain(rule);
+    expect(SYSTEM_PROMPT.indexOf('Answer:')).toBeGreaterThanOrEqual(0);
+    expect(SYSTEM_PROMPT.indexOf(rule)).toBeGreaterThan(SYSTEM_PROMPT.indexOf('Answer:'));
+    // The narrower bullet on "reason" stays.
+    expect(SYSTEM_PROMPT).toContain('Cite pointers instead of copying Session text.');
+  });
+
+  it('T3.16 changes promptVersion from the version before that rule', () => {
+    expect(promptVersion).toMatch(/^[0-9a-f]{12}$/);
+    expect(promptVersion).not.toBe('0df712c74115');
+  });
+});
+
 describe('fill', () => {
   it('T3.3 inserts values as is, in one pass', () => {
     const value = 'Session text with {{session}} and {{unknown}} in it.';

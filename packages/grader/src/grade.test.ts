@@ -1391,3 +1391,181 @@ describe('estimated cost', () => {
     expect(a.results).toEqual(b.results);
   });
 });
+
+describe('masking', () => {
+  // The planted key is built at runtime so no key prefix literal appears in the source.
+  const KEY = ['s', 'k-'].join('') + 'a'.repeat(40);
+  const planted = (label: string): string => `${label} me@example.com and ${KEY}.`;
+  const masked = (label: string): string => `${label} **** and ****.`;
+
+  /** The quote, cause and suggestion of a problem, each written by `write`. */
+  function problem(label: string, write: (label: string) => string) {
+    return {
+      quote: write(`${label} quote`),
+      cause: write(`${label} cause`),
+      suggestion: { change: write(`${label} change`), reason: write(`${label} why`) },
+    };
+  }
+
+  it('T6.35 masks a planted email and key in every text field of each call kind and nothing else', async () => {
+    const model = fakeModel((request) => {
+      switch (kindOf(request)) {
+        case 'skill': {
+          const name = subject(request, [ALPHA.name, BETA.name]);
+          return respond({
+            reason: planted('Skill reason'),
+            invocation: 'used_as_needed',
+            execution: 'not_followed',
+            evidence: [[name === ALPHA.name ? 6 : 4]],
+            ...problem('Skill', planted),
+          });
+        }
+        case 'subagent':
+          return respond({
+            reason: planted('Subagent reason'),
+            invocation: 'used_as_needed',
+            execution: 'done_poorly',
+            evidence: [[3]],
+            ...problem('Subagent', planted),
+          });
+        case 'unused':
+          return respond({
+            items: [
+              {
+                kind: 'skill',
+                name: GAMMA.name,
+                reason: planted('Unused reason'),
+                invocation: 'missed',
+                evidence: [[5]],
+                ...problem('Unused', planted),
+              },
+              {
+                kind: 'subagent',
+                name: AGENT_Y.name,
+                reason: planted('Idle reason'),
+                invocation: 'not_relevant',
+                evidence: [],
+              },
+            ],
+          });
+        case 'rule_file':
+          return respond({
+            reason: planted('Rule reason'),
+            instructions: [
+              {
+                quote: planted('Rule quote'),
+                reason: planted('Rule instruction'),
+                adherence: 'violated',
+                evidence: [[1]],
+                cause: planted('Rule cause'),
+                suggestion: { change: planted('Rule change'), reason: planted('Rule why') },
+              },
+            ],
+          });
+      }
+    });
+
+    const output = graded(await grade(ccSession(), { model: MODEL, callModel: model.callModel }));
+
+    const skill = (name: string, at: number) => ({
+      target: { kind: 'skill', name },
+      reason: masked('Skill reason'),
+      invocation: 'used_as_needed',
+      execution: 'not_followed',
+      evidence: [[at]],
+      ...problem('Skill', masked),
+    });
+    const rule = (target: (typeof CC_TARGETS)[number]) => ({
+      target,
+      reason: masked('Rule reason'),
+      instructions: [
+        {
+          quote: masked('Rule quote'),
+          reason: masked('Rule instruction'),
+          adherence: 'violated',
+          evidence: [[1]],
+          cause: masked('Rule cause'),
+          suggestion: { change: masked('Rule change'), reason: masked('Rule why') },
+        },
+      ],
+    });
+    expect(output.results).toStrictEqual([
+      skill(ALPHA.name, 6),
+      skill(BETA.name, 4),
+      {
+        target: { kind: 'subagent', name: AGENT_X.name },
+        reason: masked('Subagent reason'),
+        invocation: 'used_as_needed',
+        execution: 'done_poorly',
+        evidence: [[3]],
+        ...problem('Subagent', masked),
+      },
+      {
+        target: { kind: 'skill', name: GAMMA.name },
+        reason: masked('Unused reason'),
+        invocation: 'missed',
+        evidence: [[5]],
+        ...problem('Unused', masked),
+      },
+      {
+        target: { kind: 'subagent', name: AGENT_Y.name },
+        reason: masked('Idle reason'),
+        invocation: 'not_relevant',
+        evidence: [],
+      },
+      rule(CC_TARGETS[5]!),
+      rule(CC_TARGETS[6]!),
+    ]);
+    const calls = model.requests.length;
+    expect(calls).toBe(6);
+    expect(output.sessionId).toBe('session-1');
+    expect(output.grader).toStrictEqual({ model: MODEL, promptVersion });
+    expect(output.usage).toStrictEqual([
+      { model: 'fake-model', input: 3 * calls, output: 2 * calls, cacheRead: calls, cacheWrite: 0 },
+    ]);
+    expect(output.estimatedCostUsd).toBe(0);
+  });
+
+  it('T6.36 masks a valid result and keeps the fixed reason and failure of grader_failed results', async () => {
+    const s = session(
+      [
+        user('Go.'),
+        call('Skill', { input: { skill: ALPHA.name } }),
+        call('Skill', { input: { skill: BETA.name } }),
+        spawn(AGENT_X.name, session([user('Sub.', true)])),
+      ],
+      {
+        ruleFiles: [load(CLAUDE_MD, 'Always run the linter.', 0)],
+        skillInvocations: [invoked(ALPHA.name, 1), invoked(BETA.name, 2)],
+      },
+    );
+    const model = fakeModel((request) => {
+      const kind = kindOf(request);
+      if (kind === 'subagent' || kind === 'rule_file') throw new Error('model call failed');
+      if (subject(request, [ALPHA.name, BETA.name]) === ALPHA.name) {
+        return respond({
+          reason: planted('Valid reason'),
+          invocation: 'used_as_needed',
+          execution: 'followed',
+          evidence: [[1]],
+        });
+      }
+      return respond({ reason: planted('Invalid reason'), invocation: 'bogus', note: KEY });
+    });
+
+    const output = graded(await grade(s, { model: MODEL, callModel: model.callModel }));
+
+    expect(output.results.slice(1)).toStrictEqual([
+      failedUsed('skill', BETA.name, 'invocation: not an allowed label'),
+      failedUsed('subagent', AGENT_X.name, CALL_FAILED),
+      failedRule(CLAUDE_MD, 'Always run the linter.', CALL_FAILED),
+    ]);
+    expect(output.results[0]).toStrictEqual({
+      target: { kind: 'skill', name: ALPHA.name },
+      reason: masked('Valid reason'),
+      invocation: 'used_as_needed',
+      execution: 'followed',
+      evidence: [[1]],
+    });
+  });
+});
