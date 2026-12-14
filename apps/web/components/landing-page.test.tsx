@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildReport } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -24,7 +26,7 @@ const OPEN_RESULTS = 'Open Evaluation Results';
 /** `engines.node` of the root package.json without its `>=`, such as `22.22.2`. */
 function nodeVersion(): string {
   const { engines } = JSON.parse(
-    readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
+    readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../package.json'), 'utf8'),
   ) as { engines?: { node?: unknown } };
   const range = engines?.node;
   if (typeof range !== 'string' || !range.startsWith('>=')) {
