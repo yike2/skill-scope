@@ -8,8 +8,8 @@
 
 | Does | Does not |
 | ---- | -------- |
-| Run the steps of a grading run in order: list, select, read, grade, save (`runGrading`) | Find log paths or parse a log (Session Reader), or judge a Session (Grader) |
-| Select the Sessions to grade from the main Session log paths (`<project>/<sessionId>.jsonl`) by each log's last-modified time and graded state (`selectSessions`) | Read a log's content during selection |
+| Run the steps of a grading run in order: list, select, read, grade, save (`runGrading`) | Find log paths and Session ids or parse a log (Session Reader), or judge a Session (Grader) |
+| Select the Sessions to grade from the listed main Session logs (Session id and path, from the Session Reader) by each log's last-modified time and graded state (`selectSessions`) | Read a log's content during selection |
 | Define the storage adapter interface (has this Session been graded, save its Evaluation Results, list the saved ones) and an in-memory version for tests | Store anything itself; the real storage is built against the interface |
 | Report each Session that fails, and keep grading the others | Retry, run Sessions in parallel or report progress |
 | Stop starting new Sessions once the estimated cost of the run reaches `maxCostUsd`, and report the rest as not started | Decide the cap's default; the caller sets it |
@@ -25,7 +25,7 @@
 | `isGraded` | required | A Session for which `isGraded(sessionId)` returns or resolves to `true` is skipped |
 | `now` | current time | The time the rules above are measured from |
 
-- The Session id is the log's file stem: `<project>/<sessionId>.jsonl` gives `<sessionId>`.
+- The Session id is the one the Session Reader listed with the log; selection never derives it from the path.
 - The selected Sessions are ordered by last-modified time, newest first. Logs with the same time keep their input order.
 - `limit` counts only Sessions that are not graded: graded Sessions are skipped before the limit is applied.
 
@@ -95,7 +95,7 @@ flowchart LR
   H --> S
 ```
 
-1. List the main Claude Code Session logs (`listClaudeCodeSessions`).
+1. List the main Claude Code Session logs with their Session ids (`listClaudeCodeSessions`).
 2. Select the Sessions to grade (2.2), with `isGraded` from the storage adapter.
 3. For each selected Session, newest first: pass over it if its id was already seen in this grading run, put it in `notStarted` if the run's estimated cost has reached the spending cap, else read it, grade it, add its estimated cost and save the output. A read or grade failure is reported and the next Session goes on (1.4).
 4. Return the saved, failed and not-started Sessions, the estimated cost, the count of answers without a cost and the warnings.
@@ -104,7 +104,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A[Log paths] --> B[Read last-modified time]
+  A[Listed Sessions] --> B[Read last-modified time]
   B -->|cannot read| W[Warning]
   B --> C{Inside the time window?}
   C -->|no| X[Skipped]
@@ -114,7 +114,7 @@ flowchart LR
   E -->|no| F[Selected, until limit]
 ```
 
-1. Read the last-modified time of each path. A failure becomes a warning and the path is skipped.
+1. Read the last-modified time of each listed log. A failure becomes a warning and the log is skipped.
 2. Keep the logs inside the time window (1.2).
 3. Sort newest first.
 4. Walk the list, skip each Session that `isGraded` reports as graded, and stop once `limit` Sessions are selected.
@@ -131,7 +131,7 @@ interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   maxCostUsd?: number; // spending cap of this run in US dollars; absent: no cap
 
   // The steps, replaceable in tests; each defaults to the real one
-  listSessions?: () => Promise<{ paths: string[]; warnings: Warning[] }>; // default: listClaudeCodeSessions()
+  listSessions?: () => Promise<{ sessions: ListedSession[]; warnings: Warning[] }>; // default: listClaudeCodeSessions()
   readSession?: (path: string) => Promise<Session>; // default: readClaudeCodeSession
   gradeSession?: (session: Session, options: GradeOptions) => Promise<GradeOutput>; // default: grade
 }
@@ -169,7 +169,7 @@ interface MemoryStorage extends StorageAdapter {
   outputs: ReadonlyMap<string, GradeOutput>; // by Session id
 }
 
-function selectSessions(paths: string[], options: SelectOptions): Promise<Selection>;
+function selectSessions(listed: ListedSession[], options: SelectOptions): Promise<Selection>;
 
 interface SelectOptions {
   isGraded: (sessionId: string) => boolean | Promise<boolean>;
@@ -195,7 +195,7 @@ interface SelectionWarning {
 }
 ```
 
-- `Session` and `Warning` come from `@skill-scope/session-reader`; `GradeOptions` and `GradeOutput` from `@skill-scope/grader`.
+- `Session`, `ListedSession` and `Warning` come from `@skill-scope/session-reader`; `GradeOptions` and `GradeOutput` from `@skill-scope/grader`.
 - `runGrading` rejects only when listing, selection or `save` rejects (1.4). A failed Session is reported, never a rejection.
 - `selectSessions` rejects only when `isGraded` rejects (1.3). Every other problem is a warning.
 - The step options are the only seam for tests: they let a test make reading or grading fail without unreadable files or a model. There is no other way to swap a step.
@@ -233,8 +233,8 @@ packages/core/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Grading run, with fake steps and the in-memory storage adapter: each selected Session is read, graded with the model and saved newest first, with the output stored as it is; a Session already graded is not read again; a Session id in two project folders is graded once, from the newest copy, and is not read again when the newest copy fails to read; a Session that fails to read, one that fails to grade and one whose Evaluation Results (a Skill and a Rule File) are all `grader_failed` are reported, not saved and do not stop the others; a Session with some `grader_failed` results, a skipped Session and a graded Session with no results are saved; listing and selection warnings pass through; the selection options pass through and omitted ones keep the selection defaults; the result holds no Session content, model output or error message; listing, `isGraded` or `save` rejecting rejects the call with that error; by default the Claude Code projects folder under `HOME` is listed and read; `grade` gets `{ model, onNoCost }`; spending cap: without `maxCostUsd` every Session is graded and the estimated cost summed, a cap reached mid-run or exactly leaves the rest in `notStarted` newest first and unread while the Session in progress finishes over it, `maxCostUsd: 0` reads nothing, a `grade_failed` output counts toward it, a read failure, a rejected `grade`, an output without `estimatedCostUsd` and a skipped output add 0, a repeated id after the cap is listed once, a Session left in `notStarted` is graded by a later run, `notStarted` holds only ids and paths, the cap compares whole cents (`0.7 + 0.1` reaches `0.8`, 79 cents does not); `answersWithoutCost` sums the `onNoCost` calls across Sessions | `packages/core/src/run-grading.test.ts` |
+| Unit | Grading run, with fake steps and the in-memory storage adapter: each selected Session is read, graded with the model and saved newest first, with the output stored as it is; the Session id comes from the listing, not the file name; a Session already graded is not read again; a Session id in two project folders is graded once, from the newest copy, and is not read again when the newest copy fails to read; a Session that fails to read, one that fails to grade and one whose Evaluation Results (a Skill and a Rule File) are all `grader_failed` are reported, not saved and do not stop the others; a Session with some `grader_failed` results, a skipped Session and a graded Session with no results are saved; listing and selection warnings pass through; the selection options pass through and omitted ones keep the selection defaults; the result holds no Session content, model output or error message; listing, `isGraded` or `save` rejecting rejects the call with that error; by default the Claude Code projects folder under `HOME` is listed and read; `grade` gets `{ model, onNoCost }`; spending cap: without `maxCostUsd` every Session is graded and the estimated cost summed, a cap reached mid-run or exactly leaves the rest in `notStarted` newest first and unread while the Session in progress finishes over it, `maxCostUsd: 0` reads nothing, a `grade_failed` output counts toward it, a read failure, a rejected `grade`, an output without `estimatedCostUsd` and a skipped output add 0, a repeated id after the cap is listed once, a Session left in `notStarted` is graded by a later run, `notStarted` holds only ids and paths, the cap compares whole cents (`0.7 + 0.1` reaches `0.8`, 79 cents does not); `answersWithoutCost` sums the `onNoCost` calls across Sessions | `packages/core/src/run-grading.test.ts` |
 | Unit | In-memory storage adapter: nothing graded at first; `save` marks the output's Session id graded and keeps the output as it is; two adapters share nothing; `list` gives `[]` when empty, every saved output as saved, and only the newer output when a Session id is saved twice | `packages/core/src/storage.test.ts` |
-| Unit | Selection: logs older than `days` and changed within `skipChangedWithinMinutes` are skipped, with both boundaries kept; a last-modified time after `now` is skipped; graded Sessions are skipped, with `isGraded` returning a boolean or a Promise; `limit` keeps the newest and counts only Sessions that are not graded; newest-first order and ties in input order; a missing log gives a warning without Session content; `isGraded` rejecting rejects the call; defaults of 7 days, 30 minutes and 20 measured from the current time; empty input | `packages/core/src/select-sessions.test.ts` |
+| Unit | Selection: logs older than `days` and changed within `skipChangedWithinMinutes` are skipped, with both boundaries kept; a last-modified time after `now` is skipped; graded Sessions are skipped, with `isGraded` returning a boolean or a Promise; each Session id is taken from the listing, not the file name; `limit` keeps the newest and counts only Sessions that are not graded; newest-first order and ties in input order; a missing log gives a warning without Session content; `isGraded` rejecting rejects the call; defaults of 7 days, 30 minutes and 20 measured from the current time; empty input | `packages/core/src/select-sessions.test.ts` |
 
 Tests use temporary folders with logs whose last-modified times are set with `utimes`, since selection reads them. Log content, fake model output and fake error messages carry fixed markers that must never appear in a result. No test calls a model.

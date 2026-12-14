@@ -1339,13 +1339,20 @@ describe('listClaudeCodeSessions', () => {
     return path;
   }
 
-  it('CC-86 returns every main log across several project folders', async () => {
+  it('CC-86 returns the Session id and path of every main log across several project folders', async () => {
     const projects = join(await tempDir('cc-list-'), 'projects');
     const a1 = await put(projects, `-home-user-alpha/${S1}.jsonl`);
     const a2 = await put(projects, `-home-user-alpha/${S2}.jsonl`);
     const b3 = await put(projects, `-home-user-beta/${S3}.jsonl`);
 
-    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [a1, a2, b3], warnings: [] });
+    expect(await listClaudeCodeSessions(projects)).toEqual({
+      sessions: [
+        { sessionId: S1, path: a1 },
+        { sessionId: S2, path: a2 },
+        { sessionId: S3, path: b3 },
+      ],
+      warnings: [],
+    });
   });
 
   it('CC-87 leaves out Subagent logs, meta files and other files inside a Session folder', async () => {
@@ -1362,7 +1369,10 @@ describe('listClaudeCodeSessions', () => {
     await chmod(main, 0o000);
 
     try {
-      expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+      expect(await listClaudeCodeSessions(projects)).toEqual({
+        sessions: [{ sessionId: S1, path: main }],
+        warnings: [],
+      });
     } finally {
       await chmod(sessionFolder, 0o755);
       await chmod(main, 0o644);
@@ -1377,7 +1387,10 @@ describe('listClaudeCodeSessions', () => {
     await symlink(join(root, 'elsewhere/-home-user-beta'), join(projects, '-home-user-beta'));
     await symlink(outsideLog, join(projects, `-home-user-alpha/${S3}.jsonl`));
 
-    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+    expect(await listClaudeCodeSessions(projects)).toEqual({
+      sessions: [{ sessionId: S1, path: main }],
+      warnings: [],
+    });
   });
 
   it('CC-88 leaves out non-.jsonl files, a folder named *.jsonl and files in the projects folder', async () => {
@@ -1391,7 +1404,10 @@ describe('listClaudeCodeSessions', () => {
     await put(projects, `${S2}.jsonl`);
     await put(projects, 'README');
 
-    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+    expect(await listClaudeCodeSessions(projects)).toEqual({
+      sessions: [{ sessionId: S1, path: main }],
+      warnings: [],
+    });
   });
 
   it('CC-89 adds nothing and no warning for an empty project folder', async () => {
@@ -1399,13 +1415,16 @@ describe('listClaudeCodeSessions', () => {
     await mkdir(join(projects, '-home-user-empty'), { recursive: true });
     const main = await put(projects, `-home-user-alpha/${S1}.jsonl`);
 
-    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [main], warnings: [] });
+    expect(await listClaudeCodeSessions(projects)).toEqual({
+      sessions: [{ sessionId: S1, path: main }],
+      warnings: [],
+    });
   });
 
   it('CC-90 gives an empty list and no warning for a missing projects folder', async () => {
     const projects = join(await tempDir('cc-list-'), 'missing');
 
-    expect(await listClaudeCodeSessions(projects)).toEqual({ paths: [], warnings: [] });
+    expect(await listClaudeCodeSessions(projects)).toEqual({ sessions: [], warnings: [] });
   });
 
   it.skipIf(asRoot)(
@@ -1421,7 +1440,7 @@ describe('listClaudeCodeSessions', () => {
         const result = await listClaudeCodeSessions(projects);
 
         expect(result).toEqual({
-          paths: [open],
+          sessions: [{ sessionId: S2, path: open }],
           warnings: [{ reason: 'cannot read project folder: EACCES' }],
         });
         expect(JSON.stringify(result.warnings)).not.toContain(MARKER);
@@ -1431,7 +1450,7 @@ describe('listClaudeCodeSessions', () => {
     },
   );
 
-  it('CC-92 returns paths sorted, independent of creation order', async () => {
+  it('CC-92 returns Sessions sorted by path, independent of creation order', async () => {
     const projects = join(await tempDir('cc-list-'), 'projects');
     for (const rel of [
       'zeta/b.jsonl',
@@ -1443,7 +1462,7 @@ describe('listClaudeCodeSessions', () => {
       await put(projects, rel);
     }
 
-    expect((await listClaudeCodeSessions(projects)).paths).toEqual([
+    expect((await listClaudeCodeSessions(projects)).sessions.map((s) => s.path)).toEqual([
       join(projects, 'Alpha/c.jsonl'),
       join(projects, 'beta/B.jsonl'),
       join(projects, 'beta/a.jsonl'),
@@ -1459,7 +1478,10 @@ describe('listClaudeCodeSessions', () => {
     vi.stubEnv('HOME', home);
 
     try {
-      expect(await listClaudeCodeSessions()).toEqual({ paths: [main], warnings: [] });
+      expect(await listClaudeCodeSessions()).toEqual({
+        sessions: [{ sessionId: S1, path: main }],
+        warnings: [],
+      });
     } finally {
       vi.unstubAllEnvs();
     }

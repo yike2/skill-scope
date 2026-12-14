@@ -208,7 +208,10 @@ function fakes({
         if (listingCode !== undefined) {
           throw Object.assign(new Error(ERROR_MARKER), { code: listingCode });
         }
-        return { paths, warnings: [] };
+        return {
+          sessions: paths.map((path) => ({ sessionId: basename(path, '.jsonl'), path })),
+          warnings: [],
+        };
       },
       readSession: async (path) => {
         called = true;

@@ -202,7 +202,10 @@ function fakes({
       listSessions: async () => {
         fake.listCalls += 1;
         if (listing) throw listing.reject;
-        return { paths, warnings };
+        return {
+          sessions: paths.map((path) => ({ sessionId: basename(path, '.jsonl'), path })),
+          warnings,
+        };
       },
       readSession: async (path) => {
         fake.readPaths.push(path);
