@@ -121,7 +121,7 @@ async function loggedInContext(
   });
   expect(login.status()).toBe(200);
   const cookie = (login.headers()['set-cookie'] ?? '').split(';')[0] ?? '';
-  expect(cookie).toMatch(/^skill_scope_login=.+/);
+  expect(cookie).toMatch(/^__Host-skill_scope_login=.+/);
   return { context, headers: { cookie } };
 }
 
