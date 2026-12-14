@@ -228,6 +228,8 @@ const RAW_VALUES = [
 ];
 
 // --- #104: results uploaded without text (reason '') ---
+// The stripping below is written out here rather than imported from MOCK_GRADE_OUTPUTS_WITHOUT_TEXT,
+// so these component tests do not depend on the mock they would otherwise share a bug with.
 
 const NOTE =
   'The text of these results was not uploaded. The detailed report is on the machine that graded them: give this prompt to your coding agent there.';
