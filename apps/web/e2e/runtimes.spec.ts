@@ -346,6 +346,7 @@ test('E2E-11: the page polls only while a grading request is open', async ({ pag
     daemon = await connectFakeDaemon(token);
     await waitOnline(page, 'e2e-laptop');
     await runtimeRow(page, 'e2e-laptop').getByRole('button', { name: 'Start grading' }).click();
+    await page.getByRole('dialog').getByLabel('Model', { exact: true }).selectOption('sonnet');
     await page.getByRole('dialog').getByRole('button', { name: 'Start', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await daemon.nextGrade();
@@ -416,6 +417,7 @@ test('E2E-19: a connected Runtime uploads with its token, and the upload shows o
     daemon = await connectFakeDaemon(token);
     await waitOnline(page, 'e2e-uploader');
     await runtimeRow(page, 'e2e-uploader').getByRole('button', { name: 'Start grading' }).click();
+    await page.getByRole('dialog').getByLabel('Model', { exact: true }).selectOption('sonnet');
     await page.getByRole('dialog').getByRole('button', { name: 'Start', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     const grade = await daemon.nextGrade();
