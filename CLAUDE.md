@@ -60,8 +60,10 @@ pnpm exec vitest run -t "SEL-01"                                 # single test b
 ```
 
 There is no build step: packages export their TypeScript source directly
-(`"exports": { ".": "./src/index.ts" }`) and each package only has a `typecheck` script. `apps/web`
-is the exception: Next.js builds it (`next build`, also run in CI).
+(`"exports": { ".": "./src/index.ts" }`) and each package only has a `typecheck` script. Two
+exceptions: Next.js builds `apps/web` (`next build`, also run in CI), and esbuild bundles
+`packages/cli` into one file, only for the release tarball (`pnpm build:cli`,
+`docs/tech/cli.md` 1.2).
 
 ## Coding conventions
 

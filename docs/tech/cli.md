@@ -13,13 +13,14 @@
 | `report`: open the SQLite store (without the grading lock), call `buildReport` and `renderMarkdown` from `@skill-scope/report`, print the Markdown | Compare versions or filter the report |
 | `connect`: check the server URL, read a Runtime token and the upload consent, save them (`docs/tech/daemon.md` 1.2) | Run as a system service, or upload from `grade` (1.7) |
 | `daemon`: stay connected to the server, grade and upload on request (`docs/tech/daemon.md`) | |
+| Print the version (`--version`) | |
 | Return an exit code (1.6) | |
 
 Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 
-### 1.2 Package and How It Is Run
+### 1.2 Package, How It Is Run and How It Is Shipped
 
-- Package `packages/cli`, name `@skill-scope/cli`, private, like the other packages (no build step, TypeScript source).
+- Package `packages/cli`, name `@skill-scope/cli`, private, like the other packages: in the repo it runs from TypeScript source with no build step. For users it is shipped as one bundled file in a tarball (Shipped, below).
 - **Runner: Node itself.** Node 22.18 strips types from `.ts` files, and relative imports name the `.ts` file (CLAUDE.md, Coding conventions), so `node` runs `bin.ts` directly: no build step, no loader and no new dependency. The root `benchmark` script runs the same way.
 - A root script runs the entry file:
 
@@ -27,9 +28,27 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
   "skill-scope": "node --disable-warning=ExperimentalWarning packages/cli/src/bin.ts"
   ```
 
-  The user runs `pnpm skill-scope grade --model sonnet`, `pnpm skill-scope report`, `pnpm skill-scope connect --server <url>` or `pnpm skill-scope daemon`.
-- `--disable-warning=ExperimentalWarning` hides the warning that `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), so stderr holds only the CLI's own output. Trade-off: it hides **every** `ExperimentalWarning` in the process, including those of any other experimental Node API the CLI would use. This is accepted for Sprint 1.
+  From a clone, the user runs `pnpm skill-scope grade --model sonnet`, `pnpm skill-scope report`, `pnpm skill-scope connect --server <url>` or `pnpm skill-scope daemon`.
+- `--disable-warning=ExperimentalWarning` hides the warning that `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), so stderr holds only the CLI's own output. Both the root script and the shebang of the installed command use it. Trade-off: it hides **every** `ExperimentalWarning` in the process, including those of any other experimental Node API the CLI would use. This is accepted for Sprint 1.
 - `engines` in the root `package.json` requires Node `>=22.22.2`, where type stripping, `--disable-warning` and unflagged `node:sqlite` are all available, and which `jsdom` 31, used by the web component tests, needs (`^22.22.2`). The CLI does not check the Node version itself; only `engines` covers older versions, as for the benchmark (`docs/tech/benchmark.md` 1.2).
+
+**Shipped**
+
+- The version's one home is `version` in `packages/cli/package.json` (`0.1.0`). `args.ts` imports that file (`with { type: 'json' }`) and exports it as `VERSION`, which `--version` prints; the bundle inlines it.
+- `pnpm build:cli` runs `packages/cli/build.mjs [outDir]` (default `packages/cli/dist`, git-ignored; a relative `outDir` resolves against the cwd). With esbuild (a pinned devDependency of `packages/cli`) it bundles `src/bin.ts`, the workspace packages it uses and `ws` into one ESM file for Node 22, not minified and with no source map, so the shipped file stays readable. Its outputs:
+  - `skill-scope.js`, mode `0755`, which starts with a three-line banner:
+    ```js
+    #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
+    import { createRequire } from 'node:module';
+    const require = createRequire(import.meta.url);
+    ```
+    The shebang hides the `node:sqlite` warning (below). The other two lines give the CommonJS `ws` code a real `require` for Node built-ins inside an ESM bundle; without them the bundle fails at start (`Dynamic require of "events" is not supported`). `ws`'s optional `bufferutil` and `utf-8-validate` stay `require` calls inside `ws`'s own `try`, so `ws` uses its JS code when they are absent.
+  - `ws-LICENSE`, the licence of `ws`, whose MIT terms ask for the notice in copies.
+  - `package.json`: name `skill-scope` (so `npm pack` names the tarball `skill-scope-<version>.tgz`), `version` from `packages/cli/package.json`, a description, `"type": "module"`, `bin` `skill-scope` → `skill-scope.js`, `engines.node` from the root `package.json`, and `files` with the two files above. It has no `dependencies`, no `scripts` (so no install script runs) and no `license` field (the repo has no licence file).
+- **Why a shebang flag.** esbuild hoists `import … from 'node:sqlite'` to the top of the ESM bundle, so Node loads it, and queues the warning, before any code in the bundle runs. Filtering the warning in code would race with that or need `node:sqlite` loaded lazily in `packages/store`; re-spawning `node` with the flag adds a second process; `NODE_OPTIONS` or `NODE_NO_WARNINGS` would have to be set by the user. The shebang is one line, with the same flag and trade-off as the root script.
+- **Platforms.** Linux and macOS only. `env -S` needs GNU coreutils 8.30 or later (Debian 10, Ubuntu 18.10 and later) or the BSD `env` of macOS. Windows is not supported, and neither is Alpine or any other system whose `env` is BusyBox's (no `-S`; `node:22-alpine` included). `node skill-scope.js` run by hand does not read the shebang and prints the warning. npm only warns on an `engines` mismatch; on an older Node the command fails at start.
+- **Release.** `.github/workflows/release.yml` runs on a pushed `v*` tag, in two jobs. `build` (read-only) checks the tagged commit is on `main` and that the tag is `v` plus the version in `packages/cli/package.json`, runs `pnpm audit --audit-level high`, installs with `pnpm install --frozen-lockfile --ignore-scripts` (no cache), runs `pnpm build:cli` and `npm pack ./packages/cli/dist`, installs the tarball and runs it as CI does (5), checking that `skill-scope --version` prints the version, writes `skill-scope-<version>.tgz.sha256` (the `sha256sum -c` format) and uploads both files as a workflow artifact. `publish` has no checkout or install: it downloads the artifact and creates the GitHub Release with both files. Whoever pushes the tag first checks that CI on `main` is green. Nothing is published to the npm registry. Its security is in `docs/dev/security.md` A03.
+- **Install.** `npm install -g https://github.com/yike2/skill-scope/releases/download/v<version>/skill-scope-<version>.tgz`. The current command is `INSTALL_COMMAND` in `apps/web/src/install-command.ts`, which the web pages show (`docs/tech/web.md` 4.1). Upgrade by installing the new Release URL, not with `npm update -g`.
 
 ### 1.3 Commands and Options
 
@@ -39,6 +58,7 @@ skill-scope report [--db <path>]
 skill-scope connect --server <url>
 skill-scope daemon
 skill-scope <command> --help
+skill-scope --version
 ```
 
 The first argument is the command. The rest goes to `parseArgs` with `strict: true` and `allowPositionals: false`, so an unknown option, a positional or a missing option value is a usage error.
@@ -80,7 +100,7 @@ The Runtime token is never an argument: it is read from a prompt on a TTY, or fr
 
 Takes only `-h`, `--help`. Any other option or positional is a usage error. What it does is in `docs/tech/daemon.md` 1.4–1.6.
 
-`skill-scope --help` or `-h` with no command prints the usage of every command and exits 0.
+`skill-scope --help` or `-h` with no command prints the usage of every command and exits 0. `skill-scope --version` prints the version and a newline to stdout and exits 0; arguments after it are ignored. It is not an option of any command (`grade --version` is an unknown option), and there is no short form (`-v` is an unknown command).
 
 ### 1.4 Output of `grade`
 
@@ -129,7 +149,7 @@ Warnings (2):
 
 | Code | When |
 | ---- | ---- |
-| `0` | `grade` finished with no failed Session (also when nothing was selected or the run stopped at the cap); `report` printed the report or the empty-store message; `connect` saved the config; `--help`. `daemon` never returns 0: it runs until stopped |
+| `0` | `grade` finished with no failed Session (also when nothing was selected or the run stopped at the cap); `report` printed the report or the empty-store message; `connect` saved the config; `--help`; `--version`. `daemon` never returns 0: it runs until stopped |
 | `1` | `grade` finished with at least one failed Session; or the store could not be opened, or `acquireGradingLock` (including `SQLITE_BUSY`), `runGrading`, `list` or the report threw. `connect`: the config could not be written, or the prompt was interrupted with Ctrl-C (`connect failed (ABORT_ERR)`). `daemon`: stopped because the token was refused, the Runtime was revoked or replaced, the config is missing or invalid, or a fatal error |
 | `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number, an invalid `--max-cost` or an empty path; for `connect`, a missing or bad `--server`, a token in argv, or an input that is not a Runtime token. Nothing is opened, listed or graded |
 | `3` | `grade` refused: another grading run holds the grading lock of this database (1.4). Nothing is listed, read or graded |
@@ -153,6 +173,24 @@ Warnings (2):
 - `grade` uses `runGrading` from `@skill-scope/core` (`packages/core/src/run-grading.ts`) and `openSqliteStorage` from `@skill-scope/store` (#42, `docs/tech/store.md`); `report` uses `buildReport` and `renderMarkdown` from `@skill-scope/report`.
 - `grade` formats amounts with `formatUsd` from `@skill-scope/report`.
 - The daemon uses `runGrading` and the store the same way as `grade`, on the default store path (`docs/tech/daemon.md` 1.5).
+
+### 1.9 Install in a Clean Environment
+
+Run on 2026-12-14 from the locally built tarball (`pnpm build:cli`, then `npm pack ./packages/cli/dist`), before the first Release exists. After the `v0.1.0` tag it is repeated with the Release URL and this record is rewritten in place.
+
+- Image `node:22` (`sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31`, Debian 12.15), Node v22.24.0, npm 10.9.9. One non-interactive `docker run --rm` with the tarball mounted read-only; the image was pulled before the run and the pull is not timed.
+- A clean container has no Claude login and no Sessions, so the run stops at `grade` with 0 Sessions and no model call.
+
+| Step | Command | Result | Time (wall) |
+| ---- | ------- | ------ | ----------- |
+| 1 | `npm install -g @anthropic-ai/claude-code` (the precondition) | added 2 packages | 7.4 s |
+| 2 | `npm install -g /pkg/skill-scope-0.1.0.tgz` | added 1 package | 0.45 s |
+| 3 | `skill-scope --version` | `0.1.0` | 0.06 s |
+| 4 | `skill-scope --help` | the usage | 0.07 s |
+| 5 | `skill-scope report` | `No graded Sessions yet. Run "skill-scope grade" first.` | 0.10 s |
+| 6 | `skill-scope grade --model haiku` | `Saved 0 Sessions.` and `Estimated cost: $0.00 of the $5.00 cap.` | 0.10 s |
+
+Total: 8.2 s, of which installing Skill Scope and running its four commands took 0.8 s. No step printed an `ExperimentalWarning` or any other stderr line besides npm's notice of a newer npm.
 
 ## 2. Internal Flow
 
@@ -182,7 +220,7 @@ flowchart LR
   J --> K
 ```
 
-1. Take the command from the first argument; parse and check the rest (1.3). Any problem is a usage error with exit 2, before anything is opened.
+1. Take the command from the first argument; parse and check the rest (1.3). `--help` and `--version` print and return 0 before anything is opened. Any problem is a usage error with exit 2, before anything is opened.
 2. Open the store at `--db` or the default path.
 3. `grade`: take the grading lock, or print the refusal and return 3 (1.4). Call `runGrading` with the model, the three limits, the spending cap and the store, print the summary (1.4), release the lock in a `finally`, and return 1 if any Session failed, else 0.
 4. `report`: `list()` the store and print the empty-store message or the Markdown (1.5), and return 0.
@@ -232,7 +270,7 @@ process.exitCode = await main(process.argv.slice(2), {
 | ------ | -------------- |
 | `bin.ts` | Calls `main` with `process.argv` and the process streams, sets `process.exitCode` |
 | `main.ts` | `main()`: strips control characters from all output (1.6), picks the command, turns errors into exit codes, closes the store |
-| `args.ts` | `parseArgs` configs per command, value checks, usage text |
+| `args.ts` | `parseArgs` configs per command, value checks, usage text, `VERSION` |
 | `grade.ts` | The `grade` command: the grading lock, `runGrading` and the summary text |
 | `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` |
 | `connect.ts`, `daemon.ts`, `config.ts`, `terminal.ts`, `allowlist.ts`, `upload.ts`, `grading-request.ts` | The Runtime daemon (`docs/tech/daemon.md` 4.1) |
@@ -243,11 +281,14 @@ Plain functions only.
 
 ```text
 packages/cli/
-├── package.json        # @skill-scope/cli; depends on @skill-scope/core, @skill-scope/store, @skill-scope/report, @skill-scope/grader and @skill-scope/session-reader (workspace; the last two for test types), and ws; devDependency @types/ws
+├── package.json        # @skill-scope/cli, version 0.1.0; depends on @skill-scope/core, @skill-scope/store, @skill-scope/report, @skill-scope/grader and @skill-scope/session-reader (workspace; the last two for test types), and ws; devDependencies @types/ws and esbuild
 ├── tsconfig.json
+├── build.mjs           # pnpm build:cli: the release bundle (1.2)
+├── dist/               # generated by build.mjs, git-ignored
 └── src/
     ├── bin.ts
     ├── bin.test.ts
+    ├── build.test.ts
     ├── main.ts
     ├── main.test.ts
     ├── args.ts
@@ -263,12 +304,14 @@ packages/cli/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20, max-cost 5 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`, the rejected `--max-cost` values of 1.3 (as `--max-cost=<value>`), `--max-cost -1` and `--max-cost` with no value; `--max-cost` accepts `12.34`, `5`, `0.01`, `5.5` and `007`; the usage names `--max-cost`, its default and the estimate note; the rejected value never appears in the output. `connect --server <url>` gives the origin (https, or http for the three loopback hosts); `daemon` parses; `--help` for both reads no input and writes no config. **Rejected**: `connect` without `--server`, a non-https non-loopback URL, a path, query, fragment or user info, `--token`, a positional token, `daemon` with any option or positional, each without echo and with nothing created under HOME | `packages/cli/src/args.test.ts` |
+| Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20, max-cost 5 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command; `--version` gives the version kind, also with arguments after it, and the usage names `skill-scope --version`. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`, the rejected `--max-cost` values of 1.3 (as `--max-cost=<value>`), `--max-cost -1` and `--max-cost` with no value, `-v` (unknown command), `grade --model m --version`, `report --version`, `connect --version` and `daemon --version` (unknown option); `--max-cost` accepts `12.34`, `5`, `0.01`, `5.5` and `007`; the usage names `--max-cost`, its default and the estimate note; the rejected value never appears in the output. `connect --server <url>` gives the origin (https, or http for the three loopback hosts); `daemon` parses; `--help` for both reads no input and writes no config. **Rejected**: `connect` without `--server`, a non-https non-loopback URL, a path, query, fragment or user info, `--token`, a positional token, `daemon` with any option or positional, each without echo and with nothing created under HOME | `packages/cli/src/args.test.ts` |
 | Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr; a failed Session id and a warning path holding escape sequences print without control characters, a failed Session id holding the bidi controls prints without them, and one holding ZWJ and ZWNJ prints with them kept; the cost line follows every summary (`$0.00` with fake outputs without a cost); `--max-cost 3` with costs 2, 2, 2 lists the third under "Not started" with the stopped sentence, never reads it and exits 0; a run over the cap with nothing left has no stopped sentence; the default $5 cap stops a run; costs under the cap print no "Not started" part; an output without `estimatedCostUsd` counts as 0; `onNoCost` called twice and once prints the plural and singular no-cost line; a stopped run with a failed Session exits 1 and prints Failed before Not started; a not-started Session id holding escape sequences prints without control characters; through the real `grade` of `@skill-scope/grader` with a fake `ModelCall`, the cap stops the run and an answer without `costUsd` prints the no-cost line | `packages/cli/src/grade.test.ts` |
 | Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock; a `reason`, `quote` and Session id holding escape sequences print without control characters, Markdown escaping unchanged; a graded output with a cost, one without and a skipped output print each graded Session's cost (`$0.00` without one) and the total | `packages/cli/src/report.test.ts` |
-| Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws | `packages/cli/src/main.test.ts` |
+| Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws; `--version` writes exactly the version of `packages/cli/package.json` and a newline to stdout, nothing to stderr, exits 0 and creates no database file | `packages/cli/src/main.test.ts` |
 | Unit, integration | `connect`, `daemon`, the upload allowlist, uploads and grading requests: `docs/tech/daemon.md` 5 | `packages/cli/src/*.test.ts` |
 | Integration | bin.ts: spawns `pnpm skill-scope --help` from the repo root; exit 0 and the usage on stdout. The spawned process is not counted by coverage | `packages/cli/src/bin.test.ts` |
+| Integration | build.mjs: spawns `node packages/cli/build.mjs <tmp>`; exit 0 and exactly the three files; the bundle starts with the shebang and is executable; `package.json` is exactly the object of 1.2 with the version and `engines.node` read from the repo; `ws-LICENSE` is the licence of `ws`. The bundle, run through its shebang with cwd and HOME in a temporary folder outside the repo and an env of only PATH and HOME: `--version` prints the version; `--help` prints the usage; `report` on a new store prints the empty-store message with an empty stderr (no ExperimentalWarning); `grade --model haiku` with no `~/.claude` prints `Saved 0 Sessions.` and the cost line; `-v` exits 2 as an unknown command | `packages/cli/src/build.test.ts` |
+| CI | A step of `.github/workflows/ci.yml` runs `pnpm build:cli`, `npm pack` and `npm install -g` of the tarball, then `skill-scope --version`, `--help` and `report` on an empty store from `$RUNNER_TEMP` with an empty stderr. The release workflow runs the same install check before it publishes (1.2) | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |
 
 No test runs the real `claude` CLI or a model, or touches the real `~/.claude` or `~/.skill-scope` folders.
 

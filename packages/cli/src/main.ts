@@ -1,7 +1,7 @@
 import type { RunGradingOptions } from '@skill-scope/core';
 import { openSqliteStorage } from '@skill-scope/store';
 
-import { parseCliArgs, USAGE } from './args.ts';
+import { parseCliArgs, USAGE, VERSION } from './args.ts';
 import { runConnectCommand } from './connect.ts';
 import { runDaemonCommand } from './daemon.ts';
 import { runGradeCommand } from './grade.ts';
@@ -54,6 +54,10 @@ export async function main(args: string[], rawIo: CliIo): Promise<number> {
   const parsed = parseCliArgs(args);
   if (parsed.kind === 'help') {
     io.stdout(USAGE);
+    return 0;
+  }
+  if (parsed.kind === 'version') {
+    io.stdout(`${VERSION}\n`);
     return 0;
   }
   if (parsed.kind === 'usage_error') {

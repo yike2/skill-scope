@@ -11,19 +11,33 @@ Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md]
 | `skill-scope grade` reads recent Claude Code Sessions, grades them with a model and stores the Evaluation Results in a local SQLite store | The Runtime daemon, which grades when you start it from the web page and uploads the results                                  |
 | `skill-scope report` prints the Evaluation Results as Markdown                                                                            | The server API over Postgres with real accounts (#74)                                                                         |
 | The web UI (Next.js) shows the Evaluation Results per Skill, Subagent and Rule File, over a mock API with test accounts                   | Deployment, and grading Sessions of more agents (an Antigravity Session Reader exists; the CLI reads only Claude Code so far) |
+| `npm install -g <release tarball>` installs the `skill-scope` command                                                                     |                                                                                                                               |
 
 ## Quick start
 
-Requires Node 22 (`.nvmrc`), pnpm 9.15.9 and [Gitleaks](https://github.com/gitleaks/gitleaks#installing) (the pre-commit hook scans for secrets).
+Needs Node 22.22.2 or later and the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI. Linux and macOS only; Windows and Alpine (BusyBox `env`) are not supported.
 
 ```sh
-pnpm install
-pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
-pnpm skill-scope report                 # prints the Evaluation Results as Markdown
-pnpm --filter @skill-scope/web dev      # web UI at http://localhost:3000 (mock API)
+npm install -g https://github.com/yike2/skill-scope/releases/download/v0.1.0/skill-scope-0.1.0.tgz
+skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
+skill-scope report                 # prints the Evaluation Results as Markdown
 ```
 
-Every command, including tests, lint and the E2E tests, is listed in [CLAUDE.md](CLAUDE.md#commands).
+To grade when you start it from the web page, connect the machine with a token from the Runtimes page, then keep the daemon running:
+
+```sh
+skill-scope connect --server <url>   # paste the token when it asks for it
+skill-scope daemon
+```
+
+To check the download first, get the `.tgz` and its `.sha256` from the [Release](https://github.com/yike2/skill-scope/releases/tag/v0.1.0), then:
+
+```sh
+sha256sum -c skill-scope-0.1.0.tgz.sha256   # on macOS: shasum -a 256 -c skill-scope-0.1.0.tgz.sha256
+npm install -g ./skill-scope-0.1.0.tgz
+```
+
+To upgrade, run the install command of the new Release; do not use `npm update -g` (the npm registry's `skill-scope` package is not this one).
 
 ## Architecture
 
@@ -73,5 +87,16 @@ Dashed parts are planned. Only Evaluation Results and excerpts the user approved
 | `apps/web`                | Web UI and server (Next.js)                           |
 
 ## Development
+
+Requires Node 22 (`.nvmrc`), pnpm 9.15.9 and [Gitleaks](https://github.com/gitleaks/gitleaks#installing) (the pre-commit hook scans for secrets).
+
+```sh
+pnpm install
+pnpm skill-scope grade --model sonnet   # the CLI from source
+pnpm skill-scope report
+pnpm --filter @skill-scope/web dev      # web UI at http://localhost:3000 (mock API)
+```
+
+Every command, including tests, lint and the E2E tests, is listed in [CLAUDE.md](CLAUDE.md#commands).
 
 Changes follow the feature workflow in [.claude/skills/feature/SKILL.md](.claude/skills/feature/SKILL.md): one GitHub issue per change, strict TDD (failing tests committed before the implementation), subagent reviews and a pull request reviewed by Claude in CI. Security rules and the review checklist are in [docs/dev/security.md](docs/dev/security.md).

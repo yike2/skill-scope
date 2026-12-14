@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { ErrorBody } from '../src/api.ts';
 import { copyToClipboard } from '../src/clipboard.ts';
+import { INSTALL_COMMAND } from '../src/install-command.ts';
 import { Button } from './ui/button.tsx';
 import {
   Dialog,
@@ -144,9 +145,13 @@ export function CreateRuntimeDialog({ onCreated }: { onCreated: () => void }): R
               </div>
             </div>
             <div className="flex min-w-0 flex-col gap-2">
+              <p className="text-xs font-medium">Install the CLI</p>
+              <code className={CODE}>{INSTALL_COMMAND}</code>
+            </div>
+            <div className="flex min-w-0 flex-col gap-2">
               <p className="text-xs font-medium">Connect the machine</p>
               <code className={CODE}>
-                {`pnpm skill-scope connect --server ${window.location.origin}`}
+                {`skill-scope connect --server ${window.location.origin}`}
               </code>
               <p className="text-muted-foreground">Paste the token when it asks for it.</p>
             </div>
