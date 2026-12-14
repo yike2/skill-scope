@@ -172,31 +172,36 @@ describe('seed (no database)', () => {
     });
   });
 
-  it('SEED-U-02: a database not on this machine is refused before it connects', async () => {
-    for (const url of [
-      'postgres://u:p@db.example.com:5432/app',
-      'postgres://10.0.0.5:1/app',
-      'postgres://localhost.example.com:1/app',
-      'postgres://127.0.0.1:1/app?host=db.example.com',
-      'postgres:///app',
-      'not a url',
-    ]) {
-      await expect(seed(url), url).rejects.toMatchObject({ message: LOCAL_ONLY_REFUSAL });
-    }
-    // localhost, 127.0.0.1 and [::1] pass the check and fail only on the closed port.
-    for (const url of [
-      'postgres://localhost:1/none',
-      'postgres://127.0.0.1:1/none',
-      'postgres://[::1]:1/none',
-    ]) {
-      const error = await seed(url).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(error, url).toBeInstanceOf(Error);
-      expect((error as Error).message, url).not.toBe(LOCAL_ONLY_REFUSAL);
-    }
-  });
+  // The three accepted hosts each hash the three passwords at cost 12 before the connect fails.
+  it(
+    'SEED-U-02: a database not on this machine is refused before it connects',
+    { timeout: 30_000 },
+    async () => {
+      for (const url of [
+        'postgres://u:p@db.example.com:5432/app',
+        'postgres://10.0.0.5:1/app',
+        'postgres://localhost.example.com:1/app',
+        'postgres://127.0.0.1:1/app?host=db.example.com',
+        'postgres:///app',
+        'not a url',
+      ]) {
+        await expect(seed(url), url).rejects.toMatchObject({ message: LOCAL_ONLY_REFUSAL });
+      }
+      // localhost, 127.0.0.1 and [::1] pass the check and fail only on the closed port.
+      for (const url of [
+        'postgres://localhost:1/none',
+        'postgres://127.0.0.1:1/none',
+        'postgres://[::1]:1/none',
+      ]) {
+        const error = await seed(url).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        expect(error, url).toBeInstanceOf(Error);
+        expect((error as Error).message, url).not.toBe(LOCAL_ONLY_REFUSAL);
+      }
+    },
+  );
 });
 
 // --- A throwaway database per test ---
