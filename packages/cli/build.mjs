@@ -34,8 +34,9 @@ try {
       ].join('\n'),
     },
   });
-} catch {
-  // esbuild has already printed the errors.
+} catch (error) {
+  // esbuild has already printed its own errors; print anything else.
+  if (!Array.isArray(error?.errors)) console.error(error);
   process.exit(1);
 }
 chmodSync(bundle, 0o755);
