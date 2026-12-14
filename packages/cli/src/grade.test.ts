@@ -647,7 +647,7 @@ describe('control characters', () => {
     expect(fake.readPaths).toEqual([path]);
     expect(result).toEqual({
       code: 1,
-      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- abc read_failed\n',
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- abc read_failed\n' + COST0,
       stderr: '',
     });
     expect(result.stdout).not.toMatch(/\p{Cf}/u);
@@ -664,7 +664,7 @@ describe('control characters', () => {
     expect(fake.readPaths).toEqual([path]);
     expect(result).toEqual({
       code: 1,
-      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- a\u200Db\u200Cc read_failed\n',
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- a\u200Db\u200Cc read_failed\n' + COST0,
       stderr: '',
     });
   });
@@ -680,7 +680,7 @@ describe('control characters', () => {
     expect(fake.readPaths).toEqual([path]);
     expect(result).toEqual({
       code: 1,
-      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- ab read_failed\n',
+      stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n- ab read_failed\n' + COST0,
       stderr: '',
     });
   });
