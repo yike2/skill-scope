@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -428,6 +429,33 @@ export async function readClaudeCodeSession(path: string): Promise<Session> {
 export async function listClaudeCodeSessions(
   projectsDir: string = join(homedir(), '.claude', 'projects'),
 ): Promise<{ sessions: ListedSession[]; warnings: Warning[] }> {
-  void projectsDir;
-  throw new Error('not implemented');
+  const paths: string[] = [];
+  const warnings: Warning[] = [];
+  let projects: Dirent[];
+  try {
+    projects = await readdir(projectsDir, { withFileTypes: true });
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return { sessions: [], warnings };
+    throw new Error(`cannot read projects folder ${projectsDir}: ${errorCode(error)}`, {
+      cause: error,
+    });
+  }
+  for (const project of projects) {
+    if (!project.isDirectory()) continue;
+    const dir = join(projectsDir, project.name);
+    let entries: Dirent[];
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      warnings.push({ reason: `cannot read project folder: ${errorCode(error)}` });
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith('.jsonl')) paths.push(join(dir, entry.name));
+    }
+  }
+  const sessions: ListedSession[] = paths
+    .sort()
+    .map((path) => ({ sessionId: basename(path, '.jsonl'), path }));
+  return { sessions, warnings };
 }
