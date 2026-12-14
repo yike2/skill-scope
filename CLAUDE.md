@@ -36,7 +36,7 @@ These come first. When another rule or a skill pulls toward more, they win.
 ## Commands
 
 ```sh
-pnpm install
+pnpm install             # also points git at .githooks/ (Gitleaks pre-commit); install gitleaks first: https://github.com/gitleaks/gitleaks#installing
 pnpm format:check        # prettier --check .   (pnpm format to write)
 pnpm lint                # eslint . (flat config)
 pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
@@ -50,7 +50,7 @@ pnpm skill-scope connect --server <url>  # saves the server and a Runtime token 
 pnpm skill-scope daemon                  # stays connected to the server; grades and uploads when a run is started on the web page; calls the model
 pnpm skill-scope --help                 # usage of the skill-scope command
 pnpm --filter @skill-scope/web dev     # runs the web UI at http://localhost:3000
-pnpm --filter @skill-scope/web build   # what CI runs for apps/web
+pnpm --filter @skill-scope/web build   # CI runs this and the E2E below for apps/web
 pnpm --filter @skill-scope/web exec node server.ts   # serves the build plus the Runtime WebSocket on PORT (default 3000)
 pnpm --filter @skill-scope/web e2e     # Playwright E2E against next dev; first: pnpm --filter @skill-scope/web exec playwright install chromium
 pnpm --filter @skill-scope/web test-db # test Postgres (Docker) on 127.0.0.1:55432; then TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm test:unit
@@ -89,7 +89,7 @@ is the exception: Next.js builds it (`next build`, also run in CI).
 
 - **Strict TDD.** Commit the failing tests first, then the minimum implementation that makes them
   pass, then refactor. The history should read `test(...)` → `feat(...)` → `refactor(...)`.
-- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run by hand.
+- Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run in CI and by hand.
 - Coverage minimum is 70% for lines, functions, branches and statements, enforced in
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
@@ -112,6 +112,7 @@ Do:
 Don't:
 
 - Read or print `.env` files, tokens, model keys or other secrets.
+- Skip the Gitleaks pre-commit hook (`git commit --no-verify`); a false positive goes into `.gitleaks.toml` with a reason.
 - Work around the permission rules in `.claude/settings.json` (shared; personal overrides go in
   the git-ignored `.claude/settings.local.json`).
 - Commit, push or merge without explicit approval (except the Feature workflow commits).
@@ -122,7 +123,7 @@ Don't:
 
 ## Definition of Done
 
-- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` and `pnpm --filter @skill-scope/web build` pass
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`, `pnpm --filter @skill-scope/web build` and `pnpm --filter @skill-scope/web e2e` pass
 - [ ] Coverage is at least 70%
 - [ ] `pnpm audit` reports no high or critical issues
 - [ ] The checklist in `docs/dev/security.md` has been reviewed for the change
