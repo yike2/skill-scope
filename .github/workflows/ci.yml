@@ -104,3 +104,128 @@ jobs:
 
       - name: Audit dependencies (high and critical block)
         run: pnpm audit --audit-level high
+
+  # Production on a push to main, a preview per same-repo PR (docs/dev/deploy.md). Fork PRs never
+  # deploy.
+  deploy:
+    name: Deploy to the VPS
+    needs: ci
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'deploy-production' || format('deploy-pr-{0}', github.event.pull_request.number) }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEPLOY_HOST: 94.72.126.118
+      DEPLOY_USER: deploy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Choose the environment
+        id: target
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # Only the latest main deploys; a re-run (attempt 2 or later) is the rollback of docs/dev/deploy.md 6.
+            latest=$(GH_TOKEN="$TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [ "$latest" != "$GITHUB_SHA" ] && [ "$GITHUB_RUN_ATTEMPT" -le 1 ]; then
+              echo 'Not deployed: a newer commit is on main.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'environment=' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            environment=production
+          else
+            [[ $PR_NUMBER =~ ^[1-9][0-9]*$ ]] || { echo 'Not a PR number.' >&2; exit 1; }
+            state=$(GH_TOKEN="$TOKEN" gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)
+            if [ "$state" != open ]; then
+              echo 'Not deployed: the PR is closed.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'environment=' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            environment="pr-$PR_NUMBER"
+          fi
+          echo "environment=$environment" >> "$GITHUB_OUTPUT"
+
+      - name: Find the URL
+        id: url
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          ENVIRONMENT: ${{ steps.target.outputs.environment }}
+        run: |
+          url=$(bash apps/web/deploy/deploy.sh url "$ENVIRONMENT")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image
+        if: ${{ steps.target.outputs.environment != '' }}
+        run: docker build --file apps/web/Dockerfile --tag "skill-scope-web:$GITHUB_SHA" .
+
+      - name: Set up SSH
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host vps
+            HostName $DEPLOY_HOST
+            Port 22
+            User $DEPLOY_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            BatchMode yes
+            ServerAliveInterval 30
+          CONFIG
+          chmod 600 ~/.ssh/config
+
+      - name: Copy the deploy files
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          ENVIRONMENT: ${{ steps.target.outputs.environment }}
+        run: >-
+          tar -C apps/web/deploy -cf - compose.yaml deploy.sh |
+          ssh vps "mkdir -p /home/deploy/skill-scope/$ENVIRONMENT && tar -xf - -C /home/deploy/skill-scope/$ENVIRONMENT"
+
+      - name: Load the image
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          ENVIRONMENT: ${{ steps.target.outputs.environment }}
+        run: >-
+          docker save "skill-scope-web:$GITHUB_SHA" | gzip -1 |
+          ssh vps "bash /home/deploy/skill-scope/$ENVIRONMENT/deploy.sh load $ENVIRONMENT $GITHUB_SHA"
+
+      - name: Deploy
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          ENVIRONMENT: ${{ steps.target.outputs.environment }}
+        run: ssh vps "bash /home/deploy/skill-scope/$ENVIRONMENT/deploy.sh up $ENVIRONMENT $GITHUB_SHA"
+
+      - name: Check over HTTPS
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          URL: ${{ steps.url.outputs.url }}
+        run: curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors --output /dev/null "$URL/login"
+
+      - name: Summary
+        if: ${{ steps.target.outputs.environment != '' }}
+        env:
+          ENVIRONMENT: ${{ steps.target.outputs.environment }}
+          URL: ${{ steps.url.outputs.url }}
+        run: |
+          printf 'Deployed %s: %s\n' "$ENVIRONMENT" "$URL" >> "$GITHUB_STEP_SUMMARY"
