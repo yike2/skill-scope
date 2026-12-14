@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
 import type { DaemonMessage, GradingOptions, GradingRequest, ServerMessage } from '../api.ts';
+import { checkGradingOptions } from '../grading-options.ts';
 import { requireUser } from './auth.ts';
 import { isForeignKeyViolation, isUniqueViolation, query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, UUID_RE } from './http.ts';
@@ -21,8 +22,6 @@ interface RequestRow {
   finished_at: Date | null;
 }
 
-// The CLI's model rule (packages/cli/src/args.ts): no leading "-", no path or shell characters.
-const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 const MAX_REQUESTS = 20;
 const COLUMNS = 'id, runtime_id, status, options, counts, error, created_at, finished_at';
 
@@ -40,34 +39,6 @@ function toGradingRequest(row: RequestRow): GradingRequest {
   return request;
 }
 
-/** The field's value: `fallback` when absent, undefined when not a safe integer ≥ `min`. */
-function integer(body: Record<string, unknown>, field: string, min: number, fallback: number) {
-  if (!Object.hasOwn(body, field)) return fallback;
-  const value = body[field];
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
-    ? value
-    : undefined;
-}
-
-/** The checked options with defaults, or the 400 message naming the first field that fails. */
-export function readGradingOptions(
-  body: Record<string, unknown>,
-): Required<GradingOptions> | string {
-  const { model } = body;
-  if (typeof model !== 'string' || !MODEL_RE.test(model)) {
-    return 'model must be 1 to 100 letters, digits, ".", "_", ":" or "-", starting with a letter or digit';
-  }
-  const days = integer(body, 'days', 1, 7);
-  if (days === undefined) return 'days must be an integer ≥ 1';
-  const skipChangedWithinMinutes = integer(body, 'skipChangedWithinMinutes', 0, 30);
-  if (skipChangedWithinMinutes === undefined) {
-    return 'skipChangedWithinMinutes must be an integer ≥ 0';
-  }
-  const limit = integer(body, 'limit', 1, 20);
-  if (limit === undefined) return 'limit must be an integer ≥ 1';
-  return { model, days, skipChangedWithinMinutes, limit };
-}
-
 /** POST /api/runtimes/:id/grading-requests */
 export async function startGradingRequest(
   request: NextRequest,
@@ -80,7 +51,7 @@ export async function startGradingRequest(
     if (!UUID_RE.test(runtimeId)) return noSuchRuntime();
     const body = await readJsonObject(request);
     if (body instanceof NextResponse) return body;
-    const options = readGradingOptions(body);
+    const options = checkGradingOptions(body);
     if (typeof options === 'string') return badRequest(options);
 
     const runtimes = await query('SELECT id FROM runtimes WHERE id = $1 AND user_id = $2', [
