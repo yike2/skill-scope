@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { ListedSession } from '@skill-scope/session-reader';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { selectSessions } from './select-sessions.ts';
@@ -28,20 +29,23 @@ async function tempRoot(): Promise<string> {
   return dir;
 }
 
-/** Writes `<root>/<project>/<sessionId>.jsonl`, last changed `ageMs` before `now`. */
+/**
+ * Writes `<root>/<project>/<sessionId>.jsonl`, last changed `ageMs` before `now`, and returns it as
+ * the Session Reader lists it.
+ */
 async function log(
   root: string,
   sessionId: string,
   ageMs: number,
   { project = 'project-a', now = NOW }: { project?: string; now?: Date } = {},
-): Promise<string> {
+): Promise<ListedSession> {
   const dir = join(root, project);
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${sessionId}.jsonl`);
   await writeFile(path, `{"type":"user","text":"${MARKER}"}\n`);
   const mtime = new Date(now.getTime() - ageMs);
   await utimes(path, mtime, mtime);
-  return path;
+  return { sessionId, path };
 }
 
 function selected(...entries: [sessionId: string, path: string][]): SelectedSession[] {
@@ -63,7 +67,7 @@ describe('selectSessions', () => {
       });
 
       expect(result).toEqual({
-        sessions: selected(['recent', recent], ['edge', edge]),
+        sessions: selected(['recent', recent.path], ['edge', edge.path]),
         warnings: [],
       });
     });
@@ -81,7 +85,7 @@ describe('selectSessions', () => {
       });
 
       expect(result).toEqual({
-        sessions: selected(['edge', edge], ['finished', finished]),
+        sessions: selected(['edge', edge.path], ['finished', finished.path]),
         warnings: [],
       });
     });
@@ -93,7 +97,7 @@ describe('selectSessions', () => {
 
       const result = await selectSessions([future, finished], { isGraded: notGraded, now: NOW });
 
-      expect(result).toEqual({ sessions: selected(['finished', finished]), warnings: [] });
+      expect(result).toEqual({ sessions: selected(['finished', finished.path]), warnings: [] });
     });
   });
 
@@ -110,7 +114,7 @@ describe('selectSessions', () => {
         now: NOW,
       });
 
-      expect(result).toEqual({ sessions: selected(['a', a], ['c', c]), warnings: [] });
+      expect(result).toEqual({ sessions: selected(['a', a.path], ['c', c.path]), warnings: [] });
     });
 
     it('SEL-05 accepts an `isGraded` that returns a Promise', async () => {
@@ -123,7 +127,7 @@ describe('selectSessions', () => {
         now: NOW,
       });
 
-      expect(result).toEqual({ sessions: selected(['b', b]), warnings: [] });
+      expect(result).toEqual({ sessions: selected(['b', b.path]), warnings: [] });
     });
 
     it('SEL-07 rejects with the error when `isGraded` rejects', async () => {
@@ -153,7 +157,7 @@ describe('selectSessions', () => {
         limit: 2,
       });
 
-      expect(result).toEqual({ sessions: selected(['a', a], ['b', b]), warnings: [] });
+      expect(result).toEqual({ sessions: selected(['a', a.path], ['b', b.path]), warnings: [] });
     });
 
     it('SEL-09 counts only Sessions that are not graded towards `limit`', async () => {
@@ -169,7 +173,7 @@ describe('selectSessions', () => {
         limit: 2,
       });
 
-      expect(result).toEqual({ sessions: selected(['b', b], ['c', c]), warnings: [] });
+      expect(result).toEqual({ sessions: selected(['b', b.path], ['c', c.path]), warnings: [] });
     });
   });
 
@@ -183,7 +187,7 @@ describe('selectSessions', () => {
       const result = await selectSessions([b, a, c], { isGraded: notGraded, now: NOW });
 
       expect(result).toEqual({
-        sessions: selected(['a', a], ['c', c], ['b', b]),
+        sessions: selected(['a', a.path], ['c', c.path], ['b', b.path]),
         warnings: [],
       });
     });
@@ -197,7 +201,7 @@ describe('selectSessions', () => {
       const result = await selectSessions([y, z, x], { isGraded: notGraded, now: NOW });
 
       expect(result).toEqual({
-        sessions: selected(['y', y], ['z', z], ['x', x]),
+        sessions: selected(['y', y.path], ['z', z.path], ['x', x.path]),
         warnings: [],
       });
     });
@@ -207,13 +211,13 @@ describe('selectSessions', () => {
     it('SEL-14 skips a missing log with a warning and still selects the others', async () => {
       const root = await tempRoot();
       const a = await log(root, 'a', HOUR);
-      const missing = join(root, 'project-a', 'missing.jsonl');
+      const missing = { sessionId: 'missing', path: join(root, 'project-a', 'missing.jsonl') };
 
       const result = await selectSessions([missing, a], { isGraded: notGraded, now: NOW });
 
       expect(result).toEqual({
-        sessions: selected(['a', a]),
-        warnings: [{ path: missing, reason: 'cannot read last-modified time (ENOENT)' }],
+        sessions: selected(['a', a.path]),
+        warnings: [{ path: missing.path, reason: 'cannot read last-modified time (ENOENT)' }],
       });
     });
 
@@ -222,14 +226,14 @@ describe('selectSessions', () => {
       const a = await log(root, 'a', HOUR);
       const inUse = await log(root, 'in-use', MINUTE);
       const old = await log(root, 'old', 30 * DAY);
-      const missing = join(root, 'project-a', 'missing.jsonl');
+      const missing = { sessionId: 'missing', path: join(root, 'project-a', 'missing.jsonl') };
 
       const result = await selectSessions([a, inUse, old, missing], {
         isGraded: notGraded,
         now: NOW,
       });
 
-      expect(result.sessions).toEqual(selected(['a', a]));
+      expect(result.sessions).toEqual(selected(['a', a.path]));
       expect(JSON.stringify(result)).not.toContain(MARKER);
     });
   });
@@ -248,19 +252,19 @@ describe('selectSessions', () => {
       });
 
       expect(result).toEqual({
-        sessions: selected(['finished', finished], ['in-window', inWindow]),
+        sessions: selected(['finished', finished.path], ['in-window', inWindow.path]),
         warnings: [],
       });
     });
 
     it('SEL-18 returns at most 20 Sessions, the newest ones', async () => {
       const root = await tempRoot();
-      const paths: string[] = [];
+      const listed: ListedSession[] = [];
       for (let i = 1; i <= 22; i++) {
-        paths.push(await log(root, `s${String(i).padStart(2, '0')}`, i * HOUR));
+        listed.push(await log(root, `s${String(i).padStart(2, '0')}`, i * HOUR));
       }
 
-      const result = await selectSessions(paths, { isGraded: notGraded, now: NOW });
+      const result = await selectSessions(listed, { isGraded: notGraded, now: NOW });
 
       expect(result.sessions).toHaveLength(20);
       expect(result.sessions.map((s) => s.sessionId)).toEqual(
@@ -268,10 +272,39 @@ describe('selectSessions', () => {
       );
     });
 
-    it('SEL-19 returns no Sessions and no warnings for no paths', async () => {
+    it('SEL-19 returns no Sessions and no warnings for an empty listing', async () => {
       const result = await selectSessions([], { isGraded: notGraded, now: NOW });
 
       expect(result).toEqual({ sessions: [], warnings: [] });
+    });
+  });
+
+  describe('Session ids', () => {
+    it('SEL-20 takes each Session id from the listing, not the file name', async () => {
+      const root = await tempRoot();
+      const named = await log(root, 'file-name', HOUR);
+      const stemGraded = await log(root, 'graded-stem', 2 * HOUR);
+      const checked: string[] = [];
+
+      const result = await selectSessions(
+        [
+          { sessionId: 'listed-id', path: named.path },
+          { sessionId: 'other-id', path: stemGraded.path },
+        ],
+        {
+          isGraded: (id) => {
+            checked.push(id);
+            return id === 'file-name' || id === 'graded-stem';
+          },
+          now: NOW,
+        },
+      );
+
+      expect(checked).toEqual(['listed-id', 'other-id']);
+      expect(result).toEqual({
+        sessions: selected(['listed-id', named.path], ['other-id', stemGraded.path]),
+        warnings: [],
+      });
     });
   });
 });

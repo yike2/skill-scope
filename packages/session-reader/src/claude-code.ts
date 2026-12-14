@@ -9,6 +9,7 @@ import type {
   AssistantEvent,
   Compaction,
   Interrupt,
+  ListedSession,
   OfferedItem,
   RuleFileLoad,
   Session,
@@ -422,18 +423,19 @@ export async function readClaudeCodeSession(path: string): Promise<Session> {
   return session;
 }
 
-// Paths of every main Session log, <projectsDir>/<slug>/<uuid>.jsonl, sorted. Rejects only when the
-// projects folder exists but cannot be read; an unreadable <slug>/ folder becomes a warning.
+// The Session id (the file stem) and path of every main Session log,
+// <projectsDir>/<slug>/<uuid>.jsonl, sorted by path. Rejects only when the projects folder exists but
+// cannot be read; an unreadable <slug>/ folder becomes a warning.
 export async function listClaudeCodeSessions(
   projectsDir: string = join(homedir(), '.claude', 'projects'),
-): Promise<{ paths: string[]; warnings: Warning[] }> {
+): Promise<{ sessions: ListedSession[]; warnings: Warning[] }> {
   const paths: string[] = [];
   const warnings: Warning[] = [];
   let projects: Dirent[];
   try {
     projects = await readdir(projectsDir, { withFileTypes: true });
   } catch (error) {
-    if (errorCode(error) === 'ENOENT') return { paths, warnings };
+    if (errorCode(error) === 'ENOENT') return { sessions: [], warnings };
     throw new Error(`cannot read projects folder ${projectsDir}: ${errorCode(error)}`, {
       cause: error,
     });
@@ -452,5 +454,8 @@ export async function listClaudeCodeSessions(
       if (entry.isFile() && entry.name.endsWith('.jsonl')) paths.push(join(dir, entry.name));
     }
   }
-  return { paths: paths.sort(), warnings };
+  const sessions: ListedSession[] = paths
+    .sort()
+    .map((path) => ({ sessionId: basename(path, '.jsonl'), path }));
+  return { sessions, warnings };
 }

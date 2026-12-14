@@ -161,7 +161,11 @@ function fakeSteps(paths: string[], fake: FakeOptions = {}) {
   const outputs: GradeOutput[] = [];
   const steps: Required<Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession'>> =
     {
-      listSessions: () => Promise.resolve({ paths, warnings: fake.listWarnings ?? [] }),
+      listSessions: () =>
+        Promise.resolve({
+          sessions: paths.map((path) => ({ sessionId: basename(path, '.jsonl'), path })),
+          warnings: fake.listWarnings ?? [],
+        }),
       readSession: (path) => {
         reads.push(path);
         if (fake.failRead?.includes(path)) {
@@ -274,6 +278,31 @@ describe('runGrading', () => {
       expect(fake.reads).toEqual([fresh]);
       expect(fake.grades.map((g) => g.session.sessionId)).toEqual(['session-b']);
       expect(storage.outputs.get('session-a')).toBe(earlier);
+    });
+
+    it('PIPE-32 uses the listed Session id', async () => {
+      const root = await tempRoot();
+      const path = await log(root, 'file-name', HOUR);
+      const storage = createMemoryStorage();
+      const fake = fakeSteps([]);
+      const reads: string[] = [];
+      const steps = {
+        ...fake.steps,
+        listSessions: () =>
+          Promise.resolve({ sessions: [{ sessionId: 'listed-id', path }], warnings: [] }),
+        // storage.save keys on output.sessionId, so the read Session carries the listed id.
+        readSession: (read: string) => {
+          reads.push(read);
+          return Promise.resolve(session('listed-id'));
+        },
+      };
+
+      const first = await runGrading({ model: MODEL, storage, now: NOW, ...steps });
+      const second = await runGrading({ model: MODEL, storage, now: NOW, ...steps });
+
+      expect(first.saved).toEqual(saved(['listed-id', path]));
+      expect(second.saved).toEqual([]);
+      expect(reads).toEqual([path]);
     });
 
     it('PIPE-03 reads, grades and saves a Session id found in two project folders once, from the newest copy', async () => {

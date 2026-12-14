@@ -24,6 +24,12 @@ export interface Session {
   compactions?: Compaction[];
 }
 
+/** One main Session log found by a Session Reader's listing. */
+export interface ListedSession {
+  sessionId: string;
+  path: string;
+}
+
 export interface SessionMetadata {
   cwd?: string;
   gitBranch?: string;

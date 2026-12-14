@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+
+import type { ListedSession } from '@skill-scope/session-reader';
 
 export interface SelectOptions {
   /** Whether this Session id was already graded. */
@@ -34,6 +35,7 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
 interface Log {
+  sessionId: string;
   path: string;
   modifiedMs: number;
 }
@@ -42,7 +44,10 @@ interface Log {
  * Selects the Sessions to grade from the listed main Session logs. Reads only each log's
  * last-modified time, never its content.
  */
-export async function selectSessions(paths: string[], options: SelectOptions): Promise<Selection> {
+export async function selectSessions(
+  listed: ListedSession[],
+  options: SelectOptions,
+): Promise<Selection> {
   const {
     isGraded,
     now = new Date(),
@@ -53,9 +58,9 @@ export async function selectSessions(paths: string[], options: SelectOptions): P
   const warnings: SelectionWarning[] = [];
   const logs: Log[] = [];
 
-  for (const path of paths) {
+  for (const { sessionId, path } of listed) {
     try {
-      logs.push({ path, modifiedMs: (await stat(path)).mtimeMs });
+      logs.push({ sessionId, path, modifiedMs: (await stat(path)).mtimeMs });
     } catch (error) {
       warnings.push({ path, reason: `cannot read last-modified time (${errorCode(error)})` });
     }
@@ -69,9 +74,8 @@ export async function selectSessions(paths: string[], options: SelectOptions): P
     .sort((a, b) => b.modifiedMs - a.modifiedMs);
 
   const sessions: SelectedSession[] = [];
-  for (const { path } of inWindow) {
+  for (const { sessionId, path } of inWindow) {
     if (sessions.length >= limit) break;
-    const sessionId = basename(path, '.jsonl');
     if (!(await isGraded(sessionId))) sessions.push({ sessionId, path });
   }
 
