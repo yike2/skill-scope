@@ -31,6 +31,8 @@ const EMPTY = 'empty@example.com';
 const NO_CONSENT = 'no-consent@example.com';
 const EMAILS = testAccounts.map((a) => a.email);
 const PRODUCTION_REFUSAL = 'The seed refuses to run with NODE_ENV=production';
+const LOCAL_ONLY_REFUSAL =
+  'The seed runs only against a database on this machine (localhost, 127.0.0.1 or [::1])';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TABLES = ['users', 'runtimes', 'grading_requests', 'grade_outputs'] as const;
 
@@ -168,6 +170,32 @@ describe('seed (no database)', () => {
     await expect(seed('postgres://127.0.0.1:1/none')).rejects.toMatchObject({
       message: PRODUCTION_REFUSAL,
     });
+  });
+
+  it('SEED-U-02: a database not on this machine is refused before it connects', async () => {
+    for (const url of [
+      'postgres://u:p@db.example.com:5432/app',
+      'postgres://10.0.0.5:1/app',
+      'postgres://localhost.example.com:1/app',
+      'postgres://127.0.0.1:1/app?host=db.example.com',
+      'postgres:///app',
+      'not a url',
+    ]) {
+      await expect(seed(url), url).rejects.toMatchObject({ message: LOCAL_ONLY_REFUSAL });
+    }
+    // localhost, 127.0.0.1 and [::1] pass the check and fail only on the closed port.
+    for (const url of [
+      'postgres://localhost:1/none',
+      'postgres://127.0.0.1:1/none',
+      'postgres://[::1]:1/none',
+    ]) {
+      const error = await seed(url).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error, url).toBeInstanceOf(Error);
+      expect((error as Error).message, url).not.toBe(LOCAL_ONLY_REFUSAL);
+    }
   });
 });
 
