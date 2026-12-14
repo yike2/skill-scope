@@ -8,8 +8,8 @@ import type {
   ToolResult,
   TokenUsage,
   UserEvent,
-} from './session.js';
-import { sessionTokenUsage } from './usage.js';
+} from './session.ts';
+import { sessionTokenUsage } from './usage.ts';
 
 // Hand-built Sessions with placeholder text; no fixtures.
 const TS = '2026-01-01T00:00:00.000Z';
