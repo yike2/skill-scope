@@ -289,6 +289,23 @@ describe('AppShell', () => {
     }
   });
 
+  it('SHELL-17: the product name in the sidebar and in the mobile top bar is a link to / named Skill Scope home', async () => {
+    renderShell();
+    await settle();
+    const inSidebar = within(sidebar()).queryAllByRole('link', { name: 'Skill Scope home' });
+    expect(inSidebar, 'one home link in the sidebar').toHaveLength(1);
+    const all = screen.queryAllByRole('link', { name: 'Skill Scope home' });
+    expect(all, 'the sidebar link and the top bar link').toHaveLength(2);
+    const topBar = all.find((link) => !sidebar().contains(link));
+    expect(topBar?.closest('header'), 'the top bar link sits in a header').not.toBeNull();
+    for (const link of all) {
+      expect(link.getAttribute('href')).toBe('/');
+      expect(link.textContent ?? '').toContain('Skill Scope');
+      expect(link.hasAttribute('aria-current')).toBe(false);
+    }
+    expect(within(menu()).queryAllByRole('link', { name: 'Skill Scope home' })).toHaveLength(0);
+  });
+
   it('SHELL-14: Runtimes is current on /runtimes, Evaluation Results is not', async () => {
     navigation.pathname = '/runtimes';
     renderShell();
