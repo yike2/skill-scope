@@ -92,7 +92,7 @@ Inter Variable for text (`font-sans`); JetBrains Mono Variable (`font-mono`) for
 | Table and panel headers: uppercase, `tracking-[0.08em]`, `text-muted-foreground` | `text-xs`               | 12 px |
 | Badges, Session ids (`font-mono text-muted-foreground`)                          | `text-xs`               | 12 px |
 
-Counts use `tabular-nums`. Nothing is larger than `text-lg`, except on the landing page (section 18).
+Counts use `tabular-nums`. Nothing is larger than `text-lg`, except the landing page's `h1` and stats numbers (section 18); its section `h2`s are `text-xl`.
 
 ## 6. Spacing and density
 
@@ -204,13 +204,14 @@ Before a UI change is done:
 
 ## 18. Landing page
 
-The public page at `/` (`components/landing-page.tsx`), outside the app shell.
+The public page at `/` (`components/landing-page.tsx`), outside the app shell. No theme switch, no images or screenshots, no interactive demos; plain sections with `Card`, `LabelBadge` and lucide icons, no client state of its own.
 
-- Header: `h-14 border-b`, its content `max-w-5xl mx-auto px-4 md:px-8`. The product name on the left as in the app shell (search icon in `text-primary`, "Skill Scope" in `font-mono font-semibold`); the actions on the right as `Button size="sm"`: logged out a ghost "Log in" and a default "Register", logged in one "Open Evaluation Results". At 390 px everything stays on one line.
-- Hero: the `h1` in `text-3xl font-semibold tracking-tight md:text-4xl`, the only text larger than `text-lg`; the lede `text-base text-muted-foreground max-w-2xl`; the actions in `flex flex-wrap gap-3` (logged out: Register default, Log in outline); `pt-12 pb-8 md:pt-20`.
-- Sections: `py-12 md:py-16`, separated by `border-t`; the section `h2` in `text-xl font-semibold`; `gap-4` inside a section.
-- Product frame: a `figure` holding a `div inert` with `rounded-lg border bg-muted p-2 md:p-3` around the unchanged `ReportList`; the `figcaption` in `text-xs text-muted-foreground`. No shadow, no gradient, no drawn browser chrome.
-- Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; each step's content is its command as a `CopyBlock` without a caption (section 19; "Copy install command", "Copy grade command", "Copy report command"), then one paragraph.
+- Header: `h-14 border-b`, its content `max-w-5xl mx-auto px-4 md:px-8`. The product name on the left as in the app shell (search icon in `text-primary`, "Skill Scope" in `font-mono font-semibold`); in the middle a `nav aria-label="Page"`, `hidden lg:flex` (at `md` it wraps beside Open Evaluation Results), with in-page links (`text-sm text-muted-foreground hover:text-foreground transition-colors`) to What gets evaluated, How it works and the Q&A; the actions on the right as `Button size="sm"`: logged out a ghost "Log in" and a default "Register", logged in one "Open Evaluation Results". At 390 px everything stays on one line.
+- Hero: the `h1` in `text-4xl font-semibold tracking-tight md:text-5xl`, its last words ("perform in real Sessions.") in a `span.text-primary` (green passes AA only as large text, which this is); the lede `text-base text-muted-foreground max-w-2xl`; the actions in `flex flex-wrap gap-3` (logged out: Register default, Log in outline); `pt-12 pb-8 md:pt-20`.
+- Product frame: a `figure` holding a `div inert` with `rounded-lg border bg-muted p-2 md:p-3` around the unchanged `ReportList`; the `figcaption` in `text-xs text-muted-foreground`. No shadow, no gradient, no drawn browser chrome. The page has this one `figure`.
+- Stats, after the frame and outside it: a `ul` `grid grid-cols-2 gap-4 md:grid-cols-4`, each `li` `border-t pt-3` with its number in `font-mono text-2xl font-semibold tabular-nums` and a `text-muted-foreground` line; under it a `text-xs text-muted-foreground` note. The numbers come from `GRADING_DEFAULTS` and the CLI's default cost cap.
+- Sections: `py-12 md:py-16`, separated by `border-t`; the section `h2` in `text-xl font-semibold`; `gap-4` inside a section. The first five show a `font-mono text-xs text-muted-foreground` number (`01`…`05`) in a `span` above the `h2`, outside it. In order: What gets evaluated (three `Card`s with an `h3`, a sentence and label badges without counts), What does a result show? (two `Card`s: the quote `pre` of section 11, then a badge, the reason and the 130 px `dl`; a `text-xs` caption naming the mock data), What runs where? (per run mode an `h3` and an `ol` of four `rounded-lg border bg-card p-3` boxes, `flex flex-col md:flex-row gap-2`, with an `aria-hidden` `ArrowRight` between boxes, `rotate-90 md:rotate-0`; command names are box titles in `font-mono`, not `code`), How it works, Grading runs on your machine, the Q&A (`dl` `grid gap-x-8 gap-y-6 md:grid-cols-2`, `dt` `font-medium`, `dd` `text-muted-foreground`), and the final call to action (the hero's actions).
+- Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; each step's content is its command as a `CopyBlock` without a caption (section 19; "Copy install command", "Copy grade command", "Copy report command"), then one paragraph. Every `code` on the page is a `CopyBlock`.
 - Footer: `border-t py-6 text-sm text-muted-foreground`; the GitHub link, in the footer only, is a plain `a` (external, same tab).
 - Only semantic tokens, so light and dark follow.
 
