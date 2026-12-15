@@ -17,9 +17,6 @@ import { query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, requestOrigin } from './http.ts';
 import { newToken, tokenHash } from './runtimes.ts';
 
-// Also exported from here for the server's tests.
-export { drawUserCode };
-
 const MAX_DRAWS = 10;
 
 interface RequestRow {
