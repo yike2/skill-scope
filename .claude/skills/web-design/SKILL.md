@@ -1,6 +1,6 @@
 ---
 name: web-design
-description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, the results tree, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, motion, loading skeletons, empty states, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
+description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, the results tree and its delete dialogs, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, motion, loading skeletons, empty states, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
 ---
 
 # Web design
@@ -133,7 +133,7 @@ One shadcn `Table` in a `rounded-lg border bg-card` frame. On `/results` there i
 - The link text is just the name (`font-mono text-sm font-medium break-all`, `group-hover:underline underline-offset-4`). A `ChevronRight` icon (`aria-hidden`, `text-muted-foreground`, with `transition-transform group-hover:translate-x-0.5 group-focus-within:translate-x-0.5`) sits at the row's end, inside the Problems cell after the count, so the table keeps 4 columns and the row reads as a link.
 - Sessions cell: the number (`tabular-nums text-muted-foreground`).
 - Labels cell: one badge per label count, or a `text-faint` "—" when no label count is left, e.g. an object with only `cannot_judge` or only a Grader failure.
-- Problems cell: above zero, "1 problem" or "N problems" in `text-destructive font-semibold`. At zero, a `text-faint` "—" with an `sr-only` "No problems".
+- Problems cell: above zero, "1 problem" or "N problems" in `text-destructive font-semibold`. At zero, a `text-faint` "—" with an `sr-only` "No problems". A row action (`rowAction`, the Delete icon button on `/results`) sits after the count and before the chevron, in a `relative z-10` wrapper, so it sits above the stretched row link.
 - Below `md` the table, `tbody` and `tr` all become `block` (or a grid) together, never one without the others. Each row is a two-line grid: the name and the problem count on the first line, the badges on the second. Sessions is hidden there. Cells wrap (`whitespace-normal`, `min-w-0`), so neither the page nor the table container scrolls sideways at 390 px.
 
 ## 10. Detail page
@@ -170,7 +170,7 @@ No theme switch on these pages or on the landing page (`/`).
 ## 14. Components
 
 - Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
-- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; the results tree native `details` and `summary`; options `ToggleGroup`; empty states `EmptyState` (over `Empty`); loading `PageSkeleton` (over `Skeleton`); forms `Field`, `Input` and `Button`; dialogs `Dialog`; side panels `Sheet`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
+- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; the results tree native `details` and `summary`; options `ToggleGroup`; empty states `EmptyState` (over `Empty`); loading `PageSkeleton` (over `Skeleton`); forms `Field`, `Input` and `Button`; dialogs `Dialog`; side panels `Sheet`; confirmations `AlertDialog` (revoke, deletes); a choice from a short fixed list `NativeSelect`.
 - Two generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`. If the CLI regenerates them, carry these edits over.
 - On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
 - Built-in variants come before custom classes.
@@ -197,7 +197,7 @@ Before a UI change is done:
   - font preloading (`@fontsource` serves the fonts from the app);
   - the skip link (two sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/results` showing the tree, and as `no-consent@example.com` a detail page with the section 21 note.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/results` showing the tree and each delete dialog open, and as `no-consent@example.com` a detail page with the section 21 note.
 - With `prefers-reduced-motion: reduce` emulated in DevTools, nothing moves and every page ends in its final state; check the loading skeleton in dark too.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
@@ -236,6 +236,7 @@ The signed-in page at `/results` (`components/results-page.tsx`): machine → up
 - Level 1, the machine: a `section` in a `rounded-lg border bg-card` frame around a `details`; its `summary` (`cursor-pointer px-4 py-3`) holds an `h2` (`text-sm font-semibold`) with the name (`MachineName`: `font-mono break-all`; "(created <local date and time>)" in `text-muted-foreground` after it when another Runtime has the same name; a neutral "revoked" badge for a revoked Runtime; "Revoked Runtime" in `text-muted-foreground` for the rows with no Runtime). The first line inside: "Estimated cost $0.78" (`text-muted-foreground tabular-nums`).
 - Level 2, the day: one `details open` per day inside the machine (`border-t px-4`); its `summary` holds an `h3` "2026-12-10" (`font-mono text-sm`); the first line inside: "Estimated cost $0.47"; then the day's table.
 - Interactive controls sit outside every `summary`, so a click on a button never toggles a level.
+- Deletes (`components/delete-results-dialog.tsx`): the cost line is a row (`flex flex-wrap items-center justify-between gap-2`) with the level's Delete button at its end, `Button variant="ghost" size="sm"` with `Trash2Icon` as `data-icon`: "Delete machine results" and "Delete day results". Each table row has an icon-only `size="icon-sm"` button named "Delete results of <name> on <day>" (section 9). Each opens an `AlertDialog` titled "Delete all results of <name>?", "Delete the results of <name> on <day>?" or "Delete the results of <object> from <name> on <day>?" (`wrap-anywhere`, so a long name breaks where it must and other words stay whole; "Revoked Runtime" for the rows with no Runtime), with the description "This deletes them from the Skill Scope server only. The machine's local store keeps them, and this machine does not upload them again. This cannot be undone.", Cancel and a `Button variant="destructive"` "Delete". While the request runs, Delete and Cancel are disabled and Escape does nothing; an error is a `role="alert"` paragraph in `text-destructive` inside the dialog.
 
 ## 21. Not-uploaded note
 

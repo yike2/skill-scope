@@ -4,28 +4,74 @@ import { buildReport, formatUsd } from '@skill-scope/report';
 import type { ReactNode } from 'react';
 import { dayParam, nameClashes, reportTree } from '../src/report-tree.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
+import type { ObjectKind } from '../src/report-view.ts';
+import { DeleteResultsDialog } from './delete-results-dialog.tsx';
 import { MachineName } from './machine-name.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
 import { useUploads } from './use-uploads.ts';
 
 const COST = 'text-muted-foreground tabular-nums';
+// The first line inside a level: its cost and its Delete button, outside the summary.
+const LINE = 'flex flex-wrap items-center justify-between gap-2';
 
-function Day({ machine, day }: { machine: MachineNode; day: DayNode }) {
+function targetOf(kind: ObjectKind, name: string) {
+  return kind === 'rule_file' ? { kind: 'rule_file' as const, path: name } : { kind, name };
+}
+
+function Day({
+  machine,
+  day,
+  onDeleted,
+}: {
+  machine: MachineNode;
+  day: DayNode;
+  onDeleted: () => void;
+}) {
+  const machineName = machine.runtime?.name ?? 'Revoked Runtime';
   return (
     <details open className="border-t px-4">
       <summary className="cursor-pointer py-3">
         <h3 className="inline font-mono text-sm">{day.day}</h3>
       </summary>
       <div className="flex flex-col gap-3 pb-4">
-        <p className={COST}>Estimated cost {formatUsd(day.costUsd)}</p>
-        <ReportList report={day.report} linkParam={dayParam(machine, day)} />
+        <div className={LINE}>
+          <p className={COST}>Estimated cost {formatUsd(day.costUsd)}</p>
+          <DeleteResultsDialog
+            label="Delete day results"
+            title={`Delete the results of ${machineName} on ${day.day}?`}
+            sessionIds={day.sessionIds}
+            onDeleted={onDeleted}
+          />
+        </div>
+        <ReportList
+          report={day.report}
+          linkParam={dayParam(machine, day)}
+          rowAction={({ kind, name }) => (
+            <DeleteResultsDialog
+              label={`Delete results of ${name} on ${day.day}`}
+              iconOnly
+              title={`Delete the results of ${name} from ${machineName} on ${day.day}?`}
+              sessionIds={day.sessionIds}
+              target={targetOf(kind, name)}
+              onDeleted={onDeleted}
+            />
+          )}
+        />
       </div>
     </details>
   );
 }
 
-function Machine({ machine, clash }: { machine: MachineNode; clash: boolean }) {
+function Machine({
+  machine,
+  clash,
+  onDeleted,
+}: {
+  machine: MachineNode;
+  clash: boolean;
+  onDeleted: () => void;
+}) {
   return (
     <section className="rounded-lg border bg-card">
       <details open>
@@ -34,9 +80,17 @@ function Machine({ machine, clash }: { machine: MachineNode; clash: boolean }) {
             <MachineName runtime={machine.runtime} clash={clash} />
           </h2>
         </summary>
-        <p className={`${COST} px-4 pb-3`}>Estimated cost {formatUsd(machine.costUsd)}</p>
+        <div className={`${LINE} px-4 pb-3`}>
+          <p className={COST}>Estimated cost {formatUsd(machine.costUsd)}</p>
+          <DeleteResultsDialog
+            label="Delete machine results"
+            title={`Delete all results of ${machine.runtime?.name ?? 'Revoked Runtime'}?`}
+            sessionIds={machine.sessionIds}
+            onDeleted={onDeleted}
+          />
+        </div>
         {machine.days.map((day) => (
-          <Day key={day.day} machine={machine} day={day} />
+          <Day key={day.day} machine={machine} day={day} onDeleted={onDeleted} />
         ))}
       </details>
     </section>
@@ -45,7 +99,7 @@ function Machine({ machine, clash }: { machine: MachineNode; clash: boolean }) {
 
 // The Evaluation Results tree: machine → day → table (docs/tech/web.md 1.7, web-design 20).
 export function ResultsPage(): ReactNode {
-  const { uploads, failed } = useUploads();
+  const { uploads, failed, reload } = useUploads();
 
   if (uploads === null && !failed) return <PageSkeleton />;
   const tree = uploads === null ? [] : reportTree(uploads);
@@ -68,6 +122,7 @@ export function ResultsPage(): ReactNode {
               key={machine.runtime?.id ?? 'none'}
               machine={machine}
               clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
+              onDeleted={reload}
             />
           ))}
         </>

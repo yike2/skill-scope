@@ -9,10 +9,13 @@ import { LabelBadge } from './label-badge.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 interface Row {
+  kind: ObjectKind;
   key: string;
   href: string;
   summary: Summary;
 }
+
+type RowAction = (row: { kind: ObjectKind; key: string; name: string }) => ReactNode;
 
 const HEAD = 'h-9 px-4 text-xs tracking-[0.08em] text-muted-foreground uppercase';
 
@@ -35,8 +38,8 @@ export function ProblemCount({ n }: { n: number }): ReactNode {
   );
 }
 
-function ObjectRow({ row }: { row: Row }) {
-  const { key, href, summary } = row;
+function ObjectRow({ row, rowAction }: { row: Row; rowAction: RowAction | undefined }) {
+  const { kind, key, href, summary } = row;
   const fields = labelCounts(summary);
   return (
     <TableRow className="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-row-border px-4 py-2.5 hover:bg-accent md:table-row md:p-0">
@@ -67,6 +70,10 @@ function ObjectRow({ row }: { row: Row }) {
       <TableCell className="col-start-2 row-start-1 p-0 text-right md:px-4">
         <span className="inline-flex items-center gap-2">
           <ProblemCount n={summary.problems.length} />
+          {rowAction !== undefined && (
+            // Above the stretched row link, so a click reaches the action.
+            <span className="relative z-10">{rowAction({ kind, key, name: key })}</span>
+          )}
           <ChevronRightIcon
             aria-hidden
             className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-focus-within:translate-x-0.5"
@@ -77,7 +84,15 @@ function ObjectRow({ row }: { row: Row }) {
   );
 }
 
-function KindGroup({ title, rows }: { title: string; rows: Row[] }) {
+function KindGroup({
+  title,
+  rows,
+  rowAction,
+}: {
+  title: string;
+  rows: Row[];
+  rowAction: RowAction | undefined;
+}) {
   return (
     <TableBody className="block md:table-row-group">
       <TableRow className="block border-b bg-muted hover:bg-muted md:table-row">
@@ -100,7 +115,7 @@ function KindGroup({ title, rows }: { title: string; rows: Row[] }) {
           </TableCell>
         </TableRow>
       ) : (
-        rows.map((row) => <ObjectRow key={row.key} row={row} />)
+        rows.map((row) => <ObjectRow key={row.key} row={row} rowAction={rowAction} />)
       )}
     </TableBody>
   );
@@ -111,12 +126,13 @@ function KindGroup({ title, rows }: { title: string; rows: Row[] }) {
 export function ReportList({
   report,
   linkParam,
+  rowAction,
 }: {
   report: Report;
   /** Appended to every row link, e.g. "runtime=<id>&day=<day>". */
   linkParam?: string;
-  /** Rendered in each row's Problems cell before the chevron. Stub (#126): not used yet. */
-  rowAction?: (row: { kind: ObjectKind; key: string; name: string }) => ReactNode;
+  /** Rendered in each row's Problems cell before the chevron. */
+  rowAction?: RowAction;
 }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
   const query = linkParam === undefined ? '' : `?${linkParam}`;
@@ -141,7 +157,9 @@ export function ReportList({
         </TableHeader>
         <KindGroup
           title="Skills"
+          rowAction={rowAction}
           rows={skills.map((s) => ({
+            kind: 'skill',
             key: s.name,
             href: `/skills/${encodeURIComponent(s.name)}${query}`,
             summary: s,
@@ -149,7 +167,9 @@ export function ReportList({
         />
         <KindGroup
           title="Subagents"
+          rowAction={rowAction}
           rows={subagents.map((s) => ({
+            kind: 'subagent',
             key: s.name,
             href: `/subagents/${encodeURIComponent(s.name)}${query}`,
             summary: s,
@@ -157,7 +177,9 @@ export function ReportList({
         />
         <KindGroup
           title="Rule Files"
+          rowAction={rowAction}
           rows={ruleFiles.map((r) => ({
+            kind: 'rule_file',
             key: r.path,
             href: `/rule-files?path=${encodeURIComponent(r.path)}${more}`,
             summary: r,

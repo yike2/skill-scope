@@ -42,6 +42,7 @@ As a Skill author who codes with Claude Code or Codex every day, I want to conne
 As a Skill author, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
 - [ ] My raw conversations and code never leave my machine.
 - [ ] No conversation excerpt and none of my personal files are uploaded without my approval.
+- [ ] I can delete results from the server, for one skill, subagent or rule file on one day, for one day of a machine, or for a whole machine; my machine keeps its own copy.
 
 **US3 · See how my work performs in real use**
 As someone who writes skills, subagents or rule files, I want to see an evaluation result for each skill, each subagent and each rule in real work, so that I know which ones help and which need changes.
