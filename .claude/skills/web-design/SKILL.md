@@ -9,6 +9,8 @@ description: UI design rules for Skill Scope's web app (apps/web): light and dar
 
 Applies to `apps/web/app/**` and `apps/web/components/**`. Where this skill differs from `CLAUDE.md`, `docs/dev/security.md` or `docs/tech/web.md`, those win. Sources and licenses are in [LICENSES.md](LICENSES.md).
 
+Lucian UX/UI (`.claude/skills/lucian-uxui/`, an unchanged copy of the upstream skill) is a source of ideas only. Search it for an element whose look or motion fits, then build that idea with the components in `components/ui/`, Tailwind and the tokens of section 3. Nothing of an element is copied: not its CSS, `.uNNN` selectors, `--ux-*` tokens, palette, Pretendard font, markup or script, so no Lucian license comment is added. Where its `SKILL.md` or `references/porting.md` says otherwise (porting CSS verbatim, preferring its elements, its tokens and fonts), this skill wins. Name the element ids that inspired a change in the PR summary.
+
 ## 2. Look
 
 A console style: one design in a light and a dark colour scheme. Thin 1 px borders, small type, dense 44 px rows, a green accent, coloured dots and tinted badges, a left sidebar, grouped tables, a breadcrumb plus a properties panel. Radius 8 px, no shadows, no gradients, no illustrations.

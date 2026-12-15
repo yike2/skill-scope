@@ -124,8 +124,9 @@ Don't:
 - Work around the permission rules in `.claude/settings.json` (shared; personal overrides go in
   the git-ignored `.claude/settings.local.json`).
 - Commit, push or merge without explicit approval (except the Feature workflow commits).
-- Edit `docs/` or `GLOSSARY.md` unless the task is about them. `docs/`, `GLOSSARY.md` and
-  `pnpm-lock.yaml` are excluded from Prettier and ESLint on purpose: never reformat them.
+- Edit `docs/` or `GLOSSARY.md` unless the task is about them. `docs/`, `GLOSSARY.md`,
+  `pnpm-lock.yaml` and the copied `.claude/skills/lucian-uxui/` are excluded from Prettier and
+  ESLint on purpose: never reformat them.
 - Scaffold new packages or apps, or add deployment config, unless the task asks.
 - Write anything in the repo in a language other than English.
 

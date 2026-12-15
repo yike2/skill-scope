@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/coverage/**',
       'docs/**',
+      '.claude/skills/lucian-uxui/**',
       '**/.next/**',
       'apps/web/next-env.d.ts',
     ],
