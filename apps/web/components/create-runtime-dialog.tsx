@@ -1,12 +1,12 @@
 'use client';
 
-import { CopyIcon, PlusIcon, XIcon } from 'lucide-react';
+import { PlusIcon, XIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { ErrorBody } from '../src/api.ts';
-import { copyToClipboard } from '../src/clipboard.ts';
 import { INSTALL_COMMAND } from '../src/install-command.ts';
+import { CopyBlock } from './copy-block.tsx';
 import { Button } from './ui/button.tsx';
 import {
   Dialog,
@@ -23,7 +23,6 @@ import { Input } from './ui/input.tsx';
 
 const LOGIN_URL = '/login?next=%2Fruntimes';
 const SOMETHING_WRONG = 'Something went wrong. Try again.';
-const CODE = 'rounded-sm bg-quote-bg px-1.5 py-0.5 font-mono text-xs break-all';
 
 // What the create answered: the token, login, or a message to show.
 async function create(name: string): Promise<{ token: string } | 'login' | string> {
@@ -54,7 +53,6 @@ export function CreateRuntimeDialog({ onCreated }: { onCreated: () => void }): R
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [token, setToken] = useState<string | null>(null);
-  const [copyNote, setCopyNote] = useState('');
 
   // While the create runs a close is ignored, so the token it answers cannot be lost.
   function change(next: boolean) {
@@ -64,7 +62,6 @@ export function CreateRuntimeDialog({ onCreated }: { onCreated: () => void }): R
       setName('');
       setMessage('');
       setToken(null);
-      setCopyNote('');
     }
   }
 
@@ -80,11 +77,6 @@ export function CreateRuntimeDialog({ onCreated }: { onCreated: () => void }): R
       setToken(outcome.token);
       onCreated();
     }
-  }
-
-  async function copy(text: string) {
-    const copied = await copyToClipboard(text);
-    setCopyNote(copied ? 'Copied.' : 'Could not copy. Select the token and copy it.');
   }
 
   return (
@@ -131,28 +123,23 @@ export function CreateRuntimeDialog({ onCreated }: { onCreated: () => void }): R
           </form>
         ) : (
           <>
+            <CopyBlock
+              caption="Token"
+              text={token}
+              copyLabel="Copy token"
+              failNote="Could not copy. Select the token and copy it."
+            />
+            <CopyBlock
+              caption="Install the CLI"
+              text={INSTALL_COMMAND}
+              copyLabel="Copy install command"
+            />
             <div className="flex min-w-0 flex-col gap-2">
-              <p className="text-xs font-medium">Token</p>
-              <code className={CODE}>{token}</code>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button variant="outline" size="sm" onClick={() => void copy(token)}>
-                  <CopyIcon data-icon="inline-start" aria-hidden />
-                  Copy token
-                </Button>
-                <p aria-live="polite" className="text-muted-foreground">
-                  {copyNote}
-                </p>
-              </div>
-            </div>
-            <div className="flex min-w-0 flex-col gap-2">
-              <p className="text-xs font-medium">Install the CLI</p>
-              <code className={CODE}>{INSTALL_COMMAND}</code>
-            </div>
-            <div className="flex min-w-0 flex-col gap-2">
-              <p className="text-xs font-medium">Connect the machine</p>
-              <code className={CODE}>
-                {`skill-scope connect --server ${window.location.origin} --with-token`}
-              </code>
+              <CopyBlock
+                caption="Connect the machine"
+                text={`skill-scope connect --server ${window.location.origin} --with-token`}
+                copyLabel="Copy connect command"
+              />
               <p className="text-muted-foreground">Paste the token when it asks for it.</p>
             </div>
             <DialogFooter>

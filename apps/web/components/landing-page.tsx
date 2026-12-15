@@ -3,6 +3,7 @@ import { SearchIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { INSTALL_COMMAND } from '../src/install-command.ts';
+import { CopyBlock } from './copy-block.tsx';
 import { ReportList } from './report-list.tsx';
 import { Button } from './ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
@@ -10,35 +11,25 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 const GITHUB = 'https://github.com/yike2/skill-scope';
 const CONTENT = 'mx-auto w-full max-w-5xl px-4 md:px-8';
 const SECTION = `${CONTENT} flex flex-col gap-4 border-t py-12 md:py-16`;
-const COMMAND = 'rounded-sm bg-quote-bg px-1.5 py-0.5 font-mono text-xs break-words';
 
-const STEPS: { title: string; body: ReactNode }[] = [
+const STEPS: { title: string; text: string; copyLabel: string; note: string }[] = [
   {
     title: 'Install the CLI',
-    body: (
-      <>
-        Run <code className={COMMAND}>{INSTALL_COMMAND}</code>. Needs Node 22.22.2 or later and
-        Claude Code.
-      </>
-    ),
+    text: INSTALL_COMMAND,
+    copyLabel: 'Copy install command',
+    note: 'Needs Node 22.22.2 or later and Claude Code.',
   },
   {
     title: 'Grade recent Sessions on your machine',
-    body: (
-      <>
-        <code className={COMMAND}>skill-scope grade --model sonnet</code> grades up to 20 Sessions
-        from the last 7 days.
-      </>
-    ),
+    text: 'skill-scope grade --model sonnet',
+    copyLabel: 'Copy grade command',
+    note: 'Grades up to 20 Sessions from the last 7 days, skipping any changed in the last 30 minutes.',
   },
   {
     title: 'Read an Evaluation Result per Skill, Subagent and Rule File instruction',
-    body: (
-      <>
-        <code className={COMMAND}>skill-scope report</code> prints them, with the quote and Session
-        behind each problem.
-      </>
-    ),
+    text: 'skill-scope report',
+    copyLabel: 'Copy report command',
+    note: 'Prints them, with the quote and Session behind each problem.',
   },
 ];
 
@@ -119,7 +110,7 @@ export function LandingPage({
         <section className={SECTION}>
           <h2 className="text-xl font-semibold">How it works</h2>
           <ol className="grid gap-4 md:grid-cols-3">
-            {STEPS.map(({ title, body }, i) => (
+            {STEPS.map(({ title, text, copyLabel, note }, i) => (
               <li key={title} className="flex">
                 <Card className="w-full">
                   <CardHeader>
@@ -128,7 +119,10 @@ export function LandingPage({
                       <h3>{title}</h3>
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="leading-relaxed">{body}</CardContent>
+                  <CardContent className="flex flex-col gap-3 leading-relaxed">
+                    <CopyBlock text={text} copyLabel={copyLabel} />
+                    <p>{note}</p>
+                  </CardContent>
                 </Card>
               </li>
             ))}

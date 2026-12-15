@@ -170,7 +170,7 @@ No theme switch on these pages or on the landing page (`/`).
 ## 14. Components
 
 - Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
-- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `EmptyState` (over `Empty`); loading `PageSkeleton` (over `Skeleton`); forms `Field`, `Input` and `Button`; dialogs `Dialog`; side panels `Sheet`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
+- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `EmptyState` (over `Empty`); loading `PageSkeleton` (over `Skeleton`); forms `Field`, `Input` and `Button`; dialogs `Dialog`; a shell command or token to copy `CopyBlock`; side panels `Sheet`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
 - Two generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`. If the CLI regenerates them, carry these edits over.
 - On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
 - Built-in variants come before custom classes.
@@ -197,7 +197,7 @@ Before a UI change is done:
   - font preloading (`@fontsource` serves the fonts from the app);
   - the skip link (three sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/history` with the details panel open, and as `no-consent@example.com` a detail page and the `/history` panel with the section 21 note.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open (Reconnect included), and `/history` with the details panel open, and as `no-consent@example.com` a detail page and the `/history` panel with the section 21 note.
 - With `prefers-reduced-motion: reduce` emulated in DevTools, nothing moves and every page ends in its final state; check the loading skeleton in dark too.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
@@ -210,7 +210,7 @@ The public page at `/` (`components/landing-page.tsx`), outside the app shell.
 - Hero: the `h1` in `text-3xl font-semibold tracking-tight md:text-4xl`, the only text larger than `text-lg`; the lede `text-base text-muted-foreground max-w-2xl`; the actions in `flex flex-wrap gap-3` (logged out: Register default, Log in outline); `pt-12 pb-8 md:pt-20`.
 - Sections: `py-12 md:py-16`, separated by `border-t`; the section `h2` in `text-xl font-semibold`; `gap-4` inside a section.
 - Product frame: a `figure` holding a `div inert` with `rounded-lg border bg-muted p-2 md:p-3` around the unchanged `ReportList`; the `figcaption` in `text-xs text-muted-foreground`. No shadow, no gradient, no drawn browser chrome.
-- Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; commands in `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 break-words` (they wrap at spaces, and a long word still breaks at 390 px).
+- Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; each step's content is its command as a `CopyBlock` without a caption (section 19; "Copy install command", "Copy grade command", "Copy report command"), then one paragraph.
 - Footer: `border-t py-6 text-sm text-muted-foreground`; the GitHub link, in the footer only, is a plain `a` (external, same tab).
 - Only semantic tokens, so light and dark follow.
 
@@ -223,9 +223,10 @@ The signed-in page at `/runtimes` (`components/runtimes-page.tsx`). Table frame,
 - Status badges: online `good`, offline `neutral`; request `done` `good`, `failed` `bad`, `waiting` and `running` `neutral`; the text is the status in lower case.
 - Times: `<time>` in `text-muted-foreground tabular-nums`; "Never" for no upload. A request with no result yet shows a `text-faint` "—" with an `sr-only` "None yet".
 - Result: a `done` request reads "12 graded, 3 skipped, 1 failed, 15 uploaded, estimated cost $1.84" in `tabular-nums`, and "1 graded, 0 skipped, 0 failed, 1 uploaded" when it has no estimated cost.
-- Buttons: Start grading `variant="outline" size="sm"`, Revoke `variant="ghost" size="sm"`; the confirm in the revoke `AlertDialog` is a `Button variant="destructive"`, and its error is a `role="alert"` paragraph inside the dialog.
+- Buttons: in `flex flex-wrap gap-2 md:justify-end`, so three fit at 390 px: Reconnect `variant="outline" size="sm"`, only on an offline Runtime, then Start grading `variant="outline" size="sm"`, then Revoke `variant="ghost" size="sm"`; the confirm in the revoke `AlertDialog` is a `Button variant="destructive"`, and its error is a `role="alert"` paragraph inside the dialog.
 - Dialogs: `Dialog` with `DialogHeader` (`DialogTitle`, `DialogDescription`) and `DialogFooter`; every dialog has a description (the create dialog: "Name the machine you want to connect.", then the shown-once note once the token is there); a name in a title or description has `break-all`; range hints in `FieldDescription`; the model is a `NativeSelect` with `className="w-full"`. The create dialog uses `showCloseButton={false}` and its own `DialogClose` icon button (named by an `sr-only` "Close"), so it can be disabled while the create runs.
-- Token and command: each in its own `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 break-all`, under a `text-xs font-medium` caption ("Token", "Connect the machine"); "Copy token" `variant="outline" size="sm"` with `CopyIcon` as `data-icon`; the copied note `text-muted-foreground` with `aria-live="polite"`.
+- Token and commands: each a `CopyBlock` (`components/copy-block.tsx`): an optional `text-xs font-medium` caption ("Token", "Install the CLI", "Connect the machine", "Start the daemon"); the text in one `code` with `font-mono text-xs bg-quote-bg rounded-sm px-1.5 py-0.5 wrap-anywhere select-all` (it breaks at spaces first and inside a long word only to fit 390 px, and one click selects it all); a button `variant="outline" size="sm"` with `CopyIcon` as `data-icon`, whose label names what it copies ("Copy token", "Copy install command", "Copy connect command", "Copy daemon command"), so no two share a name; the block's own note `text-muted-foreground` with `aria-live="polite"`: "Copied." or a fail note that asks the user to select the text and copy it.
+- Reconnect: a `Dialog` titled "Reconnect " and the name (`break-all`), the daemon command as a `CopyBlock`, a `text-muted-foreground` paragraph for a machine that lost the token, and an `aria-live="polite"` paragraph that reads "<name> is online." once a poll sees it online while the dialog is open; the footer's "Done" closes it. It sends nothing and shows no token.
 
 ## 20. History page
 
@@ -242,7 +243,7 @@ Shown in place of text that was not uploaded (`components/not-uploaded-note.tsx`
 
 - Frame: `flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4`, with no heading.
 - The note: one paragraph saying the text was not uploaded and the detailed report is on the machine that graded the results, so the user gives the prompt to their coding agent there.
-- The prompt preview and button on one row (`flex min-w-0 items-center gap-3`): the prompt in a `code` as in section 19 but with `min-w-0 flex-1 truncate` instead of `break-all`, so it stays on one cut line at any width; then "Copy prompt" `variant="outline" size="sm"` (`shrink-0`) with `CopyIcon` as `data-icon`.
+- The prompt preview and button on one row (`flex min-w-0 items-center gap-3`): the prompt in a `code` as in section 19 but with `min-w-0 flex-1 truncate` instead of `wrap-anywhere select-all`, so it stays on one cut line at any width, with its own button and note instead of a `CopyBlock`; then "Copy prompt" `variant="outline" size="sm"` (`shrink-0`) with `CopyIcon` as `data-icon`.
 - The copied note under it in `text-muted-foreground` with `aria-live="polite"`.
 - The prompt is fixed plain text with nothing from the upload in it (section 15).
 
