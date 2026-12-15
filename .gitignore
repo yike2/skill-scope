@@ -10,3 +10,5 @@ packages/benchmark/results/
 next-env.d.ts
 test-results/
 .playwright-mcp/
+/reports/
+/.stryker-tmp/

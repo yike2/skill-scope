@@ -13,3 +13,5 @@ docs
 .github
 apps/web/deploy
 packages/benchmark/results
+reports
+.stryker-tmp

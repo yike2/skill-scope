@@ -44,6 +44,7 @@ pnpm typecheck           # pnpm -r typecheck → tsc --noEmit in each package
 pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
 pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
+pnpm mutation            # Stryker mutation testing of the main flow's pure logic (stryker.config.json); local only, not CI
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
 pnpm skill-scope grade                  # grades recent Sessions into ~/.skill-scope/skill-scope.db; haiku by default; calls the model
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
@@ -96,6 +97,7 @@ exceptions: Next.js builds `apps/web` (`next build`, also run in CI), and esbuil
 - **Strict TDD.** Commit the failing tests first, then the minimum implementation that makes them
   pass, then refactor. The history should read `test(...)` → `feat(...)` → `refactor(...)`.
 - Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run in CI and by hand.
+- Property tests with fast-check (`*.property.test.ts`) for pure functions where a missed edge case leaks data or breaks output; bound each with `numRuns` (200) so `pnpm test:unit` stays fast.
 - To check a page by hand during development, start the web UI first (`pnpm --filter @skill-scope/web dev`), then open it with the `playwright` MCP server in `.mcp.json` (needs `sh`), which reaches any `http` port on `localhost` and `127.0.0.1` only, blocks other origins and saves its snapshots and screenshots in `.playwright-mcp/`. Its browser comes from `pnpm --filter @skill-scope/web exec playwright install chromium`; the first start may download another Chromium build if the revisions differ. It does not replace the E2E.
 - Coverage minimum is 70% for lines, functions, branches and statements, enforced in
   `vitest.config.ts`; `pnpm test:unit` fails below it.
