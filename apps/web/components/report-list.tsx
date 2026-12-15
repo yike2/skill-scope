@@ -110,14 +110,17 @@ function KindGroup({ title, rows }: { title: string; rows: Row[] }) {
 // text, never as HTML.
 export function ReportList({
   report,
+  linkParam,
 }: {
   report: Report;
-  /** Appended to every row link, e.g. "runtime=<id>&day=<day>". Stub (#126): not used yet. */
+  /** Appended to every row link, e.g. "runtime=<id>&day=<day>". */
   linkParam?: string;
   /** Rendered in each row's Problems cell before the chevron. Stub (#126): not used yet. */
   rowAction?: (row: { kind: ObjectKind; key: string; name: string }) => ReactNode;
 }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
+  const query = linkParam === undefined ? '' : `?${linkParam}`;
+  const more = linkParam === undefined ? '' : `&${linkParam}`;
   if (skills.length === 0 && subagents.length === 0 && ruleFiles.length === 0) {
     return (
       <EmptyState icon={<InboxIcon aria-hidden />}>
@@ -140,7 +143,7 @@ export function ReportList({
           title="Skills"
           rows={skills.map((s) => ({
             key: s.name,
-            href: `/skills/${encodeURIComponent(s.name)}`,
+            href: `/skills/${encodeURIComponent(s.name)}${query}`,
             summary: s,
           }))}
         />
@@ -148,7 +151,7 @@ export function ReportList({
           title="Subagents"
           rows={subagents.map((s) => ({
             key: s.name,
-            href: `/subagents/${encodeURIComponent(s.name)}`,
+            href: `/subagents/${encodeURIComponent(s.name)}${query}`,
             summary: s,
           }))}
         />
@@ -156,7 +159,7 @@ export function ReportList({
           title="Rule Files"
           rows={ruleFiles.map((r) => ({
             key: r.path,
-            href: `/rule-files?path=${encodeURIComponent(r.path)}`,
+            href: `/rule-files?path=${encodeURIComponent(r.path)}${more}`,
             summary: r,
           }))}
         />

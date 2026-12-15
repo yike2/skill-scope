@@ -41,7 +41,6 @@ As a Skill author who codes with Claude Code or Codex every day, I want to conne
 **US2 · Code and conversations never leak**
 As a Skill author, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
 - [ ] My raw conversations and code never leave my machine.
-- [ ] I can see what has been uploaded at any time.
 - [ ] No conversation excerpt and none of my personal files are uploaded without my approval.
 
 **US3 · See how my work performs in real use**
@@ -49,11 +48,12 @@ As someone who writes skills, subagents or rule files, I want to see an evaluati
 - [ ] Every skill, subagent and rule has its own evaluation result.
 - [ ] The evaluation result shows where the problem is.
 - [ ] I can trace a result back to the related conversation excerpts (those I approved).
+- [ ] Results are shown per machine and per day.
 
 **US4 · Controlled spending**
 As a Skill author, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
 - [ ] It works with a single configured model.
-- [ ] I can set a spending cap for each grading run and see its estimated cost, per run and per Session.
+- [ ] I can set a spending cap for each grading run and see its estimated cost per run, and per machine and per day of results.
 
 ## 4. Success Metrics
 

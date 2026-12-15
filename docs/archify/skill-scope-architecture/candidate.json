@@ -71,7 +71,7 @@
       "id": "webui",
       "type": "frontend",
       "label": "Web UI",
-      "sublabel": "results · Runtimes · history",
+      "sublabel": "results · Runtimes",
       "pos": [
         1300,
         230

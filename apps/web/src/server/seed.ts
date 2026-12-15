@@ -6,6 +6,7 @@ import { Client } from 'pg';
 import testAccounts from '../mock/test-accounts.json' with { type: 'json' };
 import {
   MOCK_GRADING_REQUESTS,
+  MOCK_REVOKED_RUNTIME,
   MOCK_RUNTIMES,
   mockUploadsOf,
   NO_SEED_EMAIL,
@@ -65,6 +66,23 @@ async function seedAccount(
           ],
         );
       }
+      // Revoked as the revoke leaves a Runtime: revoked_at set, a token hash no token matches.
+      const revokedId = randomUUID();
+      runtimeIdOf.set(MOCK_REVOKED_RUNTIME.name, revokedId);
+      await client.query(
+        'INSERT INTO runtimes ' +
+          '(id, user_id, name, token_hash, created_at, last_upload_at, revoked_at) ' +
+          'VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [
+          revokedId,
+          account.id,
+          MOCK_REVOKED_RUNTIME.name,
+          `revoked:${revokedId}`,
+          MOCK_REVOKED_RUNTIME.createdAt,
+          MOCK_REVOKED_RUNTIME.lastUploadAt,
+          MOCK_REVOKED_RUNTIME.revokedAt,
+        ],
+      );
       // Not the open requests: the server fails them at start-up, with no daemon connected.
       for (const request of MOCK_GRADING_REQUESTS) {
         if (request.status !== 'done' && request.status !== 'failed') continue;
@@ -92,7 +110,7 @@ async function seedAccount(
           [
             account.id,
             upload.sessionId,
-            upload.runtimeName === null ? null : (runtimeIdOf.get(upload.runtimeName) ?? null),
+            runtimeIdOf.get(upload.runtimeName) ?? null,
             JSON.stringify(upload.output),
             upload.uploadedAt,
           ],
