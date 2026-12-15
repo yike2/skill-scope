@@ -4,8 +4,9 @@ import { formatUsd } from '@skill-scope/report';
 import { InboxIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { GradingRequest, Runtime } from '../src/api.ts';
+import { CopyBlock } from './copy-block.tsx';
 import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
 import { EmptyState } from './empty-state.tsx';
 import { GradingDialog } from './grading-dialog.tsx';
@@ -23,6 +24,16 @@ import {
 } from './ui/alert-dialog.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from './ui/dialog.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 export const POLL_MS = 3000;
@@ -128,6 +139,74 @@ function RevokeButton({ runtime, onRevoked }: { runtime: Runtime; onRevoked: () 
   );
 }
 
+// How to bring an offline Runtime back. Always mounted, so a poll that turns the Runtime online
+// cannot close the dialog; only the trigger follows the polls. Sends nothing. When the trigger is
+// gone on close (the Runtime came online), focus goes to the row's Start grading button.
+function ReconnectDialog({
+  runtime,
+  actions,
+}: {
+  runtime: Runtime;
+  actions: RefObject<HTMLDivElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      {!runtime.online && (
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            Reconnect
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          if (!runtime.online) return;
+          event.preventDefault();
+          actions.current?.querySelector('button')?.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle className="break-all">Reconnect {runtime.name}</DialogTitle>
+          <DialogDescription>
+            Run this on that machine. The daemon connects with the token saved when the machine was
+            connected.
+          </DialogDescription>
+        </DialogHeader>
+        <CopyBlock
+          caption="Start the daemon"
+          text="skill-scope daemon"
+          copyLabel="Copy daemon command"
+        />
+        <p className="text-muted-foreground">
+          If that machine was connected as another Runtime since, or no longer has this
+          Runtime&apos;s token in ~/.skill-scope/config.json, create a new Runtime and revoke this
+          one: its token cannot be shown again.
+        </p>
+        <p aria-live="polite">{runtime.online ? `${runtime.name} is online.` : ''}</p>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>Done</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// A Runtime row's buttons; the wrapper is where Reconnect sends focus when it closes without its
+// trigger.
+function RuntimeActions({ runtime, onChange }: { runtime: Runtime; onChange: () => void }) {
+  const actions = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={actions} className="flex flex-wrap gap-2 md:justify-end">
+      <ReconnectDialog runtime={runtime} actions={actions} />
+      <GradingDialog runtime={runtime} onStarted={onChange} />
+      <RevokeButton runtime={runtime} onRevoked={onChange} />
+    </div>
+  );
+}
+
 function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: () => void }) {
   if (runtimes.length === 0) {
     return (
@@ -174,10 +253,7 @@ function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: 
                 )}
               </TableCell>
               <TableCell className={`${CELL} col-span-2 md:text-right`}>
-                <div className="flex gap-2 md:justify-end">
-                  <GradingDialog runtime={runtime} onStarted={onChange} />
-                  <RevokeButton runtime={runtime} onRevoked={onChange} />
-                </div>
+                <RuntimeActions runtime={runtime} onChange={onChange} />
               </TableCell>
             </TableRow>
           ))}

@@ -57,7 +57,7 @@
       "id": "agent",
       "type": "external",
       "label": "Coding agent",
-      "sublabel": "Claude Code · Codex · …",
+      "sublabel": "Claude Code",
       "pos": [
         270,
         230

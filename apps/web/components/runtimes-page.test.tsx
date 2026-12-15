@@ -26,6 +26,11 @@ const REVOKE_DESCRIPTION =
 const NO_RUNTIMES = 'No Runtimes yet. Create one to connect a machine.';
 const NO_REQUESTS = 'No grading requests yet.';
 const TOKEN = `ssr_${'a'.repeat(43)}`;
+const DAEMON = 'skill-scope daemon';
+const RECONNECT_DESCRIPTION =
+  'Run this on that machine. The daemon connects with the token saved when the machine was connected.';
+const LOST_TOKEN =
+  "If that machine was connected as another Runtime since, or no longer has this Runtime's token in ~/.skill-scope/config.json, create a new Runtime and revoke this one: its token cannot be shown again.";
 
 const WORK: Runtime = {
   id: 'rt-1',
@@ -147,6 +152,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, 'clipboard');
 });
 
 // --- Helpers ---
@@ -252,6 +258,55 @@ function confirmButton(): HTMLButtonElement {
   return within(screen.getByRole('alertdialog')).getByRole<HTMLButtonElement>('button', {
     name: 'Revoke',
   });
+}
+
+function reconnectButtons(row: HTMLElement): HTMLElement[] {
+  return Array.from(row.querySelectorAll<HTMLElement>('button')).filter(
+    (b) => b.textContent?.trim() === 'Reconnect',
+  );
+}
+
+/** Clicks Reconnect in the row of this name and answers the dialog it opens. */
+function openReconnect(name: string): HTMLElement {
+  const [button, ...rest] = reconnectButtons(runtimeRow(name));
+  expect(rest, `one Reconnect in the ${name} row`).toHaveLength(0);
+  if (button === undefined) throw new Error(`no Reconnect in the ${name} row`);
+  fireEvent.click(button);
+  return screen.getByRole('dialog');
+}
+
+/** The nearest ancestor of the button that holds a code element: its block. */
+function blockOf(button: HTMLElement): HTMLElement {
+  let el = button.parentElement;
+  while (el !== null && el.querySelector('code') === null) el = el.parentElement;
+  if (el === null) throw new Error('no block holding a code element');
+  return el;
+}
+
+/** The one aria-live="polite" element in the button's block. */
+function copyNoteOf(button: HTMLElement): HTMLElement {
+  const found = Array.from(blockOf(button).querySelectorAll<HTMLElement>('[aria-live="polite"]'));
+  expect(found, 'one aria-live="polite" element in the block').toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error('no note in the block');
+  return el;
+}
+
+function liveRegions(scope: HTMLElement): HTMLElement[] {
+  return Array.from(scope.querySelectorAll<HTMLElement>('[aria-live="polite"]'));
+}
+
+async function closeWithDone(dialog: HTMLElement): Promise<void> {
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+}
+
+function stubClipboard(): Mock<(text: string) => Promise<void>> {
+  const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  return writeText;
 }
 
 /** The skeleton's placeholders (shadcn Skeleton), hidden ones included. */
@@ -814,5 +869,124 @@ describe('RuntimesPage', () => {
     await advance(3000);
     expectGets(2);
     expect(placeholders()).toHaveLength(0);
+  });
+
+  it('RTPAGE-33: Reconnect shows on offline rows only, first in the action row', async () => {
+    serve([WORK, HOME, NEW_RUNTIME], CLOSED);
+    await renderPage();
+    expect(reconnectButtons(runtimeRow('work-laptop'))).toHaveLength(0);
+    for (const name of ['home-desktop', 'new-laptop']) {
+      expect(reconnectButtons(runtimeRow(name)), name).toHaveLength(1);
+    }
+    expect(screen.getAllByRole('button', { name: 'Reconnect' })).toHaveLength(2);
+    const row = runtimeRow('home-desktop');
+    const actions = ['Reconnect', 'Start grading', 'Revoke'].map((name) =>
+      within(row).getByRole('button', { name }),
+    );
+    expect(Array.from(row.querySelectorAll('button')).map((b) => b.textContent?.trim())).toEqual([
+      'Reconnect',
+      'Start grading',
+      'Revoke',
+    ]);
+    const wrapper = actions[0]?.parentElement;
+    expect(wrapper, 'the actions wrapper').toBeDefined();
+    for (const button of actions) expect(button.parentElement).toBe(wrapper);
+  });
+
+  it('RTPAGE-34: the dialog names the Runtime as text, shows the daemon command and sends nothing', async () => {
+    fakeInterval();
+    const writeText = stubClipboard();
+    serve([WORK, { ...HOME, name: HTML }], CLOSED);
+    await renderPage();
+    const dialog = openReconnect(HTML);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(within(dialog).getByRole('heading').textContent).toBe(`Reconnect ${HTML}`);
+    expect(document.querySelector('img')).toBeNull();
+    expect(within(dialog).getByText(RECONNECT_DESCRIPTION, { exact: true })).toBeDefined();
+    const codes = Array.from(dialog.querySelectorAll('code'));
+    expect(codes.map((c) => c.textContent)).toEqual([DAEMON]);
+    const copy = within(dialog).getByRole('button', { name: 'Copy daemon command' });
+    expect(blockOf(copy).querySelector('code')?.textContent).toBe(DAEMON);
+    fireEvent.click(copy);
+    await waitFor(() => {
+      expect(copyNoteOf(copy).textContent).toBe('Copied.');
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(DAEMON);
+    expect(within(dialog).getByText(LOST_TOKEN, { exact: true })).toBeDefined();
+    expect(dialog.textContent ?? '').not.toContain('ssr_');
+    expect(dialog.textContent ?? '').not.toContain(TOKEN);
+    await closeWithDone(dialog);
+    expect(calls('POST')).toEqual([]);
+    expect(calls('DELETE')).toEqual([]);
+    expectGets(1);
+  });
+
+  it('RTPAGE-35: a poll turning the Runtime online keeps the dialog open and says so, an offline poll clears it; the trigger is gone after close', async () => {
+    fakeInterval();
+    stubClipboard();
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    const dialog = openReconnect('home-desktop');
+    const regions = liveRegions(dialog);
+    expect(regions, 'the copy note and the online note').toHaveLength(2);
+    for (const region of regions) expect(region.textContent).toBe('');
+    expect(dialog.textContent ?? '').not.toContain('is online.');
+    serve([WORK, { ...HOME, online: true }], CLOSED);
+    await advance(3000);
+    expectGets(2);
+    const still = screen.getByRole('dialog');
+    const online = within(still).getByText('home-desktop is online.', { exact: true });
+    expect(online.closest('[aria-live="polite"]'), 'inside a live region').not.toBeNull();
+    const copy = within(still).getByRole('button', { name: 'Copy daemon command' });
+    expect(copyNoteOf(copy).textContent).toBe('');
+    expect(blockOf(copy).contains(online), 'not the copy note').toBe(false);
+    serve([WORK, HOME], CLOSED);
+    await advance(3000);
+    expectGets(3);
+    const offline = screen.getByRole('dialog');
+    const cleared = liveRegions(offline);
+    expect(cleared, 'the copy note and the online note').toHaveLength(2);
+    for (const region of cleared) expect(region.textContent).toBe('');
+    expect(offline.textContent ?? '').not.toContain('is online.');
+    serve([WORK, { ...HOME, online: true }], CLOSED);
+    await advance(3000);
+    expectGets(4);
+    const again = screen.getByRole('dialog');
+    expect(within(again).getByText('home-desktop is online.', { exact: true })).toBeDefined();
+    await closeWithDone(again);
+    const row = runtimeRow('home-desktop');
+    expect(reconnectButtons(row)).toHaveLength(0);
+    expect(startButton(row).disabled).toBe(false);
+  });
+
+  it('RTPAGE-36: a poll that keeps the Runtime offline leaves the note empty', async () => {
+    fakeInterval();
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    openReconnect('home-desktop');
+    await advance(3000);
+    expectGets(2);
+    const still = screen.getByRole('dialog');
+    const regions = liveRegions(still);
+    expect(regions, 'the copy note and the online note').toHaveLength(2);
+    for (const region of regions) expect(region.textContent).toBe('');
+    expect(still.textContent ?? '').not.toContain('is online.');
+    expect(within(still).getByRole('heading').textContent).toBe('Reconnect home-desktop');
+  });
+
+  it('RTPAGE-37: with the dialog closed, Reconnect follows the polls', async () => {
+    fakeInterval();
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    expect(reconnectButtons(runtimeRow('home-desktop'))).toHaveLength(1);
+    serve([WORK, { ...HOME, online: true }], CLOSED);
+    await advance(3000);
+    expect(reconnectButtons(runtimeRow('home-desktop'))).toHaveLength(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    serve([WORK, HOME], CLOSED);
+    await advance(3000);
+    expect(reconnectButtons(runtimeRow('home-desktop'))).toHaveLength(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

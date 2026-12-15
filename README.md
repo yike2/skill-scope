@@ -6,14 +6,14 @@ Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md]
 
 ## Status
 
-| Works today                                                                                                                                                                                            | Planned                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `skill-scope grade` reads recent Claude Code Sessions, grades them with a model and stores the Evaluation Results in a local SQLite store                                                              |                                                                                                               |
-| `skill-scope report` prints the Evaluation Results as Markdown                                                                                                                                         |                                                                                                               |
-| The web UI (Next.js) shows the Evaluation Results per Skill, Subagent and Rule File, over the server API with real accounts (a mock API with test accounts under `USE_MOCK=1` for local development)   | Grading Sessions of more agents (an Antigravity Session Reader exists; the CLI reads only Claude Code so far) |
-| `npm install -g <release tarball>` installs the `skill-scope` command                                                                                                                                  |                                                                                                               |
-| `skill-scope connect` and `skill-scope daemon` grade when you start grading from the web page and upload the results                                                                                   |                                                                                                               |
-| The public server runs at https://skill-scope.94.72.126.118.sslip.io, deployed on every merge to `main`, with one shared preview of the latest pull request ([docs/dev/deploy.md](docs/dev/deploy.md)) |                                                                                                               |
+| Works today                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `skill-scope grade` reads recent Claude Code Sessions, grades them with a model and stores the Evaluation Results in a local SQLite store                                                              |
+| `skill-scope report` prints the Evaluation Results as Markdown                                                                                                                                         |
+| The web UI (Next.js) shows the Evaluation Results per Skill, Subagent and Rule File, over the server API with real accounts (a mock API with test accounts under `USE_MOCK=1` for local development)   |
+| `npm install -g <release tarball>` installs the `skill-scope` command                                                                                                                                  |
+| `skill-scope connect` and `skill-scope daemon` grade when you start grading from the web page and upload the results                                                                                   |
+| The public server runs at https://skill-scope.94.72.126.118.sslip.io, deployed on every merge to `main`, with one shared preview of the latest pull request ([docs/dev/deploy.md](docs/dev/deploy.md)) |
 
 ## Quick start
 
@@ -77,16 +77,16 @@ Only Evaluation Results and excerpts the user approved ever reach the server. Th
 
 ## Repository
 
-| Path                      | Contents                                              |
-| ------------------------- | ----------------------------------------------------- |
-| `packages/core`           | Session selection and the grading run                 |
+| Path | Contents |
+| ------------------------- |
+| `packages/core` | Session selection and the grading run |
 | `packages/session-reader` | Reads each agent's Session logs into one shared shape |
-| `packages/grader`         | Grades a Session with the model                       |
-| `packages/store`          | Local SQLite store                                    |
-| `packages/report`         | Builds the report from stored Evaluation Results      |
-| `packages/cli`            | The `skill-scope` command                             |
-| `packages/benchmark`      | Grader benchmark over an anonymized Session set       |
-| `apps/web`                | Web UI and server (Next.js)                           |
+| `packages/grader` | Grades a Session with the model |
+| `packages/store` | Local SQLite store |
+| `packages/report` | Builds the report from stored Evaluation Results |
+| `packages/cli` | The `skill-scope` command |
+| `packages/benchmark` | Grader benchmark over an anonymized Session set |
+| `apps/web` | Web UI and server (Next.js) |
 
 ## Development
 
