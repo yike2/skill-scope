@@ -72,6 +72,9 @@ test('E2E-01: log in, open a Skill in the drawer, then its page, with HTML shown
     exact: true,
   });
   await expect(link).toBeVisible();
+  // Read before the click: the open drawer hides the page from the accessibility tree.
+  const href = await link.getAttribute('href');
+  if (href === null) throw new Error('the name has no href');
   await link.click();
 
   // A plain click opens the drawer and stays on /results.
@@ -84,8 +87,6 @@ test('E2E-01: log in, open a Skill in the drawer, then its page, with HTML shown
   await expect(drawer.getByText(HTML_REASON)).toBeVisible();
 
   // The name is still a link to the detail page of that machine and day.
-  const href = await link.getAttribute('href');
-  if (href === null) throw new Error('the name has no href');
   await page.goto(href);
   await expect(page).toHaveURL(
     /\/skills\/example-plugin%3Agrilling\?runtime=[^&]+&day=\d{4}-\d{2}-\d{2}$/,
