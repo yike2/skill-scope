@@ -146,7 +146,22 @@ async function expectWrongLogin(response: NextResponse): Promise<void> {
   expectNoCookie(response);
 }
 
+/**
+ * The raw set-cookie header: the `__Host-` name and no `Domain`, which the prefix forbids and
+ * the parsed cookie does not show (scope decision 12 of #60).
+ */
+function expectHostPrefixHeader(response: NextResponse): void {
+  const headers = response.headers.getSetCookie();
+  expect(headers).toHaveLength(1);
+  const [header = ''] = headers;
+  // Only the name: the header's value is the login JWT, kept out of failure messages.
+  const name = header.slice(0, header.indexOf('=') + 1);
+  expect(name).toBe('__Host-skill_scope_login=');
+  expect(header).not.toMatch(/domain=/i);
+}
+
 function expectLoginCookie(response: NextResponse): string {
+  expectHostPrefixHeader(response);
   const cookie = response.cookies.get(LOGIN_COOKIE);
   expect(cookie).toMatchObject({
     value: expect.stringMatching(/.+/),
@@ -811,6 +826,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     const response = await logout(withCookie('logout', 'POST', cookie));
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
+    expectHostPrefixHeader(response);
     expect(response.cookies.get(LOGIN_COOKIE)).toMatchObject({
       value: '',
       maxAge: 0,
@@ -887,5 +903,18 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     await expectWrongLogin(await loginWith({ email: freshEmail('i17'), password }));
     expect(compare).toHaveBeenCalledTimes(1);
     expect(compare).toHaveBeenCalledWith(password, expect.stringMatching(BCRYPT_12_RE));
+  });
+
+  it('AUTH-I-18: a valid login JWT under the old, unprefixed cookie name answers 401', async () => {
+    // Signed here, not read through expectLoginCookie, so only the name under test can fail.
+    const response = await registerWith({ email: freshEmail('i18'), password: VALID_PASSWORD });
+    expect(response.status).toBe(201);
+    const { id } = await userOf(response);
+    const token = await signJwt({ sub: id });
+    expect(await requireUser(withCookie('me', 'GET', token))).toMatchObject({ id });
+    await expectAllUnauthorized(
+      (path, method) => withCookie(path, method, token, 'skill_scope_login'),
+      false,
+    );
   });
 });

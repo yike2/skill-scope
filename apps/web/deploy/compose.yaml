@@ -1,0 +1,76 @@
+# One Skill Scope environment (docs/dev/deploy.md). Run only by deploy.sh, which sets the project
+# name and folder and exports IMAGE_SHA and WEB_ALIAS. app.env is written by deploy.sh on the
+# first deploy.
+services:
+  skill-scope-app:
+    image: skill-scope-web:${IMAGE_SHA:?}
+    restart: unless-stopped
+    init: true
+    env_file: app.env
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+    networks:
+      default: {}
+      edge:
+        aliases: ['${WEB_ALIAS:?}']
+
+  db:
+    image: postgres:19.0
+    restart: unless-stopped
+    env_file: app.env
+    environment:
+      POSTGRES_USER: skill_scope
+      POSTGRES_DB: skill_scope
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'skill_scope', '-d', 'skill_scope']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 256
+    security_opt: ['no-new-privileges:true']
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+    networks:
+      default:
+        aliases: [skill-scope-db]
+
+volumes:
+  db: {}
+
+networks:
+  edge:
+    name: vps-edge
+    external: true

@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/.next
+**/test-results
+coverage
+dist
+**/.env*
+*.db
+.mcp-fixtures.db
+.feature
+.claude
+docs
+.github
+apps/web/deploy
+packages/benchmark/results

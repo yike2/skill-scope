@@ -32,6 +32,7 @@ These come first. When another rule or a skill pulls toward more, they win.
 - CLI: the `skill-scope` command (`packages/cli`), run by Node from TypeScript source through the root `skill-scope` script
 - Web: Next.js 16 with React 19, shadcn components and Tailwind 4 (`apps/web`, `docs/tech/web.md`); Playwright E2E in Chromium
 - Runtime WebSocket: `ws` in `apps/web/server.ts`, the custom Node server around Next.js (`docs/tech/web.md` 3.2, 4.1)
+- Deployment: the `apps/web` Docker image with Docker Compose on a VPS behind the server's Caddy edge proxy, from GitHub Actions (`docs/dev/deploy.md`)
 
 ## Commands
 
@@ -155,3 +156,4 @@ Don't:
   `visual_preset: "editorial"`, run `default-light.py` after every finalize; `index.*.json`
   receipts are git-ignored).
 - `docs/tech/`: one design doc per module, written from `docs/tech/TEMPLATE.md`.
+- `docs/dev/`: security (`security.md`) and deployment (`deploy.md`).

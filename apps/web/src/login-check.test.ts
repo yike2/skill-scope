@@ -56,7 +56,7 @@ describe('loginCheck', () => {
   });
 
   it('CHECK-07: /results with a non-empty login cookie passes', () => {
-    expect(LOGIN_COOKIE).toBe('skill_scope_login');
+    expect(LOGIN_COOKIE).toBe('__Host-skill_scope_login');
     expectPass(check('/results', `${LOGIN_COOKIE}=some-login-id`));
   });
 
@@ -89,5 +89,9 @@ describe('loginCheck', () => {
   it('CHECK-13: /login?next=%2Fresults and /register?next=%2Fresults without the cookie pass', () => {
     expectPass(check('/login?next=%2Fresults'));
     expectPass(check('/register?next=%2Fresults'));
+  });
+
+  it('CHECK-14: /results with only the old, unprefixed cookie name redirects to /login', () => {
+    expectRedirect(check('/results', 'skill_scope_login=some-login-id'));
   });
 });
