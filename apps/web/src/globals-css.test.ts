@@ -80,7 +80,7 @@ function inBlock(inner: string): string {
 }
 
 describe('app/globals.css', () => {
-  it('CSS-01 (the check): the helper refuses bad CSS and accepts the rule', () => {
+  it('CSS-02: the helper refuses bad CSS and accepts the rule', () => {
     expect(hasReducedMotionRule(inBlock(RULE) + inBlock(RULE)), 'two blocks').toBe(false);
     expect(
       hasReducedMotionRule(`${RULE}\n${inBlock('.x {\n  color: red;\n}')}`),
