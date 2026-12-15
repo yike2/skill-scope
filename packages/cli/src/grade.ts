@@ -1,5 +1,5 @@
 import { runGrading } from '@skill-scope/core';
-import type { GradingRun } from '@skill-scope/core';
+import type { GradingProgress, GradingRun } from '@skill-scope/core';
 import { formatUsd } from '@skill-scope/report';
 import type { SqliteStorage } from '@skill-scope/store';
 
@@ -28,6 +28,10 @@ function formatSummary(run: GradingRun, maxCostUsd: number): string {
     text += `Not started ${sessions(run.notStarted.length)}, left for a later run:\n`;
     for (const s of run.notStarted) text += `- ${s.sessionId}\n`;
   }
+  if (run.model === 'haiku') text += 'Grader model: haiku.\n';
+  else if (run.model !== undefined) {
+    text += `Grader model: ${run.model} (haiku is not available to your Claude Code).\n`;
+  }
   text += `Estimated cost: ${formatUsd(run.estimatedCostUsd)} of the ${formatUsd(maxCostUsd)} cap.`;
   if (run.notStarted.length > 0) {
     text +=
@@ -39,6 +43,12 @@ function formatSummary(run: GradingRun, maxCostUsd: number): string {
     text += `${run.answersWithoutCost} model ${answers} gave no cost; counted as ${formatUsd(0)}.\n`;
   }
   return text;
+}
+
+/** One progress line without its newline: a 10-character bar of floor(done * 10 / total) `#`, then `-`, and `done of total`. */
+export function progressLine(progress: GradingProgress): string {
+  const filled = Math.floor((progress.done * 10) / progress.total);
+  return `[${'#'.repeat(filled)}${'-'.repeat(10 - filled)}] ${progress.done} of ${progress.total}`;
 }
 
 /** The stderr warnings: a path when the warning has one, and its fixed reason. */
@@ -60,12 +70,15 @@ export async function runGradeCommand(
   }
   try {
     const run = await runGrading({
-      model: options.model,
+      ...(options.model === undefined ? {} : { model: options.model }),
       days: options.days,
       skipChangedWithinMinutes: options.skipChangedWithinMinutes,
       limit: options.limit,
       maxCostUsd: options.maxCostUsd,
       storage,
+      ...(io.stderrIsTTY === true
+        ? { onProgress: (progress: GradingProgress) => io.stderr(`${progressLine(progress)}\n`) }
+        : {}),
       ...io.steps,
     });
     io.stdout(formatSummary(run, options.maxCostUsd));

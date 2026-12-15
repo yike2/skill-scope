@@ -58,7 +58,7 @@ async function start(runtimeId: string, body: unknown): Promise<'close' | 'login
 // The form, mounted only while the dialog is open, so closing resets it.
 function GradingForm({ runtime, onClose }: { runtime: Runtime; onClose: () => void }) {
   const router = useRouter();
-  const [model, setModel] = useState('');
+  const [model, setModel] = useState('default');
   const [modelName, setModelName] = useState('');
   const [days, setDays] = useState(String(GRADING_DEFAULTS.days));
   const [skip, setSkip] = useState(String(GRADING_DEFAULTS.skipChangedWithinMinutes));
@@ -68,12 +68,9 @@ function GradingForm({ runtime, onClose }: { runtime: Runtime; onClose: () => vo
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (model === '') {
-      setMessage('Choose a model.');
-      return;
-    }
     const options = checkGradingOptions({
-      model: model === 'other' ? modelName.trim() : model,
+      // The default sends no model: the daemon picks haiku, or sonnet when haiku is not available.
+      model: model === 'default' ? undefined : model === 'other' ? modelName.trim() : model,
       days: limitValue(days),
       skipChangedWithinMinutes: limitValue(skip),
       limit: limitValue(limit),
@@ -102,7 +99,7 @@ function GradingForm({ runtime, onClose }: { runtime: Runtime; onClose: () => vo
             value={model}
             onChange={(event) => setModel(event.target.value)}
           >
-            <NativeSelectOption value="">Choose a model</NativeSelectOption>
+            <NativeSelectOption value="default">Default: haiku, then sonnet</NativeSelectOption>
             {MODEL_ALIASES.map((alias) => (
               <NativeSelectOption key={alias} value={alias}>
                 {alias}

@@ -18,6 +18,7 @@ import {
   PLANTED,
   plainOutput,
   plantedOutput,
+  refusePick,
   SESSION_MARKER,
   startFakeServer,
   TOKEN,
@@ -186,12 +187,20 @@ interface Steps {
 /** Fake steps over these logs; `wait` holds every gradeSession; `planted` ids return planted outputs. */
 function steps(
   paths: string[],
-  options: { wait?: Deferred<void>; planted?: string[]; readRejects?: string[] } = {},
+  options: {
+    wait?: Deferred<void>;
+    planted?: string[];
+    readRejects?: string[];
+    /** What pickModel answers; default refusePick. */
+    pick?: string;
+  } = {},
 ): Steps {
+  const { pick } = options;
   const fake: Steps = {
     gradeCalls: [],
     steps: {
       now: NOW,
+      pickModel: pick === undefined ? refusePick : () => Promise.resolve(pick),
       listSessions: async () => ({
         sessions: paths.map((path) => ({ sessionId: basename(path, '.jsonl'), path })),
         warnings: [],
@@ -398,9 +407,11 @@ describe('grading requests over the socket', () => {
     const run = startDaemon({ steps: fake.steps });
 
     expect(await run.promise).toBe(1);
-    expect(server.timeline).toEqual(['started', 'upload', 'done']);
+    expect(server.timeline).toEqual(['started', 'progress', 'progress', 'upload', 'done']);
     expect(server.connections[0]?.messages).toEqual([
       { type: 'started', requestId: 'r1' },
+      { type: 'progress', requestId: 'r1', done: 0, total: 1 },
+      { type: 'progress', requestId: 'r1', done: 1, total: 1 },
       {
         type: 'done',
         requestId: 'r1',
@@ -410,6 +421,36 @@ describe('grading requests over the socket', () => {
     expect(run.stdout).toContain('Grading request r1: done (');
     expect(lockIsFree()).toBe(true);
     expect(await openReal().listNotUploaded(server.url)).toEqual([]);
+    expectStoresClosed();
+    expectClean(run);
+  });
+
+  it('DMN-26 a request without a model runs with the picked model: started, upload, done', async () => {
+    connectTo();
+    const fake = steps([await log('g1', HOUR)], { pick: 'haiku' });
+    const { model: _model, ...noModel } = VALID;
+    void _model;
+    server.onConnection = (c) => {
+      closeWhen(c, (m) => m.some((x) => x.type === 'done' || x.type === 'failed'));
+      c.ws.send(grade('r1', noModel));
+    };
+
+    const run = startDaemon({ steps: fake.steps });
+
+    expect(await run.promise).toBe(1);
+    expect(server.connections[0]?.messages).toEqual([
+      { type: 'started', requestId: 'r1' },
+      { type: 'progress', requestId: 'r1', done: 0, total: 1 },
+      { type: 'progress', requestId: 'r1', done: 1, total: 1 },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 1, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      },
+    ]);
+    expect(server.timeline).toEqual(['started', 'progress', 'progress', 'upload', 'done']);
+    expect(fake.gradeCalls.map(([, options]) => options.model)).toEqual(['haiku']);
+    expect(lockIsFree()).toBe(true);
     expectStoresClosed();
     expectClean(run);
   });
@@ -430,7 +471,12 @@ describe('grading requests over the socket', () => {
 
     expect(await run.promise).toBe(1);
     expect(run.stderr).toBe(IGNORED.repeat(4) + REVOKED);
-    expect(server.connections[0]?.messages.map((m) => m.type)).toEqual(['started', 'done']);
+    expect(server.connections[0]?.messages.map((m) => m.type)).toEqual([
+      'started',
+      'progress',
+      'progress',
+      'done',
+    ]);
     expect(server.upgrades).toHaveLength(1);
     expect(run.delays).toEqual([]);
     expectClean(run);
@@ -644,6 +690,73 @@ describe('reconnecting', () => {
   });
 });
 
+describe('progress over the socket', () => {
+  it('DMN-27 a full request of 2: started, progress for 0, 1 and 2 of 2, upload, done', async () => {
+    connectTo();
+    const fake = steps([await log('g1', HOUR), await log('g2', 2 * HOUR)]);
+    server.onConnection = (c) => {
+      closeWhen(c, (m) => m.some((x) => x.type === 'done' || x.type === 'failed'));
+      c.ws.send(grade());
+    };
+
+    const run = startDaemon({ steps: fake.steps });
+
+    expect(await run.promise).toBe(1);
+    expect(server.timeline).toEqual([
+      'started',
+      'progress',
+      'progress',
+      'progress',
+      'upload',
+      'done',
+    ]);
+    expect(server.connections[0]?.messages.filter((m) => m.type === 'progress')).toEqual([
+      { type: 'progress', requestId: 'r1', done: 0, total: 2 },
+      { type: 'progress', requestId: 'r1', done: 1, total: 2 },
+      { type: 'progress', requestId: 'r1', done: 2, total: 2 },
+    ]);
+    expect(run.stdout).not.toContain(' of 2');
+    expect(run.stderr).toBe(REVOKED);
+    expectClean(run);
+  });
+
+  it('DMN-28 a connection dropped mid-run gets no later progress, and neither does the new one', async () => {
+    connectTo();
+    const wait = deferred();
+    const fake = steps([await log('g1', HOUR), await log('g2', 2 * HOUR)], { wait });
+    server.onConnection = (c, n) => {
+      if (n === 0) c.ws.send(grade());
+    };
+
+    const run = startDaemon({ steps: fake.steps });
+    await waitUntil(() => fake.gradeCalls.length === 1, run.promise);
+    try {
+      await waitUntil(() => (server.connections[0]?.messages.length ?? 0) >= 2, run.promise, 2000);
+    } catch {
+      // Checked below; stop the daemon first so the test fails on the assertion, not a timeout.
+      wait.resolve();
+      server.connections[0]?.ws.close(4401);
+      await run.promise;
+    }
+    expect(server.connections[0]?.messages).toEqual([
+      { type: 'started', requestId: 'r1' },
+      { type: 'progress', requestId: 'r1', done: 0, total: 2 },
+    ]);
+    server.connections[0]!.ws.terminate();
+    await waitUntil(() => server.connections.length === 2, run.promise);
+    wait.resolve();
+    await waitUntil(() => run.stdout.includes('Grading request r1: done'), run.promise);
+    server.connections[1]!.ws.close(4401);
+
+    expect(await run.promise).toBe(1);
+    expect(server.connections[0]?.messages).toHaveLength(2);
+    expect(server.connections[1]?.messages.filter((m) => m.requestId === 'r1')).toEqual([]);
+    expect(lockIsFree()).toBe(true);
+    expectStoresClosed();
+    expectClean(run);
+  });
+});
+
 describe('a running request', () => {
   it('DMN-18 a stop waits for the running request', async () => {
     connectTo();
@@ -710,6 +823,8 @@ describe('a running request', () => {
     const messages = server.connections[0]?.messages ?? [];
     expect(messages.map((m) => [m.type, m.requestId])).toEqual([
       ['started', requestId],
+      ['progress', requestId],
+      ['progress', requestId],
       ['done', requestId],
     ]);
     expectClean(run);
@@ -756,8 +871,14 @@ describe('nothing leaves through the daemon output', () => {
     const types = (server.connections[0]?.messages ?? []).map((m) => [m.requestId, m.type]);
     expect(types).toEqual([
       ['r1', 'started'],
+      ['r1', 'progress'],
+      ['r1', 'progress'],
+      ['r1', 'progress'],
       ['r1', 'done'],
       ['r2', 'started'],
+      ['r2', 'progress'],
+      ['r2', 'progress'],
+      ['r2', 'progress'],
       ['r2', 'failed'],
       ['r3', 'failed'],
     ]);
@@ -786,7 +907,7 @@ describe('after a lock release that throws', () => {
 
     const run = startDaemon({ steps: fake.steps });
     await waitOrRevoke(
-      () => (server.connections[0]?.messages.length ?? 0) >= 3,
+      () => (server.connections[0]?.messages.length ?? 0) >= 5,
       run,
       () => server.connections[0],
     );
@@ -795,6 +916,8 @@ describe('after a lock release that throws', () => {
     expect(seam.releaseThrows).toBe(false);
     expect(server.connections[0]?.messages).toEqual([
       { type: 'started', requestId: 'r1' },
+      { type: 'progress', requestId: 'r1', done: 0, total: 1 },
+      { type: 'progress', requestId: 'r1', done: 1, total: 1 },
       { type: 'failed', requestId: 'r1', error: 'Local store error' },
       // The failed release left this pid's lock row, so the later request is refused.
       { type: 'failed', requestId: 'r2', error: 'Another grading run is using this database' },
@@ -883,6 +1006,8 @@ describe('Unicode format characters', () => {
     const messages = server.connections[0]?.messages ?? [];
     expect(messages.map((m) => [m.type, m.requestId])).toEqual([
       ['started', requestId],
+      ['progress', requestId],
+      ['progress', requestId],
       ['done', requestId],
     ]);
     expectClean(run);

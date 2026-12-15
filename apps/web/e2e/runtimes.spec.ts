@@ -4,7 +4,7 @@ import { expect, request, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { GradedSession } from '@skill-scope/grader';
 import type { Runtime, Upload, UploadResult } from '../src/api.ts';
-import { INSTALL_COMMAND } from '../src/install-command.ts';
+import { INSTALL_COMMAND, LATEST_RELEASE_URL } from '../src/install-command.ts';
 import { connectFakeDaemon } from './fake-daemon.ts';
 import type { FakeDaemon } from './fake-daemon.ts';
 
@@ -213,9 +213,16 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // The daemon reports started, then done: running, then done with the counts and no cost.
+    // The daemon reports started, progress, then done: running with a bar, then done with the
+    // counts and no cost.
     daemon.send({ type: 'started', requestId: grade.requestId });
     await expect(newest.getByText('running', { exact: true })).toBeVisible();
+    daemon.send({ type: 'progress', requestId: grade.requestId, done: 1, total: 2 });
+    const bar = newest.getByRole('progressbar', { name: 'Grading progress' });
+    await expect(bar).toBeVisible();
+    await expect(bar).toHaveAttribute('aria-valuenow', '1');
+    await expect(bar).toHaveAttribute('aria-valuemax', '2');
+    await expect(newest.getByText('1 of 2 Sessions', { exact: true })).toBeVisible();
     daemon.send({
       type: 'done',
       requestId: grade.requestId,
@@ -224,6 +231,8 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(newest.getByText('done', { exact: true })).toBeVisible();
     await expect(newest).toContainText('2 graded, 1 skipped, 0 failed, 0 uploaded');
     await expect(newest).not.toContainText('estimated cost');
+    await expect(newest.getByRole('progressbar')).toHaveCount(0);
+    await expect(newest).not.toContainText('of 2 Sessions');
 
     // A start after done is waiting again.
     await created.getByRole('button', { name: 'Start grading' }).click();
@@ -233,6 +242,29 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     const again = await daemon.nextGrade();
     expect(again.requestId).not.toBe(grade.requestId);
     await expect(requests.first().getByText('waiting', { exact: true })).toBeVisible();
+
+    // The daemon finishes it; a start on the preselected default sends no model at all.
+    daemon.send({ type: 'started', requestId: again.requestId });
+    daemon.send({
+      type: 'done',
+      requestId: again.requestId,
+      counts: { graded: 0, skipped: 0, failed: 0 },
+    });
+    await expect(requests.first().getByText('done', { exact: true })).toBeVisible();
+    await created.getByRole('button', { name: 'Start grading' }).click();
+    await expect(grading.getByLabel('Model', { exact: true })).toHaveValue('default');
+    await grading.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const byDefault = await daemon.nextGrade();
+    expect(byDefault).toStrictEqual({
+      type: 'grade',
+      requestId: expect.any(String),
+      options: DEFAULT_LIMITS,
+    });
+    await expect(requests.first().getByText('waiting', { exact: true })).toBeVisible();
+    await expect(requests.first()).toContainText(
+      'default · 7 days · skip changed within 30 min · limit 20',
+    );
 
     // Revoke: Cancel keeps it; confirming removes it, fails the open request, closes the daemon.
     await created.getByRole('button', { name: 'Revoke' }).click();
@@ -249,6 +281,15 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(revoked.getByText('failed', { exact: true })).toBeVisible();
     await expect(revoked).toContainText('Runtime revoked');
     await expect(revoked).toContainText('Revoked Runtime');
+    // The failed request shows the update hint, linking to the latest Release.
+    await expect(revoked).toContainText(
+      'If this keeps failing, update the CLI on that machine to the latest release.',
+    );
+    expect(LATEST_RELEASE_URL, 'the latest Release page').not.toBe('');
+    await expect(revoked.getByRole('link', { name: 'the latest release' })).toHaveAttribute(
+      'href',
+      LATEST_RELEASE_URL,
+    );
     expect(await daemon.closed).toBe(4401);
   } finally {
     daemon?.close();
@@ -335,6 +376,25 @@ test.describe('at 390 px with a dark system colour scheme', () => {
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(html).toHaveClass(DARK_CLASS);
       await expectNoSidewaysScroll(page, 'the grading dialog');
+
+      // A running request with a bar and long counts still fits.
+      await page.getByRole('dialog').getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const grade = await daemon.nextGrade();
+      daemon.send({ type: 'started', requestId: grade.requestId });
+      daemon.send({
+        type: 'progress',
+        requestId: grade.requestId,
+        done: 123456789012,
+        total: 999999999999,
+      });
+      const running = requestRows(page).first();
+      await expect(running.getByRole('progressbar', { name: 'Grading progress' })).toBeVisible();
+      await expect(
+        running.getByText('123456789012 of 999999999999 Sessions', { exact: true }),
+      ).toBeVisible();
+      await expect(html).toHaveClass(DARK_CLASS);
+      await expectNoSidewaysScroll(page, 'a running request with long progress counts');
     } finally {
       daemon?.close();
     }

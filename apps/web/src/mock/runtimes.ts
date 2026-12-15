@@ -111,10 +111,11 @@ function toRuntime({ id, name, online, createdAt, lastUploadAt }: MockRuntime): 
   return { id, name, online, createdAt, lastUploadAt };
 }
 
-// counts and error are undefined unless done or failed, so the JSON leaves them out.
+// counts, error and progress are undefined unless done, failed or running, so the JSON leaves them out.
 function toRequest(request: MockGradingRequest): GradingRequest {
-  const { id, runtimeId, status, options, createdAt, finishedAt, counts, error } = request;
-  return { id, runtimeId, status, options, createdAt, finishedAt, counts, error };
+  const { id, runtimeId, status, options, createdAt, finishedAt, counts, error, progress } =
+    request;
+  return { id, runtimeId, status, options, createdAt, finishedAt, counts, error, progress };
 }
 
 // Mock ids are lower-case uuids; an id in another case names the same Runtime, as on the
@@ -175,7 +176,18 @@ export function revokeRuntime(request: NextRequest, id: string): NextResponse {
   current.requests = current.requests.map((r) => {
     if (r.runtimeId !== runtime.id) return r;
     if (!isOpen(r)) return { ...r, runtimeId: null };
-    return { ...r, runtimeId: null, status: 'failed', finishedAt: now, error: 'Runtime revoked' };
+    // Built field by field, so a failed request never carries progress.
+    const { id, userId, options, createdAt } = r;
+    return {
+      id,
+      userId,
+      runtimeId: null,
+      status: 'failed',
+      options,
+      createdAt,
+      finishedAt: now,
+      error: 'Runtime revoked',
+    };
   });
   return new NextResponse(null, { status: 204 });
 }

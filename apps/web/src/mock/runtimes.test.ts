@@ -316,6 +316,7 @@ describe('seed', () => {
         options: { model: 'opus', days: 3, skipChangedWithinMinutes: 0, limit: 5 },
         createdAt: '2026-12-11T09:55:00.000Z',
         finishedAt: null,
+        progress: { done: 2, total: 5 },
       },
       {
         id: expect.stringMatching(UUID_RE),
@@ -339,6 +340,7 @@ describe('seed', () => {
     for (const request of requests) {
       expect('counts' in request, request.status).toBe(request.status === 'done');
       expect('error' in request, request.status).toBe(request.status === 'failed');
+      expect('progress' in request, request.status).toBe(request.status === 'running');
       expect('userId' in request).toBe(false);
     }
   });
@@ -635,6 +637,21 @@ describe('revokeRuntime', () => {
     }
   });
 
+  it('REVOKE-10: the seeded running request with progress becomes failed with no progress', async () => {
+    const a = await logIn(A);
+    const home = await runtimeNamed(a.cookie, 'home-desktop');
+    const running = (await requestsOf(a.cookie)).find(
+      (r) => r.runtimeId === home.id && r.status === 'running',
+    );
+    expect(running?.progress).toEqual({ done: 2, total: 5 });
+    useClock(T);
+    expect(revoke(home.id, a.cookie).status).toBe(204);
+    const after = (await requestsOf(a.cookie)).find((r) => r.id === running?.id);
+    expect(after?.status).toBe('failed');
+    expect(after?.error).toBe('Runtime revoked');
+    expect(after !== undefined && 'progress' in after).toBe(false);
+  });
+
   it('REVOKE-03: its done and failed requests keep everything but runtimeId', async () => {
     const a = await logIn(A);
     const work = await runtimeNamed(a.cookie, 'work-laptop');
@@ -800,6 +817,19 @@ describe('startGrading', () => {
     expect((await requestsOf(a.cookie))[0]?.options).toEqual(options);
   });
 
+  it('START-19: a start without a model answers 202 with the three limits and no model key', async () => {
+    const a = await logIn(A);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const response = await start(work.id, '{}', a.cookie);
+    expect(response.status).toBe(202);
+    const { request } = (await response.json()) as { request: GradingRequest };
+    expect(request.options).toEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
+    expect('model' in request.options).toBe(false);
+    const [listed] = await requestsOf(a.cookie);
+    expect(listed).toEqual(request);
+    expect('model' in (listed?.options ?? { model: 'x' })).toBe(false);
+  });
+
   it('START-04: a second start on the same Runtime answers 409 run_in_progress', async () => {
     const a = await logIn(A);
     const work = await runtimeNamed(a.cookie, 'work-laptop');
@@ -869,7 +899,8 @@ describe('startGrading', () => {
   );
 
   it.each([
-    ['no model', {}, 'model'],
+    ['a null model', { model: null }, 'model'],
+    ['an empty model', { model: '' }, 'model'],
     ['a model starting with -', { model: '-x' }, 'model'],
     ['days as a string', { model: 'sonnet', days: '7' }, 'days'],
     [
@@ -917,7 +948,11 @@ describe('startGrading', () => {
       'bad_request',
     );
     expect((await start(work.id, JSON.stringify({ model: 'sonnet' }), a.cookie)).status).toBe(202);
-    await expectError(await start(work.id, '{}', a.cookie), 400, 'bad_request');
+    await expectError(
+      await start(work.id, JSON.stringify({ model: null }), a.cookie),
+      400,
+      'bad_request',
+    );
     expect(await requestsOf(a.cookie)).toHaveLength(5);
   });
 
@@ -970,7 +1005,7 @@ describe('startGrading', () => {
     (['B on work-laptop', 'an unknown uuid'] as const).flatMap((target) =>
       (
         [
-          ['an empty object', '{}'],
+          ['a null model', JSON.stringify({ model: null })],
           ['a body that is not JSON', 'not json'],
           ['a model starting with -', JSON.stringify({ model: '-x' })],
         ] as const

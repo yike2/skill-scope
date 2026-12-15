@@ -6,7 +6,8 @@ import cliPackage from '../package.json' with { type: 'json' };
 import { checkServerUrl } from './config.ts';
 
 export interface GradeArgs {
-  model: string;
+  /** Absent: the default, haiku or else sonnet (docs/tech/grader.md 1.10). */
+  model?: string;
   days: number;
   skipChangedWithinMinutes: number;
   limit: number;
@@ -40,9 +41,13 @@ export const VERSION: string = cliPackage.version;
 /** The spending cap of a grading run when none is given, in US dollars: the `--max-cost` default and the cap of every web-started run (docs/tech/daemon.md 1.5). */
 export const DEFAULT_MAX_COST_USD = 5;
 
+/** The fixed line `bin.ts` writes to stderr after every non-zero exit. */
+export const UPDATE_HINT =
+  'skill-scope: if this keeps failing, check your version with "skill-scope --version" and install the latest release: https://github.com/yike2/skill-scope/releases/latest';
+
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
-  skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
+  skill-scope grade [--model <name>] [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
   skill-scope report [--db <path>]
   skill-scope connect --server <url> [--name <name>] [--with-token]
   skill-scope daemon
@@ -50,14 +55,14 @@ export const USAGE = `Usage:
   skill-scope --version
 
 Options for grade:
-  --model <name>                   Grader model, such as haiku or sonnet (required)
+  --model <name>                   Grader model, such as haiku or sonnet (default: haiku, or sonnet when haiku is not available; a given model never falls back)
   --days <n>                       Skip Sessions older than n days (default 7)
   --skip-changed-within <minutes>  Skip Sessions changed in the last n minutes (default 30)
   --limit <n>                      Grade at most n Sessions (default 20)
   --max-cost <usd>                 Stop starting Sessions once the run's estimated cost reaches this many US dollars (default ${DEFAULT_MAX_COST_USD})
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
 
-The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost.
+The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost. Without --model, each run first makes one small check call (two if haiku is refused), not counted in the estimated cost.
 
 Options for report:
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
@@ -178,7 +183,6 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   }
   if (values.help === true) return { kind: 'help' };
 
-  if (values.model === undefined) return usageError('--model is required');
   if (values.model === '') return usageError('--model must not be empty');
   const days = toInteger(values.days ?? '7', 1);
   if (days === undefined) return usageError('--days must be an integer ≥ 1');
@@ -195,17 +199,15 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   }
   if (values.db === '') return usageError('--db must not be empty');
 
-  return {
-    kind: 'grade',
-    options: {
-      model: values.model,
-      days,
-      skipChangedWithinMinutes: skip,
-      limit,
-      maxCostUsd,
-      db: values.db ?? defaultStorePath(),
-    },
+  const options: GradeArgs = {
+    days,
+    skipChangedWithinMinutes: skip,
+    limit,
+    maxCostUsd,
+    db: values.db ?? defaultStorePath(),
   };
+  if (values.model !== undefined) options.model = values.model;
+  return { kind: 'grade', options };
 }
 
 /** `connect --server <url> [--name <name>] [--with-token]`: the token is never an argument, so any other option or positional is refused. */

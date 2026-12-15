@@ -49,6 +49,7 @@ export const MOCK_GRADING_REQUESTS: (Omit<GradingRequest, 'id' | 'runtimeId'> & 
     options: { model: 'opus', days: 3, skipChangedWithinMinutes: 0, limit: 5 },
     createdAt: '2026-12-11T09:55:00.000Z',
     finishedAt: null,
+    progress: { done: 2, total: 5 },
   },
   {
     runtimeName: 'work-laptop',

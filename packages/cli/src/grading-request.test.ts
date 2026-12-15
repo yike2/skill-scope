@@ -16,6 +16,7 @@ import {
   PLANTED,
   plainOutput,
   plantedOutput,
+  refusePick,
   SESSION_MARKER,
   startFakeServer,
   storeAll,
@@ -212,19 +213,34 @@ interface Fakes {
   listCalls: number;
   readPaths: string[];
   gradeCalls: [string, GradeOptions][];
+  pickCalls: number;
 }
 
 function fakes(
   paths: string[],
   behaviour: Record<string, Behaviour> = {},
-  options: { listing?: unknown; wait?: Deferred<void>; costs?: Record<string, number> } = {},
+  options: {
+    listing?: unknown;
+    wait?: Deferred<void>;
+    costs?: Record<string, number>;
+    /** What pickModel answers (an Error rejects). Default: refusePick. */
+    pick?: string | Error;
+  } = {},
 ): Fakes {
   const fake: Fakes = {
     listCalls: 0,
     readPaths: [],
     gradeCalls: [],
+    pickCalls: 0,
     steps: {
       now: NOW,
+      pickModel: async () => {
+        fake.pickCalls += 1;
+        const { pick } = options;
+        if (pick === undefined) return refusePick();
+        if (typeof pick !== 'string') throw pick;
+        return pick;
+      },
       listSessions: async () => {
         fake.listCalls += 1;
         if (options.listing !== undefined) throw options.listing;
@@ -318,6 +334,15 @@ function failed(error: string, requestId = 'r1'): DaemonMessage {
   return { type: 'failed', requestId, error } as DaemonMessage;
 }
 
+function progress(done: number, total: number, requestId = 'r1'): DaemonMessage {
+  return { type: 'progress', requestId, done, total };
+}
+
+/** `progress(0, total)` … `progress(total, total)`. */
+function progressRun(total: number): DaemonMessage[] {
+  return Array.from({ length: total + 1 }, (_, done) => progress(done, total));
+}
+
 describe('parseServerMessage', () => {
   it('REQ-01 a grade message gives its requestId and options as given', () => {
     const options = { model: 'x', days: '7', extra: true };
@@ -386,12 +411,14 @@ describe('checkGradingOptions', () => {
     ['an array', []],
     ['a string', 'x'],
     ['undefined', undefined],
-    ['no model', noModel],
     ['no days', noDays],
     ['no skipChangedWithinMinutes', noSkip],
     ['no limit', noLimit],
     ['an extra key', { ...VALID, extra: 1 }],
     ['a maxCostUsd key', { ...VALID, maxCostUsd: 1000 }],
+    ['two keys', { days: 7, limit: 20 }],
+    ['the three limits and maxCostUsd', { ...noModel, maxCostUsd: 5 }],
+    ['model null', { ...VALID, model: null }],
     ['days 0', { ...VALID, days: 0 }],
     ['days -1', { ...VALID, days: -1 }],
     ['days 1.5', { ...VALID, days: 1.5 }],
@@ -420,6 +447,13 @@ describe('checkGradingOptions', () => {
   it.each(REFUSED)('REQ-04 refused: %s', (_name, options) => {
     expect(checkGradingOptions(options)).toBeUndefined();
   });
+
+  it('REQ-33 accepted: the three limits without a model, answered with no model key', () => {
+    const answer = checkGradingOptions(noModel);
+
+    expect(answer).toEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
+    expect(answer !== undefined && 'model' in answer).toBe(false);
+  });
 });
 
 describe('FAILED_MESSAGES', () => {
@@ -447,13 +481,22 @@ describe('runGradeRequest: a full run', () => {
 
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
+      ...progressRun(3),
       {
         type: 'done',
         requestId: 'r1',
         counts: { graded: 1, skipped: 1, failed: 1, estimatedCostUsd: 0 },
       },
     ]);
-    expect(server.timeline).toEqual(['started', 'upload', 'done']);
+    expect(server.timeline).toEqual([
+      'started',
+      'progress',
+      'progress',
+      'progress',
+      'progress',
+      'upload',
+      'done',
+    ]);
     expect(uploadedIds(server).flat().sort()).toEqual(['g1', 'long']);
     expect(result.stdout).toBe(
       'Grading request r1: done (1 graded, 1 skipped, 1 failed, 2 uploaded).\n',
@@ -545,6 +588,7 @@ describe('runGradeRequest: a full run', () => {
 
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
+      ...progressRun(5),
       {
         type: 'done',
         requestId: 'r1',
@@ -640,6 +684,9 @@ describe('runGradeRequest: the default spending cap', () => {
     expect(fake.gradeCalls.map(([id]) => id)).toEqual(['c1', 'c2']);
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
+      progress(0, 4),
+      progress(1, 4),
+      progress(4, 4),
       {
         type: 'done',
         requestId: 'r1',
@@ -786,6 +833,9 @@ describe('runGradeRequest: the default spending cap', () => {
 
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
+      progress(0, 4),
+      progress(1, 4),
+      progress(4, 4),
       failed('Upload failed (HTTP 500)'),
     ]);
     expect(result.stdout).toBe('Grading request r1: failed (Upload failed (HTTP 500)).\n');
@@ -866,7 +916,7 @@ describe('runGradeRequest: refused before grading', () => {
       },
     );
     await waitUntil(() => first.gradeCalls.length === 1, running);
-    expect(firstSent).toEqual([{ type: 'started', requestId: 'r1' }]);
+    expect(firstSent).toEqual([{ type: 'started', requestId: 'r1' }, progress(0, 1)]);
     const second = fakes([await log('g2', 1 * HOUR)]);
 
     const result = await request(VALID, second, config(), 'r2');
@@ -876,7 +926,7 @@ describe('runGradeRequest: refused before grading', () => {
     expect(openReal().acquireGradingLock()).toBe(false);
     wait.resolve();
     await running;
-    expect(firstSent.map((m) => m.type)).toEqual(['started', 'done']);
+    expect(firstSent.map((m) => m.type)).toEqual(['started', 'progress', 'progress', 'done']);
     expect(lockIsFree()).toBe(true);
     expectStoresClosed();
   });
@@ -932,7 +982,11 @@ describe('runGradeRequest: failures after started', () => {
 
       const result = await request(VALID, fake, config(false, url));
 
-      expect(result.sent).toEqual([{ type: 'started', requestId: 'r1' }, failed(message)]);
+      expect(result.sent).toEqual([
+        { type: 'started', requestId: 'r1' },
+        ...progressRun(1),
+        failed(message),
+      ]);
       expect(result.stdout).toBe(`Grading request r1: failed (${message}).\n`);
       expect(lockIsFree()).toBe(true);
       expect((await openReal().listNotUploaded(url)).map((o) => o.sessionId)).toEqual(['g1']);
@@ -984,6 +1038,7 @@ describe('runGradeRequest: failures after started', () => {
     );
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
+      ...progressRun(1),
       failed('Upload failed: token refused'),
     ]);
     expectFixedFailures(result.sent);
@@ -1105,6 +1160,7 @@ describe('runGradeRequest: a lock release that throws', () => {
     expect(seam.releaseThrows).toBe(false);
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
+      ...progressRun(1),
       failed('Local store error'),
     ]);
     expect(result.stdout).toBe('Grading request r1: failed (Local store error).\n');
@@ -1115,5 +1171,179 @@ describe('runGradeRequest: a lock release that throws', () => {
     expect(FAILED_MESSAGES).toContain('Local store error');
     expectFixedFailures(result.sent);
     expectStoresClosed();
+  });
+});
+
+describe('runGradeRequest: the default model', () => {
+  const THREE = { days: 7, skipChangedWithinMinutes: 30, limit: 20 };
+  const NO_DEFAULT = 'No model available: haiku and sonnet were refused';
+
+  it('REQ-34 three keys run with the picked model', async () => {
+    const fake = fakes(
+      [await log('g1', 1 * HOUR), await log('g2', 2 * HOUR)],
+      {},
+      { pick: 'haiku' },
+    );
+
+    const result = await request(THREE, fake);
+
+    expect(fake.pickCalls).toBe(1);
+    expect(fake.gradeCalls).toEqual([
+      ['g1', { model: 'haiku', onNoCost: expect.any(Function) }],
+      ['g2', { model: 'haiku', onNoCost: expect.any(Function) }],
+    ]);
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+    });
+    expect(lockIsFree()).toBe(true);
+    expectStoresClosed();
+  });
+
+  it('REQ-35 four keys with model haiku keep it and never pick', async () => {
+    const fake = fakes([await log('g1', 1 * HOUR)], {}, { pick: 'sonnet' });
+
+    await request({ ...THREE, model: 'haiku' }, fake);
+
+    expect(fake.pickCalls).toBe(0);
+    expect(fake.gradeCalls.map(([, options]) => options.model)).toEqual(['haiku']);
+  });
+
+  it('REQ-36 NO_DEFAULT_MODEL sends the fixed failed message and frees the lock', async () => {
+    const pick = Object.assign(new Error(ERROR_MARKER), { code: 'NO_DEFAULT_MODEL' });
+    const fake = fakes([await log('g1', 1 * HOUR)], {}, { pick });
+
+    const result = await request(THREE, fake);
+
+    expect((FAILED_MESSAGES as readonly string[]).includes(NO_DEFAULT)).toBe(true);
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      progress(0, 1),
+      failed(NO_DEFAULT),
+    ]);
+    expect(result.stdout).toBe(`Grading request r1: failed (${NO_DEFAULT}).\n`);
+    expect(server.uploads).toEqual([]);
+    expect(lockIsFree()).toBe(true);
+    expectFixedFailures(result.sent);
+    expectStoresClosed();
+  });
+
+  it('REQ-37 any other pick rejection sends Grading failed', async () => {
+    const pick = Object.assign(new Error(ERROR_MARKER), { code: 'MODEL_CHECK_FAILED' });
+    const fake = fakes([await log('g1', 1 * HOUR)], {}, { pick });
+
+    const result = await request(THREE, fake);
+
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      progress(0, 1),
+      failed('Grading failed'),
+    ]);
+    expect(lockIsFree()).toBe(true);
+    for (const text of [JSON.stringify(result.sent), result.stdout, result.stderr]) {
+      expect(text).not.toContain(ERROR_MARKER);
+    }
+    expectStoresClosed();
+  });
+
+  it('REQ-38 three keys selecting nothing make no check and end with done', async () => {
+    const fake = fakes(
+      [await log('old', 8 * DAY), await log('fresh', 10 * MINUTE)],
+      {},
+      {
+        pick: 'haiku',
+      },
+    );
+
+    const result = await request(THREE, fake);
+
+    expect(fake.pickCalls).toBe(0);
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 0, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      },
+    ]);
+  });
+});
+
+describe('runGradeRequest: progress', () => {
+  it('REQ-39 a run of 2 sends started, three progress messages, then done; one stdout line, nothing on stderr', async () => {
+    const fake = fakes([await log('g1', 1 * HOUR), await log('g2', 2 * HOUR)]);
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      progress(0, 2),
+      progress(1, 2),
+      progress(2, 2),
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      },
+    ]);
+    expect(result.stdout).toBe(
+      'Grading request r1: done (2 graded, 0 skipped, 0 failed, 2 uploaded).\n',
+    );
+    expect(result.stderr).toBe('');
+  });
+
+  it('REQ-40 every progress message has exactly four keys and two growing safe integers, and no Session text', async () => {
+    const paths = [
+      await log('g1', 1 * HOUR),
+      await log('long', 2 * HOUR),
+      await log('unread', 3 * HOUR),
+      await log('bad', 4 * HOUR),
+      await log('old', 8 * DAY),
+      await log('fresh', 10 * MINUTE),
+    ];
+    const fake = fakes(paths, { long: 'skipped', unread: 'read_rejects', bad: 'grade_rejects' });
+
+    const result = await request(VALID, fake);
+
+    const sent = result.sent.filter((m) => m.type === 'progress');
+    expect(sent).toHaveLength(5);
+    let last = -1;
+    for (const message of sent) {
+      expect(Object.keys(message).sort()).toEqual(['done', 'requestId', 'total', 'type']);
+      const { done, total } = message as { done: number; total: number };
+      expect(Number.isSafeInteger(done) && Number.isSafeInteger(total)).toBe(true);
+      expect(total).toBe(4);
+      expect(done).toBeGreaterThanOrEqual(Math.max(last, 0));
+      expect(done).toBeLessThanOrEqual(total);
+      last = done;
+    }
+    expect(sent.at(-1)).toEqual(progress(4, 4));
+    const text = JSON.stringify(sent);
+    for (const part of ['g1', 'long', 'unread', 'bad', root, SESSION_MARKER]) {
+      expect(text).not.toContain(part);
+    }
+  });
+
+  it('REQ-41 the $5 cap after 2 of 4 reports 0/4, 1/4, then 4/4', async () => {
+    const paths = [
+      await log('c1', 1 * HOUR),
+      await log('c2', 2 * HOUR),
+      await log('c3', 3 * HOUR),
+      await log('c4', 4 * HOUR),
+    ];
+    const fake = fakes(
+      paths,
+      { c1: 'costly', c2: 'costly', c3: 'costly', c4: 'costly' },
+      { costs: { c1: 3, c2: 2.5, c3: 1, c4: 1 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent.filter((m) => m.type === 'progress')).toEqual([
+      progress(0, 4),
+      progress(1, 4),
+      progress(4, 4),
+    ]);
   });
 });

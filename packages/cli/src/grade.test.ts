@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { grade } from '@skill-scope/grader';
+import { grade, MODEL_NOT_AVAILABLE, pickDefaultModel } from '@skill-scope/grader';
 import type {
   GradedSession,
   GradeOptions,
@@ -19,6 +19,7 @@ import { openSqliteStorage } from '@skill-scope/store';
 import type { SqliteStorage } from '@skill-scope/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { progressLine } from './grade.ts';
 import { main } from './main.ts';
 import type { CliIo } from './main.ts';
 
@@ -176,6 +177,8 @@ interface FakeOptions {
   cost?: Record<string, number>;
   /** How many times the fake Grader calls `options.onNoCost` for a Session id. */
   noCost?: Record<string, number>;
+  /** What `pickModel` answers (an Error rejects). Default: it rejects `pickModel called`. */
+  pick?: string | Error;
 }
 
 interface Fakes {
@@ -183,6 +186,7 @@ interface Fakes {
   listCalls: number;
   readPaths: string[];
   gradeCalls: [string, GradeOptions][];
+  pickCalls: number;
 }
 
 function fakes({
@@ -192,13 +196,20 @@ function fakes({
   behaviour = {},
   cost = {},
   noCost = {},
+  pick = new Error('pickModel called'),
 }: FakeOptions = {}): Fakes {
   const fake: Fakes = {
     listCalls: 0,
     readPaths: [],
     gradeCalls: [],
+    pickCalls: 0,
     steps: {
       now: NOW,
+      pickModel: async () => {
+        fake.pickCalls += 1;
+        if (typeof pick !== 'string') throw pick;
+        return pick;
+      },
       listSessions: async () => {
         fake.listCalls += 1;
         if (listing) throw listing.reject;
@@ -239,6 +250,7 @@ function fakes({
 async function run(
   args: string[],
   fake: Fakes,
+  stderrIsTTY?: boolean,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const out: string[] = [];
   const err: string[] = [];
@@ -246,6 +258,7 @@ async function run(
     stdout: (text) => out.push(text),
     stderr: (text) => err.push(text),
     steps: fake.steps,
+    ...(stderrIsTTY === undefined ? {} : { stderrIsTTY }),
   };
   const code = await main(args, io);
   return { code, stdout: out.join(''), stderr: err.join('') };
@@ -254,6 +267,11 @@ async function run(
 /** `grade --model haiku --db <dbPath>` plus `extra`. */
 function gradeArgs(...extra: string[]): string[] {
   return ['grade', '--model', 'haiku', ...extra, '--db', dbPath];
+}
+
+/** `grade --db <dbPath>` with no --model, plus `extra`. */
+function defaultArgs(...extra: string[]): string[] {
+  return ['grade', ...extra, '--db', dbPath];
 }
 
 function noStepCalled(fake: Fakes): void {
@@ -559,7 +577,6 @@ describe('usage errors open nothing', () => {
   it.each([
     ['--days 0', (db: string) => ['grade', '--model', 'haiku', '--days', '0', '--db', db]],
     ['--bogus', (db: string) => ['grade', '--model', 'haiku', '--bogus', '--db', db]],
-    ['no --model', (db: string) => ['grade', '--days', '3', '--db', db]],
   ])(
     'GRADE-19 a usage error (%s) calls no step and creates no database file',
     async (_name, args) => {
@@ -894,5 +911,270 @@ describe('spending cap and estimated cost', () => {
     expect(result.stdout).toContain('Estimated cost: $2.00 of the $2.00 cap.' + STOPPED + '\n');
     expect(result.stdout.endsWith('\n1 model answer gave no cost; counted as $0.00.\n')).toBe(true);
     expect(await open(dbPath).isGraded('c')).toBe(false);
+  });
+});
+
+describe('the default model', () => {
+  const HAIKU_LINE = 'Grader model: haiku.\n';
+  const SONNET_LINE = 'Grader model: sonnet (haiku is not available to your Claude Code).\n';
+  const NO_DEFAULT =
+    'skill-scope: neither haiku nor sonnet is available to your Claude Code; choose a model with --model\n';
+
+  it('GRADE-34 without --model the picked haiku grades every Session and is printed before the cost', async () => {
+    const paths = [await log('a', 1 * HOUR), await log('b', 2 * HOUR)];
+    const fake = fakes({ paths, pick: 'haiku' });
+
+    const result = await run(defaultArgs(), fake);
+
+    expect(result).toEqual({
+      code: 0,
+      stdout: 'Saved 2 Sessions (2 graded, 0 skipped).\n' + HAIKU_LINE + COST0,
+      stderr: '',
+    });
+    expect(fake.pickCalls).toBe(1);
+    expect(fake.gradeCalls).toEqual([
+      ['a', { model: 'haiku', onNoCost: expect.any(Function) }],
+      ['b', { model: 'haiku', onNoCost: expect.any(Function) }],
+    ]);
+  });
+
+  it('GRADE-35 a picked sonnet says haiku is not available', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pick: 'sonnet' });
+
+    const result = await run(defaultArgs(), fake);
+
+    expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n' + SONNET_LINE + COST0);
+    expect(result.code).toBe(0);
+    expect(fake.gradeCalls.map(([, options]) => options.model)).toEqual(['sonnet']);
+  });
+
+  it('GRADE-36 an explicit --model haiku is never picked over and prints no model line', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pick: 'sonnet' });
+
+    const result = await run(gradeArgs(), fake);
+
+    expect(fake.pickCalls).toBe(0);
+    expect(fake.gradeCalls.map(([, options]) => options.model)).toEqual(['haiku']);
+    expect(result.stdout).not.toContain('Grader model');
+    expect(result.code).toBe(0);
+  });
+
+  it('GRADE-37 neither haiku nor sonnet: the fixed line, exit 1, the lock free, nothing saved', async () => {
+    const pick = Object.assign(new Error(ERROR_MARKER), { code: 'NO_DEFAULT_MODEL' });
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pick });
+
+    const result = await run(defaultArgs(), fake);
+
+    expect(result).toEqual({ code: 1, stdout: '', stderr: NO_DEFAULT });
+    expect(fake.gradeCalls).toEqual([]);
+    const store = open(dbPath);
+    expect(store.acquireGradingLock()).toBe(true);
+    store.releaseGradingLock();
+    expect(await store.isGraded('a')).toBe(false);
+  });
+
+  it('GRADE-38 a failed check prints only its code and saves nothing', async () => {
+    const pick = Object.assign(new Error(ERROR_MARKER), { code: 'MODEL_CHECK_FAILED' });
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pick });
+
+    const result = await run(defaultArgs(), fake);
+
+    expect(result).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'skill-scope: grade failed (MODEL_CHECK_FAILED)\n',
+    });
+    expect(await open(dbPath).isGraded('a')).toBe(false);
+  });
+
+  it('GRADE-39 without --model, a run that selects nothing makes no check and prints no model line', async () => {
+    const old = await log('old', 8 * DAY);
+    const fresh = await log('fresh', 10 * MINUTE);
+    const done = await log('done', 2 * HOUR);
+    const seed = open(dbPath);
+    await seed.save(graded('done'));
+    seed.close();
+    const fake = fakes({ paths: [old, fresh, done], pick: 'haiku' });
+
+    const result = await run(defaultArgs(), fake);
+
+    expect(result).toEqual({ code: 0, stdout: 'Saved 0 Sessions.\n' + COST0, stderr: '' });
+    expect(fake.pickCalls).toBe(0);
+    expect(fake.readPaths).toEqual([]);
+  });
+
+  it('GRADE-40 through the real pick and Grader, a refused haiku stores sonnet as the Grader model', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)] });
+    const checks: string[] = [];
+    const graded: string[] = [];
+    const callModel: ModelCall = (request) => {
+      if (request.prompt === 'ok') {
+        checks.push(request.model);
+        if (request.model === 'haiku') return Promise.reject(new Error(MODEL_NOT_AVAILABLE));
+        return Promise.resolve({ output: { ok: true }, usage: [] });
+      }
+      graded.push(request.model);
+      const output = {
+        reason: 'The file was kept.',
+        instructions: [
+          { quote: 'Run the tests.', reason: 'Kept.', adherence: 'followed', evidence: [[0]] },
+        ],
+      };
+      return Promise.resolve({ output, usage: [], costUsd: 0 });
+    };
+    const { readSession } = fake.steps;
+    if (readSession === undefined) throw new Error('fakes() sets readSession');
+    fake.steps.readSession = async (path) => ({
+      ...(await readSession(path)),
+      ruleFiles: [
+        {
+          path: '/repo/CLAUDE.md',
+          content: 'Run the tests.',
+          timestamp: NOW.toISOString(),
+          eventIndex: 0,
+        },
+      ],
+    });
+    fake.steps.pickModel = () => pickDefaultModel(callModel);
+    fake.steps.gradeSession = (s, options) => grade(s, { ...options, callModel });
+
+    const result = await run(defaultArgs(), fake);
+
+    expect(checks).toEqual(['haiku', 'sonnet']);
+    expect(graded).toEqual(['sonnet']);
+    expect(result.stdout).toBe('Saved 1 Session (1 graded, 0 skipped).\n' + SONNET_LINE + COST0);
+    const [output] = await open(dbPath).listNotUploaded('https://example.invalid');
+    expect(output?.status === 'graded' ? output.grader.model : undefined).toBe('sonnet');
+  });
+});
+
+describe('progress lines', () => {
+  const LINES_OF_2 = '[----------] 0 of 2\n[#####-----] 1 of 2\n[##########] 2 of 2\n';
+
+  /** `grade --model haiku --db <root>/<name>.db`, a fresh store per name. */
+  function argsOn(name: string, ...extra: string[]): string[] {
+    return ['grade', '--model', 'haiku', ...extra, '--db', join(root, `${name}.db`)];
+  }
+
+  it.each([
+    [0, 2, '[----------] 0 of 2'],
+    [1, 2, '[#####-----] 1 of 2'],
+    [2, 2, '[##########] 2 of 2'],
+    [1, 3, '[###-------] 1 of 3'],
+    [2, 3, '[######----] 2 of 3'],
+    [0, 1, '[----------] 0 of 1'],
+    [1, 1, '[##########] 1 of 1'],
+    [19, 20, '[#########-] 19 of 20'],
+    [20, 20, '[##########] 20 of 20'],
+  ])('GRADE-41 progressLine({ done: %i, total: %i }) is %s', (done, total, line) => {
+    expect(progressLine({ done, total })).toBe(line);
+  });
+
+  it('GRADE-42 the bar is always 10 characters, floor(done * 10 / total) # then -, full only at done = total', () => {
+    for (let total = 1; total <= 25; total++) {
+      for (let done = 0; done <= total; done++) {
+        const line = progressLine({ done, total });
+        const filled = Math.floor((done * 10) / total);
+        const bar = '#'.repeat(filled) + '-'.repeat(10 - filled);
+        expect(line, `${done} of ${total}`).toBe(`[${bar}] ${done} of ${total}`);
+        expect(line.includes('[##########]'), `${done} of ${total}`).toBe(done === total);
+      }
+    }
+  });
+
+  it('GRADE-43 with stderr a terminal, a run of 2 prints three lines and the same stdout as without', async () => {
+    const paths = [await log('a', 1 * HOUR), await log('b', 2 * HOUR)];
+
+    const tty = await run(argsOn('tty'), fakes({ paths }), true);
+    const piped = await run(argsOn('piped'), fakes({ paths }));
+
+    expect(tty.stderr).toBe(LINES_OF_2);
+    expect(tty.stdout).toBe(piped.stdout);
+    expect(tty.stdout).toBe('Saved 2 Sessions (2 graded, 0 skipped).\n' + COST0);
+    expect(tty.code).toBe(0);
+  });
+
+  it('GRADE-44 progress lines come before the warnings', async () => {
+    const a = await log('a', 1 * HOUR);
+    const fake = fakes({
+      paths: [a],
+      warnings: [{ reason: 'cannot read project folder: EACCES' }],
+    });
+
+    const result = await run(gradeArgs(), fake, true);
+
+    expect(result.stderr).toBe(
+      '[----------] 0 of 1\n[##########] 1 of 1\n' +
+        'Warnings (1):\n- cannot read project folder: EACCES\n',
+    );
+  });
+
+  it('GRADE-45 a cap that leaves 1 of 3 prints 0 of 3, 1 of 3, then 3 of 3', async () => {
+    const paths = [await log('a', 1 * HOUR), await log('b', 2 * HOUR), await log('c', 3 * HOUR)];
+    const fake = fakes({ paths, cost: { a: 2, b: 2, c: 2 } });
+
+    const result = await run(gradeArgs('--max-cost', '3'), fake, true);
+
+    expect(result.stderr).toBe('[----------] 0 of 3\n[###-------] 1 of 3\n[##########] 3 of 3\n');
+    expect(fake.readPaths).toEqual([paths[0], paths[1]]);
+  });
+
+  it('GRADE-46 a Session that fails to read still advances the line', async () => {
+    const paths = [await log('d', 1 * HOUR), await log('a', 2 * HOUR)];
+
+    const result = await run(gradeArgs(), fakes({ paths, behaviour: { d: 'read_rejects' } }), true);
+
+    expect(result.stderr).toBe(LINES_OF_2);
+    expect(result.code).toBe(1);
+  });
+
+  it('GRADE-47 the lines print only when stderr is a terminal, not when it is not', async () => {
+    const paths = [await log('a', 1 * HOUR), await log('b', 2 * HOUR)];
+
+    const tty = await run(argsOn('tty'), fakes({ paths }), true);
+    const notTty = await run(argsOn('not-tty'), fakes({ paths }), false);
+
+    expect(tty.stderr).toBe(LINES_OF_2);
+    expect(notTty.stderr).toBe('');
+  });
+
+  it('GRADE-48 nothing selected prints no progress line, also on a terminal', async () => {
+    const old = await log('old', 8 * DAY);
+    const fresh = await log('fresh', 10 * MINUTE);
+    const g = await log('g', 2 * HOUR);
+    const seed = open(dbPath);
+    await seed.save(graded('g'));
+    seed.close();
+    const fake = fakes({ paths: [old, fresh, g] });
+
+    const result = await run(gradeArgs(), fake, true);
+
+    expect(fake.readPaths).toEqual([]);
+    expect(result).toEqual({ code: 0, stdout: 'Saved 0 Sessions.\n' + COST0, stderr: '' });
+  });
+
+  it('GRADE-49 progress lines hold only the bar and two numbers', async () => {
+    const paths = [
+      await log('a', 1 * HOUR),
+      await log('b', 2 * HOUR),
+      await log('d', 3 * HOUR),
+      await log('e', 4 * HOUR),
+    ];
+    const fake = fakes({
+      paths,
+      behaviour: { b: 'skipped', d: 'read_rejects', e: 'grade_rejects' },
+    });
+
+    const result = await run(gradeArgs(), fake, true);
+
+    const lines = result.stderr.split('\n').filter((line) => line !== '');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toMatch(/^\[[#-]{10}\] \d+ of \d+$/);
+      expect(line).not.toContain('\r');
+      expect(line).not.toContain('\x1b');
+      for (const part of [root, 'project-a', '.jsonl', ...MARKERS])
+        expect(line).not.toContain(part);
+    }
   });
 });

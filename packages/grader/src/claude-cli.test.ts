@@ -6,7 +6,7 @@ import { inspect } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { callClaudeCli } from './claude-cli.ts';
+import { callClaudeCli, isModelNotAvailable, MODEL_NOT_AVAILABLE } from './claude-cli.ts';
 import type { ModelRequest, ModelResponse } from './result.ts';
 
 // fixtures/fake-claude.mjs stands in for the claude CLI; FAKE_CLAUDE_MODE picks its behaviour.
@@ -17,7 +17,9 @@ const KEY = 'fake-model-key-for-tests-5d1c9e0a';
 // The set of fixed rejection messages (docs/tech/grader.md 1.6). Tests check a message against
 // this set plus its variable part (code, signal or subtype), not one exact text.
 const FIXED =
-  /^claude (CLI not found|could not start|timed out|killed by [A-Z0-9]+|exited with code \d+|output is not a JSON object|reported an error: [a-z_]{1,40}|returned no structured output)$/;
+  /^claude (CLI not found|could not start|timed out|killed by [A-Z0-9]+|exited with code \d+|output is not a JSON object|reported an error: [a-z_]{1,40}|returned no structured output)$|^claude: model not available$/;
+// A phrase of the result text of the 'model-not-found' and 'rate-limited' modes.
+const RESULT_TEXT = 'It may not exist';
 
 const REQUEST: ModelRequest = {
   model: 'haiku',
@@ -359,4 +361,79 @@ describe('secrets and logging', () => {
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     for (const message of messages) expect(message).toMatch(FIXED);
   }, 30_000);
+});
+
+describe('model not available', () => {
+  /** Neither the key nor the result text is anywhere in the error. */
+  function expectNothingEchoed(error: Error): void {
+    const everything = inspect(error, { showHidden: true, depth: null });
+    for (const hidden of [KEY, RESULT_TEXT]) {
+      expect(everything).not.toContain(hidden);
+      expect(String(error.stack)).not.toContain(hidden);
+      expect(inspect(error.cause, { showHidden: true, depth: null })).not.toContain(hidden);
+      for (const name of Object.getOwnPropertyNames(error)) {
+        const value: unknown = (error as unknown as Record<string, unknown>)[name];
+        expect(inspect(value, { showHidden: true, depth: null })).not.toContain(hidden);
+      }
+    }
+  }
+
+  it('T5.24 a 404 result on exit 1 rejects with exactly MODEL_NOT_AVAILABLE, echoing nothing', async () => {
+    const error = await rejection(run('model-not-found'));
+
+    expect(error.message).toBe(MODEL_NOT_AVAILABLE);
+    expect(error.message).toMatch(FIXED);
+    expectNothingEchoed(error);
+    expect(existsSync(readRecord().cwd)).toBe(false);
+  });
+
+  it.each([
+    ['rate-limited', 'claude exited with code 1'],
+    ['exit1', 'claude exited with code 1'],
+    ['is-error', 'claude reported an error: success'],
+    ['max-turns', 'claude reported an error: error_max_turns'],
+  ])('T5.25 %s is not a refusal and keeps its message', async (mode, message) => {
+    const error = await rejection(run(mode));
+
+    expect(error.message).toBe(message);
+    expect(error.message).not.toBe(MODEL_NOT_AVAILABLE);
+    expectNothingEchoed(error);
+  });
+
+  const RECORDED = {
+    type: 'result',
+    subtype: 'success',
+    is_error: true,
+    api_error_status: 404,
+    api_error_type: 'not_found_error',
+    terminal_reason: 'api_error',
+    result: 'There is an issue with the selected model. It may not exist.',
+    total_cost_usd: 0,
+    modelUsage: {},
+  };
+
+  it.each([
+    ['the recorded object', JSON.stringify(RECORDED)],
+    ['the recorded object with a trailing newline', `${JSON.stringify(RECORDED)}\n`],
+    ['another subtype', JSON.stringify({ ...RECORDED, subtype: 'error_during_execution' })],
+  ])('T5.26 isModelNotAvailable is true for %s', (_name, stdout) => {
+    expect(isModelNotAvailable(stdout)).toBe(true);
+  });
+
+  it.each([
+    ['status as a string', JSON.stringify({ ...RECORDED, api_error_status: '404' })],
+    ['status 429', JSON.stringify({ ...RECORDED, api_error_status: 429 })],
+    ['status 529', JSON.stringify({ ...RECORDED, api_error_status: 529 })],
+    ['no status', JSON.stringify({ ...RECORDED, api_error_status: undefined })],
+    ['is_error false', JSON.stringify({ ...RECORDED, is_error: false })],
+    ["is_error 'true'", JSON.stringify({ ...RECORDED, is_error: 'true' })],
+    ['type assistant', JSON.stringify({ ...RECORDED, type: 'assistant' })],
+    ['not JSON', 'not json 404'],
+    ['an array', '[]'],
+    ['null', 'null'],
+    ['empty', ''],
+    ['a 404 object followed by more text', `${JSON.stringify(RECORDED)} more`],
+  ])('T5.27 isModelNotAvailable is false for %s', (_name, stdout) => {
+    expect(isModelNotAvailable(stdout)).toBe(false);
+  });
 });

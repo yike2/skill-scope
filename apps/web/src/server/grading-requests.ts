@@ -2,12 +2,17 @@
 import { randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
-import type { DaemonMessage, GradingOptions, GradingRequest, ServerMessage } from '../api.ts';
+import type {
+  CheckedGradingOptions,
+  DaemonMessage,
+  GradingRequest,
+  ServerMessage,
+} from '../api.ts';
 import { checkGradingOptions } from '../grading-options.ts';
 import { requireUser } from './auth.ts';
 import { isUniqueViolation, query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, UUID_RE } from './http.ts';
-import { noSuchRuntime, openSocket } from './runtimes.ts';
+import { noSuchRuntime, openSocket, runtimeSockets } from './runtimes.ts';
 
 type DoneCounts = Extract<DaemonMessage, { type: 'done' }>['counts'];
 
@@ -15,7 +20,7 @@ interface RequestRow {
   id: string;
   runtime_id: string | null;
   status: GradingRequest['status'];
-  options: Required<GradingOptions>;
+  options: CheckedGradingOptions;
   counts: GradingRequest['counts'] | null;
   error: string | null;
   created_at: Date;
@@ -36,6 +41,11 @@ function toGradingRequest(row: RequestRow): GradingRequest {
   };
   if (row.status === 'done' && row.counts) request.counts = row.counts;
   if (row.status === 'failed' && row.error !== null) request.error = row.error;
+  // The last progress kept on the Runtime's open connection, only while running (1.4).
+  if (row.status === 'running' && row.runtime_id !== null) {
+    const progress = runtimeSockets().get(row.runtime_id)?.progress.get(row.id);
+    if (progress !== undefined) request.progress = { done: progress.done, total: progress.total };
+  }
   return request;
 }
 

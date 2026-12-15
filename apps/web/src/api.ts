@@ -68,17 +68,31 @@ export type TokenPoll =
   | { status: 'authorized'; token: string; email: string }; // email of the account that authorized it
 
 export interface GradingOptions {
-  model: string;
+  model?: string; // absent: the default, haiku or else sonnet
   days?: number; // default 7
   skipChangedWithinMinutes?: number; // default 30
   limit?: number; // default 20
+}
+
+// The options as stored and sent: the three limits, and the model only when given.
+export interface CheckedGradingOptions {
+  model?: string;
+  days: number;
+  skipChangedWithinMinutes: number;
+  limit: number;
+}
+
+// How far a running request is: done of total selected Sessions (docs/tech/web.md 1.4).
+export interface GradingProgress {
+  done: number;
+  total: number;
 }
 
 export interface GradingRequest {
   id: string;
   runtimeId: string | null; // null once the Runtime is revoked
   status: 'waiting' | 'running' | 'done' | 'failed';
-  options: Required<GradingOptions>;
+  options: CheckedGradingOptions;
   createdAt: string;
   finishedAt: string | null;
   counts?: {
@@ -89,13 +103,14 @@ export interface GradingRequest {
     estimatedCostUsd?: number; // US dollars, the API price of the tokens
   }; // when done
   error?: string; // when failed
+  progress?: GradingProgress; // when running and reported
 }
 
 // Server to daemon (docs/tech/web.md 3.2)
 export type ServerMessage = {
   type: 'grade';
   requestId: string;
-  options: Required<GradingOptions>;
+  options: CheckedGradingOptions;
 };
 
 // Daemon to server (docs/tech/web.md 3.2)
@@ -106,4 +121,5 @@ export type DaemonMessage =
       requestId: string;
       counts: { graded: number; skipped: number; failed: number; estimatedCostUsd?: number };
     }
-  | { type: 'failed'; requestId: string; error: string };
+  | { type: 'failed'; requestId: string; error: string }
+  | { type: 'progress'; requestId: string; done: number; total: number };

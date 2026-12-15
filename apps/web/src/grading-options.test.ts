@@ -90,7 +90,6 @@ describe('checkGradingOptions', () => {
   });
 
   it.each([
-    ['missing (no default)', {}],
     ['empty', { model: '' }],
     ['a number', { model: 42 }],
     ['null', { model: null }],
@@ -158,5 +157,27 @@ describe('checkGradingOptions', () => {
     const answer = checkGradingOptions(value);
     expect(typeof answer).toBe('string');
     expect(answer).not.toContain(refused);
+  });
+
+  it('OPT-13: no model answers the three defaults and no model key', () => {
+    const answer = checkGradingOptions({});
+    expect(answer).toEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
+    expect(typeof answer === 'object' && 'model' in answer).toBe(false);
+  });
+
+  it('OPT-14: a model set to undefined is absent: the given limits, no model key', () => {
+    const answer = checkGradingOptions({ model: undefined, days: 3 });
+    expect(answer).toEqual({ days: 3, skipChangedWithinMinutes: 30, limit: 20 });
+    expect(typeof answer === 'object' && 'model' in answer).toBe(false);
+  });
+
+  it('OPT-15: with no model, other keys are still dropped', () => {
+    const answer = checkGradingOptions({ maxCostUsd: 1, runtimeId: 'x', path: '/etc' });
+    expect(typeof answer).toBe('object');
+    expect(Object.keys(answer as object).sort()).toEqual([
+      'days',
+      'limit',
+      'skipChangedWithinMinutes',
+    ]);
   });
 });

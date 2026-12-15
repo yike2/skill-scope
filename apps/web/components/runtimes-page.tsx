@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { GradingRequest, Runtime } from '../src/api.ts';
+import { LATEST_RELEASE_URL } from '../src/install-command.ts';
 import { CopyBlock } from './copy-block.tsx';
 import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
 import { EmptyState } from './empty-state.tsx';
@@ -24,6 +25,7 @@ import {
 } from './ui/alert-dialog.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
+import { Progress } from './ui/progress.tsx';
 import {
   Dialog,
   DialogClose,
@@ -276,7 +278,34 @@ function Result({ request }: { request: GradingRequest }) {
     );
   }
   if (request.status === 'failed' && request.error !== undefined) {
-    return <span className="break-words">{request.error}</span>;
+    return (
+      <>
+        <span className="break-words">{request.error}</span>
+        <p className="mt-1 text-xs text-muted-foreground">
+          If this keeps failing, update the CLI on that machine to{' '}
+          <a href={LATEST_RELEASE_URL} rel="noreferrer" className="underline underline-offset-4">
+            the latest release
+          </a>
+          .
+        </p>
+      </>
+    );
+  }
+  if (request.status === 'running' && request.progress !== undefined) {
+    const { done, total } = request.progress;
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <Progress
+          value={done}
+          max={total}
+          aria-label="Grading progress"
+          className="w-24 shrink-0"
+        />
+        <span className="min-w-0 break-words tabular-nums">
+          {`${done} of ${total} ${total === 1 ? 'Session' : 'Sessions'}`}
+        </span>
+      </div>
+    );
   }
   return (
     <>
@@ -316,7 +345,7 @@ function RequestsTable({ lists }: { lists: Lists }) {
                   {name ?? <span className="font-sans text-muted-foreground">Revoked Runtime</span>}
                 </TableCell>
                 <TableCell className={`${CELL} col-span-2`}>
-                  <span className="break-all">{model}</span>
+                  <span className="break-all">{model ?? 'default'}</span>
                   {` · ${days} days · skip changed within ${skipChangedWithinMinutes} min · limit ${limit}`}
                 </TableCell>
                 <TableCell className={`${CELL} col-start-1 row-start-1`}>

@@ -11,13 +11,23 @@ import type {
   SkillResult,
   SkippedSession,
 } from '@skill-scope/grader';
+import { pickDefaultModel } from '@skill-scope/grader';
 import type { Session, Warning } from '@skill-scope/session-reader';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runGrading } from './run-grading.ts';
-import type { RunGradingOptions, SavedSession } from './run-grading.ts';
+import type { GradingProgress, RunGradingOptions, SavedSession } from './run-grading.ts';
 import { createMemoryStorage } from './storage.ts';
 import type { StorageAdapter } from './storage.ts';
+
+// No test may run the real claude CLI: the default model pick is replaced; only PIPE-39 sets it.
+vi.mock('@skill-scope/grader', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@skill-scope/grader')>();
+  return {
+    ...actual,
+    pickDefaultModel: vi.fn(() => Promise.reject(new Error('real pickDefaultModel called'))),
+  };
+});
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -159,6 +169,8 @@ function fakeSteps(paths: string[], fake: FakeOptions = {}) {
   const sessions: Session[] = [];
   const grades: { session: Session; options: GradeOptions }[] = [];
   const outputs: GradeOutput[] = [];
+  /** `read:<id>` and `grade:<id>` in call order; `pick` is added by `picker`. */
+  const events: string[] = [];
   const steps: Required<Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession'>> =
     {
       listSessions: () =>
@@ -168,6 +180,7 @@ function fakeSteps(paths: string[], fake: FakeOptions = {}) {
         }),
       readSession: (path) => {
         reads.push(path);
+        events.push(`read:${basename(path, '.jsonl')}`);
         if (fake.failRead?.includes(path)) {
           return Promise.reject(new Error(`cannot read ${path}: ${ERROR_MARKER}`));
         }
@@ -177,6 +190,7 @@ function fakeSteps(paths: string[], fake: FakeOptions = {}) {
       },
       gradeSession: (read, options) => {
         grades.push({ session: read, options });
+        events.push(`grade:${read.sessionId}`);
         if (fake.failGrade?.includes(read.sessionId)) {
           return Promise.reject(new Error(`grading failed: ${ERROR_MARKER}`));
         }
@@ -191,7 +205,18 @@ function fakeSteps(paths: string[], fake: FakeOptions = {}) {
         return Promise.resolve(output);
       },
     };
-  return { steps, reads, sessions, grades, outputs };
+  return { steps, reads, sessions, grades, outputs, events };
+}
+
+/** A `pickModel` step answering `answer` (or rejecting with it), adding `pick` to `events`. */
+function picker(answer: string | Error, events: string[] = []) {
+  let calls = 0;
+  const pickModel = (): Promise<string> => {
+    calls += 1;
+    events.push('pick');
+    return typeof answer === 'string' ? Promise.resolve(answer) : Promise.reject(answer);
+  };
+  return { pickModel, calls: () => calls };
 }
 
 describe('runGrading', () => {
@@ -959,5 +984,468 @@ describe('runGrading', () => {
       expect(result.notStarted).toEqual([]);
       expect(result.estimatedCostUsd).toBeCloseTo(0.804, 10);
     });
+  });
+});
+
+describe('runGrading: the model', () => {
+  it('PIPE-33 an explicit model is used as given and never picked, haiku included', async () => {
+    const root = await tempRoot();
+    const older = await log(root, 'session-a', 2 * HOUR);
+    const newer = await log(root, 'session-b', HOUR);
+    const fake = fakeSteps([older, newer]);
+    const pick = picker('sonnet');
+
+    const run = await runGrading({
+      model: 'haiku',
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      pickModel: pick.pickModel,
+    });
+
+    expect(pick.calls()).toBe(0);
+    expect(fake.grades.map((g) => g.options.model)).toEqual(['haiku', 'haiku']);
+    expect('model' in run).toBe(false);
+  });
+
+  it('PIPE-34 without a model, it picks once after the first read and before the first grade', async () => {
+    const root = await tempRoot();
+    const older = await log(root, 'session-a', 2 * HOUR);
+    const newer = await log(root, 'session-b', HOUR);
+    const fake = fakeSteps([older, newer]);
+    const pick = picker('sonnet', fake.events);
+
+    const run = await runGrading({
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      pickModel: pick.pickModel,
+    });
+
+    expect(fake.events).toEqual([
+      'read:session-b',
+      'pick',
+      'grade:session-b',
+      'read:session-a',
+      'grade:session-a',
+    ]);
+    expect(fake.grades.map((g) => g.options)).toEqual([
+      { model: 'sonnet', onNoCost: expect.any(Function) },
+      { model: 'sonnet', onNoCost: expect.any(Function) },
+    ]);
+    expect(run.model).toBe('sonnet');
+    expect(run.saved).toEqual(saved(['session-b', newer], ['session-a', older]));
+  });
+
+  it('PIPE-35 the picked model serves every Session of the run, around a failed grade', async () => {
+    const root = await tempRoot();
+    const a = await log(root, 'session-a', 3 * HOUR);
+    const b = await log(root, 'session-b', 2 * HOUR);
+    const c = await log(root, 'session-c', HOUR);
+    const fake = fakeSteps([a, b, c], { failGrade: ['session-b'] });
+    const pick = picker('haiku', fake.events);
+
+    const run = await runGrading({
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      pickModel: pick.pickModel,
+    });
+
+    expect(pick.calls()).toBe(1);
+    expect(fake.grades.map((g) => g.options.model)).toEqual(['haiku', 'haiku', 'haiku']);
+    expect(run.failed).toEqual([{ sessionId: 'session-b', path: b, reason: 'grade_failed' }]);
+    expect(run.saved).toEqual(saved(['session-c', c], ['session-a', a]));
+    expect(run.model).toBe('haiku');
+  });
+
+  it.each([
+    ['nothing is listed', 'none'],
+    ['every Session is already graded', 'graded'],
+    ['every Session is older than 7 days', 'old'],
+    ['every Session changed in the last 30 minutes', 'fresh'],
+    ['every read fails', 'unreadable'],
+    ['the cap is 0', 'cap'],
+  ] as const)('PIPE-36 without a model, no pick when %s', async (_name, kind) => {
+    const root = await tempRoot();
+    const storage = createMemoryStorage();
+    const age = kind === 'old' ? 8 * DAY : kind === 'fresh' ? 10 * MINUTE : HOUR;
+    const paths =
+      kind === 'none'
+        ? []
+        : [await log(root, 'session-a', age), await log(root, 'session-b', age + MINUTE)];
+    if (kind === 'graded') {
+      await storage.save(graded('session-a'));
+      await storage.save(graded('session-b'));
+    }
+    const fake = fakeSteps(paths, kind === 'unreadable' ? { failRead: paths } : {});
+    const pick = picker('haiku', fake.events);
+
+    const run = await runGrading({
+      storage,
+      now: NOW,
+      ...(kind === 'cap' ? { maxCostUsd: 0 } : {}),
+      ...fake.steps,
+      pickModel: pick.pickModel,
+    });
+
+    expect(pick.calls()).toBe(0);
+    expect(fake.grades).toEqual([]);
+    expect('model' in run).toBe(false);
+    expect(run.saved).toEqual([]);
+    if (kind === 'unreadable')
+      expect(run.failed.map((f) => f.reason)).toEqual(['read_failed', 'read_failed']);
+    if (kind === 'cap') expect(run.notStarted).toHaveLength(2);
+  });
+
+  it('PIPE-37 a rejected pick rejects the run; the read Session is selected again later', async () => {
+    const root = await tempRoot();
+    const path = await log(root, 'session-a', HOUR);
+    const storage = createMemoryStorage();
+    const fake = fakeSteps([path]);
+    const failure = Object.assign(new Error(ERROR_MARKER), { code: 'NO_DEFAULT_MODEL' });
+
+    await expect(
+      runGrading({ storage, now: NOW, ...fake.steps, pickModel: picker(failure).pickModel }),
+    ).rejects.toBe(failure);
+
+    expect(fake.reads).toEqual([path]);
+    expect(fake.grades).toEqual([]);
+    expect(storage.outputs.size).toBe(0);
+    expect(await storage.isGraded('session-a')).toBe(false);
+
+    const later = await runGrading({
+      storage,
+      now: NOW,
+      ...fake.steps,
+      pickModel: picker('haiku').pickModel,
+    });
+    expect(later.saved).toEqual(saved(['session-a', path]));
+    expect(fake.reads).toEqual([path, path]);
+  });
+
+  it('PIPE-38 a failed first read moves the pick to just before the first grade', async () => {
+    const root = await tempRoot();
+    const older = await log(root, 'session-a', 2 * HOUR);
+    const newer = await log(root, 'session-b', HOUR);
+    const fake = fakeSteps([older, newer], { failRead: [newer] });
+    const pick = picker('haiku', fake.events);
+
+    const run = await runGrading({
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      pickModel: pick.pickModel,
+    });
+
+    expect(fake.events).toEqual(['read:session-b', 'read:session-a', 'pick', 'grade:session-a']);
+    expect(run.failed).toEqual([{ sessionId: 'session-b', path: newer, reason: 'read_failed' }]);
+    expect(run.model).toBe('haiku');
+  });
+
+  it("PIPE-39 by default the pick is the Grader's pickDefaultModel", async () => {
+    const root = await tempRoot();
+    const path = await log(root, 'session-a', HOUR);
+    const fake = fakeSteps([path]);
+    const mocked = vi.mocked(pickDefaultModel);
+    mocked.mockClear();
+    mocked.mockImplementationOnce(() => Promise.resolve('haiku'));
+
+    const run = await runGrading({ storage: createMemoryStorage(), now: NOW, ...fake.steps });
+
+    expect(mocked).toHaveBeenCalledTimes(1);
+    expect(mocked.mock.calls[0]).toEqual([]);
+    expect(fake.grades.map((g) => g.options.model)).toEqual(['haiku']);
+    expect(run.model).toBe('haiku');
+  });
+});
+
+describe('runGrading: progress', () => {
+  /** Logs `session-<id>` for each id, newest first, an hour apart. */
+  async function logs(root: string, ids: string[]): Promise<string[]> {
+    const paths: string[] = [];
+    for (const [i, id] of ids.entries())
+      paths.push(await log(root, `session-${id}`, (i + 1) * HOUR));
+    return paths;
+  }
+
+  /** An `onProgress` that records each report and adds `progress:<done>/<total>` to `events`. */
+  function recorder(events: string[] = []) {
+    const calls: GradingProgress[] = [];
+    const onProgress = (progress: GradingProgress): void => {
+      calls.push(progress);
+      events.push(`progress:${progress.done}/${progress.total}`);
+    };
+    return { onProgress, calls };
+  }
+
+  it('PIPE-40 reports before each read and once after the last Session, with only two counts', async () => {
+    const root = await tempRoot();
+    const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+    const fake = fakeSteps([c, a, b]);
+    const progress = recorder(fake.events);
+
+    await runGrading({
+      model: MODEL,
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(fake.events).toEqual([
+      'progress:0/3',
+      'read:session-a',
+      'grade:session-a',
+      'progress:1/3',
+      'read:session-b',
+      'grade:session-b',
+      'progress:2/3',
+      'read:session-c',
+      'grade:session-c',
+      'progress:3/3',
+    ]);
+    for (const call of progress.calls) expect(Object.keys(call).sort()).toEqual(['done', 'total']);
+    const text = JSON.stringify(progress.calls);
+    for (const part of ['session-', root, LOG_MARKER]) expect(text).not.toContain(part);
+  });
+
+  it('PIPE-41 a read_failed, a grade_failed and an all-grader_failed Session each advance done', async () => {
+    const root = await tempRoot();
+    const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+    const fake = fakeSteps([a, b, c], {
+      failRead: [a],
+      failGrade: ['session-b'],
+      output: (s) => graded(s.sessionId, [failedSkillResult(), failedRuleFileResult()]),
+    });
+    const progress = recorder(fake.events);
+
+    const run = await runGrading({
+      model: MODEL,
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(run.failed.map((f) => f.reason)).toEqual([
+      'read_failed',
+      'grade_failed',
+      'grade_failed',
+    ]);
+    expect(fake.events).toEqual([
+      'progress:0/3',
+      'read:session-a',
+      'progress:1/3',
+      'read:session-b',
+      'grade:session-b',
+      'progress:2/3',
+      'read:session-c',
+      'grade:session-c',
+      'progress:3/3',
+    ]);
+  });
+
+  it('PIPE-42 a skipped (too long) Session advances done', async () => {
+    const root = await tempRoot();
+    const [a = '', b = ''] = await logs(root, ['a', 'b']);
+    const fake = fakeSteps([a, b], {
+      output: (s) => (s.sessionId === 'session-a' ? skipped(s.sessionId) : graded(s.sessionId)),
+    });
+    const progress = recorder();
+
+    await runGrading({
+      model: MODEL,
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(progress.calls).toEqual([
+      { done: 0, total: 2 },
+      { done: 1, total: 2 },
+      { done: 2, total: 2 },
+    ]);
+  });
+
+  it('PIPE-43 a Session id listed in two project folders counts once in total', async () => {
+    const root = await tempRoot();
+    const olderCopy = await log(root, 'session-a', 2 * HOUR, { project: 'project-a' });
+    const newerCopy = await log(root, 'session-a', HOUR, { project: 'project-b' });
+    const other = await log(root, 'session-b', 3 * HOUR);
+    const fake = fakeSteps([olderCopy, newerCopy, other]);
+    const progress = recorder();
+
+    await runGrading({
+      model: MODEL,
+      storage: createMemoryStorage(),
+      now: NOW,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(fake.reads).toEqual([newerCopy, other]);
+    expect(progress.calls).toEqual([
+      { done: 0, total: 2 },
+      { done: 1, total: 2 },
+      { done: 2, total: 2 },
+    ]);
+  });
+
+  it.each([
+    ['nothing is listed', 'none'],
+    ['every Session is already graded', 'graded'],
+    ['every Session is older than 7 days', 'old'],
+    ['every Session changed in the last 30 minutes', 'fresh'],
+  ] as const)('PIPE-44 no report when nothing is selected: %s', async (_name, kind) => {
+    const root = await tempRoot();
+    const storage = createMemoryStorage();
+    const age = kind === 'old' ? 8 * DAY : kind === 'fresh' ? 10 * MINUTE : HOUR;
+    const paths =
+      kind === 'none'
+        ? []
+        : [await log(root, 'session-a', age), await log(root, 'session-b', age + MINUTE)];
+    if (kind === 'graded') {
+      await storage.save(graded('session-a'));
+      await storage.save(graded('session-b'));
+    }
+    const fake = fakeSteps(paths);
+    const progress = recorder();
+
+    const run = await runGrading({
+      model: MODEL,
+      storage,
+      now: NOW,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(progress.calls).toEqual([]);
+    expect(run.saved).toEqual([]);
+    expect(fake.reads).toEqual([]);
+  });
+
+  it('PIPE-45 a cap reached after the first of 3 reports 0/3, then 3/3, and nothing for the Sessions not started', async () => {
+    const root = await tempRoot();
+    const [a = '', b = '', c = ''] = await logs(root, ['a', 'b', 'c']);
+    const fake = fakeSteps([a, b, c], { cost: { 'session-a': 2, 'session-b': 2, 'session-c': 2 } });
+    const progress = recorder(fake.events);
+
+    const run = await runGrading({
+      model: MODEL,
+      storage: createMemoryStorage(),
+      now: NOW,
+      maxCostUsd: 1,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(run.notStarted).toHaveLength(2);
+    expect(fake.events).toEqual([
+      'progress:0/3',
+      'read:session-a',
+      'grade:session-a',
+      'progress:3/3',
+    ]);
+  });
+
+  it('PIPE-46 with maxCostUsd 0 and 2 selected, the only report is 2/2', async () => {
+    const root = await tempRoot();
+    const [a = '', b = ''] = await logs(root, ['a', 'b']);
+    const fake = fakeSteps([a, b]);
+    const progress = recorder();
+
+    await runGrading({
+      model: MODEL,
+      storage: createMemoryStorage(),
+      now: NOW,
+      maxCostUsd: 0,
+      ...fake.steps,
+      onProgress: progress.onProgress,
+    });
+
+    expect(fake.reads).toEqual([]);
+    expect(progress.calls).toEqual([{ done: 2, total: 2 }]);
+  });
+
+  it('PIPE-47 a save that rejects ends the reports with no final one and rejects the run', async () => {
+    const root = await tempRoot();
+    const [a = '', b = ''] = await logs(root, ['a', 'b']);
+    const fake = fakeSteps([a, b]);
+    const saveError = new Error('storage is full');
+    const storage: StorageAdapter = {
+      isGraded: () => Promise.resolve(false),
+      save: () => Promise.reject(saveError),
+      list: () => Promise.resolve([]),
+    };
+    const progress = recorder();
+
+    await expect(
+      runGrading({
+        model: MODEL,
+        storage,
+        now: NOW,
+        ...fake.steps,
+        onProgress: progress.onProgress,
+      }),
+    ).rejects.toBe(saveError);
+    expect(progress.calls).toEqual([{ done: 0, total: 2 }]);
+  });
+
+  it('PIPE-48 a rejected pick leaves only the first report and rejects the run', async () => {
+    const root = await tempRoot();
+    const [a = '', b = ''] = await logs(root, ['a', 'b']);
+    const fake = fakeSteps([a, b]);
+    const failure = Object.assign(new Error(ERROR_MARKER), { code: 'NO_DEFAULT_MODEL' });
+    const progress = recorder();
+
+    await expect(
+      runGrading({
+        storage: createMemoryStorage(),
+        now: NOW,
+        ...fake.steps,
+        pickModel: picker(failure).pickModel,
+        onProgress: progress.onProgress,
+      }),
+    ).rejects.toBe(failure);
+    expect(progress.calls).toEqual([{ done: 0, total: 2 }]);
+  });
+
+  it('PIPE-49 a listing that rejects gives no report and rejects the run', async () => {
+    const listError = new Error('cannot list');
+    const progress = recorder();
+
+    await expect(
+      runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        ...fakeSteps([]).steps,
+        listSessions: () => Promise.reject(listError),
+        onProgress: progress.onProgress,
+      }),
+    ).rejects.toBe(listError);
+    expect(progress.calls).toEqual([]);
+  });
+
+  it('PIPE-50 an onProgress that throws rejects the run before any read', async () => {
+    const root = await tempRoot();
+    const [a = ''] = await logs(root, ['a']);
+    const fake = fakeSteps([a]);
+    const thrown = new Error('progress failed');
+
+    await expect(
+      runGrading({
+        model: MODEL,
+        storage: createMemoryStorage(),
+        now: NOW,
+        ...fake.steps,
+        onProgress: () => {
+          throw thrown;
+        },
+      }),
+    ).rejects.toBe(thrown);
+    expect(fake.reads).toEqual([]);
   });
 });

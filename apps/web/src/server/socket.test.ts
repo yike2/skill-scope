@@ -15,7 +15,12 @@ import type { GradingOptions, GradingRequest, Runtime, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { register } from './auth.ts';
 import { closeDb, query } from './db.ts';
-import { failRequests, markStarted, startGradingRequest } from './grading-requests.ts';
+import {
+  failRequests,
+  listGradingRequests,
+  markStarted,
+  startGradingRequest,
+} from './grading-requests.ts';
 import {
   createRuntime,
   listRuntimes,
@@ -381,6 +386,59 @@ describe('unit (no DB)', () => {
 
   // Upgrade
 
+  it('SOCK-U-17: progress with two safe integers, done at most total and total at least 1, is accepted with exactly four keys', () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const id = randomUUID();
+    for (const [requestId, done, total] of [
+      [id, 0, 1],
+      [id, 1, 2],
+      [id, 2, 2],
+      [id, 0, max],
+      [id, max, max],
+      [id.toUpperCase(), 1, 2],
+    ] as const) {
+      const message = { type: 'progress', requestId, done, total };
+      const answer = parseDaemonMessage(JSON.stringify(message));
+      expect(answer, inspect(message)).toEqual(message);
+      expect(Object.keys(answer ?? {}).sort()).toEqual(['done', 'requestId', 'total', 'type']);
+    }
+  });
+
+  // Each bad variant is checked next to the valid { done: 1, total: 2 } it differs from.
+  const PROGRESS_ID = randomUUID();
+  const VALID_PROGRESS = `{"type":"progress","requestId":"${PROGRESS_ID}","done":1,"total":2}`;
+  const progressText = (fields: string): string =>
+    `{"type":"progress","requestId":"${PROGRESS_ID}",${fields}}`;
+  it.each([
+    ['done > total', progressText('"done":3,"total":2')],
+    ['total 0', progressText('"done":0,"total":0')],
+    ['a negative done', progressText('"done":-1,"total":2')],
+    ['a negative total', progressText('"done":0,"total":-2')],
+    ['done 1.5', progressText('"done":1.5,"total":2')],
+    ['total 1.5', progressText('"done":1,"total":1.5')],
+    ['done a string', progressText('"done":"1","total":2')],
+    ['total a string', progressText('"done":1,"total":"2"')],
+    ['done null', progressText('"done":null,"total":2')],
+    ['done true', progressText('"done":true,"total":2')],
+    ['done 1e400', progressText('"done":1e400,"total":2')],
+    ['done 2^53', progressText(`"done":${2 ** 53},"total":${2 ** 53}`)],
+    ['total 2^53', progressText(`"done":1,"total":${2 ** 53}`)],
+    ['a missing done', progressText('"total":2')],
+    ['a missing total', progressText('"done":1')],
+    ['an extra __proto__', progressText('"done":1,"total":2,"__proto__":{}')],
+    ['an extra sessionId', progressText('"done":1,"total":2,"sessionId":"made-up-session"')],
+    [
+      'an extra counts',
+      progressText('"done":1,"total":2,"counts":{"graded":1,"skipped":0,"failed":0}'),
+    ],
+    ['a nested progress', progressText('"progress":{"done":1,"total":2}')],
+    ['a non-uuid requestId', '{"type":"progress","requestId":"not-a-uuid","done":1,"total":2}'],
+    ['a missing requestId', '{"type":"progress","done":1,"total":2}'],
+  ])('SOCK-U-18: progress with %s is refused', (_name, text) => {
+    expect(parseDaemonMessage(VALID_PROGRESS), 'the valid baseline').toBeDefined();
+    expect(parseDaemonMessage(text), text).toBeUndefined();
+  });
+
   it('SOCK-U-10: no, an empty or an all-space Authorization answers a raw 401, no warning, no query', async () => {
     const other = otherSpy();
     const port = await unitServer(other);
@@ -575,11 +633,15 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     );
   }
 
-  function start(cookie: string, runtimeId: string): Promise<NextResponse> {
+  function start(
+    cookie: string,
+    runtimeId: string,
+    body: unknown = { model: MODEL },
+  ): Promise<NextResponse> {
     return startGradingRequest(
       postJson(
         `runtimes/${runtimeId}/grading-requests`,
-        JSON.stringify({ model: MODEL }),
+        JSON.stringify(body),
         cookieHeader(cookie),
       ),
       runtimeId,
@@ -770,6 +832,45 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     await raceClose(client, pong);
   }
 
+  /** GET /api/grading-requests for this login. */
+  async function requestsOf(cookie: string): Promise<GradingRequest[]> {
+    const response = await listGradingRequests(
+      new NextRequest(`${BASE}/grading-requests`, { headers: cookieHeader(cookie) }),
+    );
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { requests: GradingRequest[] }).requests;
+  }
+
+  /** The listed request with this id, or undefined. */
+  async function listed(cookie: string, id: string): Promise<GradingRequest | undefined> {
+    return (await requestsOf(cookie)).find((request) => request.id === id);
+  }
+
+  /** Waits until the listed request answers this progress. */
+  async function waitForProgress(
+    cookie: string,
+    id: string,
+    progress: { done: number; total: number },
+  ): Promise<void> {
+    await vi.waitFor(async () => expect((await listed(cookie, id))?.progress).toEqual(progress), {
+      timeout: 5_000,
+      interval: 20,
+    });
+  }
+
+  /** A connected Runtime with a request sent on it and turned running. */
+  async function runningRequest(
+    tag: string,
+  ): Promise<{ account: Account; created: Created; client: Client; request: GradingRequest }> {
+    const acc = await account(tag);
+    const made = await created(acc.cookie);
+    const client = await connect(made.token, made.runtime.id);
+    const request = await started(acc.cookie, made.runtime.id);
+    send(client, { type: 'started', requestId: request.id });
+    await waitForRow(request.id, { status: 'running' });
+    return { account: acc, created: made, client, request };
+  }
+
   // Connect and online
 
   it('SOCK-I-01: a valid token opens the socket; online while open, offline after close', async () => {
@@ -851,6 +952,27 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       'options',
       'requestId',
       'type',
+    ]);
+  });
+
+  it('SOCK-I-30: a start without a model reaches the daemon with exactly the three limits', async () => {
+    const { cookie } = await account('sock-i-30');
+    const { runtime, token } = await created(cookie);
+    const client = await connect(token, runtime.id);
+    const response = await start(cookie, runtime.id, {});
+    expect(response.status).toBe(202);
+    const { request } = (await response.json()) as { request: GradingRequest };
+    await vi.waitFor(() => expect(client.messages).toHaveLength(1));
+    const message = client.messages[0] as { options?: object };
+    expect(message).toEqual({
+      type: 'grade',
+      requestId: request.id,
+      options: { days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+    });
+    expect(Object.keys(message.options ?? {}).sort()).toEqual([
+      'days',
+      'limit',
+      'skipChangedWithinMinutes',
     ]);
   });
 
@@ -996,11 +1118,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       { type: 'started', requestId },
       { type: 'done', requestId, counts: { graded: 1, skipped: 0, failed: 0 } },
       { type: 'failed', requestId, error: 'made-up failure' },
+      { type: 'progress', requestId, done: 1, total: 2 },
     ];
     for (const message of messages) send(clientB, message);
-    await waitIgnored(3);
+    await waitIgnored(4);
     for (const message of messages) send(clientTheirs, message);
-    await waitIgnored(6);
+    await waitIgnored(8);
 
     expect(await requestRow(requestId)).toEqual(before);
     expect(before?.status).toBe('waiting');
@@ -1025,9 +1148,10 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       { type: 'started', requestId: randomUUID() },
       { type: 'done', requestId: randomUUID(), counts: { graded: 1, skipped: 0, failed: 0 } },
       { type: 'failed', requestId: randomUUID(), error: 'made-up failure' },
+      { type: 'progress', requestId: randomUUID(), done: 1, total: 2 },
     ];
     for (const message of messages) send(client, message);
-    await waitIgnored(3);
+    await waitIgnored(4);
     expect(ignored()).toEqual(
       messages.map(({ type }) => ['socket: ignored message', { runtimeId: runtime.id, type }]),
     );
@@ -1047,8 +1171,14 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     const second = await connect(token, runtime.id);
     await waitClosing(firstEntry);
     send(second, { type: 'started', requestId: request.id });
-    await waitIgnored(1);
+    send(second, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitIgnored(2);
+    expect(ignored().map((call) => (call[1] as { type: string }).type)).toEqual([
+      'started',
+      'progress',
+    ]);
     expect(await requestRow(request.id)).toMatchObject({ status: 'waiting' });
+    expect(second.ws.readyState).toBe(WebSocket.OPEN);
 
     first.raw()?.resume();
     expect((await first.closed).code).toBe(4409);
@@ -1437,6 +1567,193 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
   });
 
   // Logs
+
+  // Progress (docs/tech/web.md 1.4)
+
+  it('SOCK-I-31: progress after started is answered by the list, the next replaces it, and the row is unchanged', async () => {
+    const { account: acc, client, request } = await runningRequest('sock-i-31');
+    const before = await requestRow(request.id);
+
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 1, total: 2 });
+    expect(await requestRow(request.id)).toEqual(before);
+
+    send(client, { type: 'progress', requestId: request.id, done: 2, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 2, total: 2 });
+    expect(await requestRow(request.id)).toEqual(before);
+    expect((await listed(acc.cookie, request.id))?.status).toBe('running');
+    expect(client.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('SOCK-I-32: done or failed after progress answers counts or error and no progress', async () => {
+    const { account: acc, created: made, client, request } = await runningRequest('sock-i-32');
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 1, total: 2 });
+    send(client, {
+      type: 'done',
+      requestId: request.id,
+      counts: { graded: 2, skipped: 0, failed: 0 },
+    });
+    await waitForRow(request.id, { status: 'done' });
+    const done = await listed(acc.cookie, request.id);
+    expect(done?.counts).toEqual({ graded: 2, skipped: 0, failed: 0, uploaded: 0 });
+    expect(done !== undefined && 'progress' in done).toBe(false);
+    send(client, { type: 'progress', requestId: request.id, done: 2, total: 2 });
+    await waitIgnored(1);
+    expect(ignored()).toEqual([
+      ['socket: ignored message', { runtimeId: made.runtime.id, type: 'progress' }],
+    ]);
+    const late = await listed(acc.cookie, request.id);
+    expect(late !== undefined && 'progress' in late).toBe(false);
+
+    const second = await started(acc.cookie, made.runtime.id);
+    send(client, { type: 'started', requestId: second.id });
+    await waitForRow(second.id, { status: 'running' });
+    send(client, { type: 'progress', requestId: second.id, done: 1, total: 3 });
+    await waitForProgress(acc.cookie, second.id, { done: 1, total: 3 });
+    send(client, { type: 'failed', requestId: second.id, error: 'made-up failure' });
+    await waitForRow(second.id, { status: 'failed' });
+    const failed = await listed(acc.cookie, second.id);
+    expect(failed?.error).toBe('made-up failure');
+    expect(failed !== undefined && 'progress' in failed).toBe(false);
+  });
+
+  it('SOCK-I-33: progress sent while waiting is not answered; a report after started is', async () => {
+    const { cookie } = await account('sock-i-33');
+    const { runtime, token } = await created(cookie);
+    const client = await connect(token, runtime.id);
+    const request = await started(cookie, runtime.id);
+
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await barrier(client);
+    const waiting = await listed(cookie, request.id);
+    expect(waiting?.status).toBe('waiting');
+    expect(waiting !== undefined && 'progress' in waiting).toBe(false);
+    expect(client.ws.readyState).toBe(WebSocket.OPEN);
+
+    send(client, { type: 'started', requestId: request.id });
+    await waitForRow(request.id, { status: 'running' });
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 3 });
+    await waitForProgress(cookie, request.id, { done: 1, total: 3 });
+  });
+
+  it('SOCK-I-34: progress from another Runtime, another user’s Runtime or for an unknown uuid is ignored', async () => {
+    const { account: acc, created: a, client, request } = await runningRequest('sock-i-34');
+    const b = await created(acc.cookie, 'made-up b');
+    const other = await account('sock-i-34-other');
+    const theirs = await created(other.cookie, 'made-up theirs');
+    const clientB = await connect(b.token, b.runtime.id);
+    const clientTheirs = await connect(theirs.token, theirs.runtime.id);
+
+    send(clientB, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitIgnored(1);
+    send(clientTheirs, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitIgnored(2);
+    send(client, { type: 'progress', requestId: randomUUID(), done: 1, total: 2 });
+    await waitIgnored(3);
+
+    expect(ignored()).toEqual([
+      ['socket: ignored message', { runtimeId: b.runtime.id, type: 'progress' }],
+      ['socket: ignored message', { runtimeId: theirs.runtime.id, type: 'progress' }],
+      ['socket: ignored message', { runtimeId: a.runtime.id, type: 'progress' }],
+    ]);
+    const row = await listed(acc.cookie, request.id);
+    expect(row?.status).toBe('running');
+    expect(row !== undefined && 'progress' in row).toBe(false);
+    for (const c of [client, clientB, clientTheirs]) expect(c.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('SOCK-I-35: after a takeover the old request answers no progress, and progress for it on the new connection is ignored', async () => {
+    const { cookie } = await account('sock-i-35');
+    const { runtime, token } = await created(cookie);
+    const first = await connect(token, runtime.id, { hold: true });
+    const firstEntry = registryEntry(runtime.id);
+    const request = await started(cookie, runtime.id);
+    send(first, { type: 'started', requestId: request.id });
+    await waitForRow(request.id, { status: 'running' });
+    send(first, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(cookie, request.id, { done: 1, total: 2 });
+    first.raw()?.pause();
+
+    const second = await connect(token, runtime.id);
+    await waitClosing(firstEntry);
+    const replaced = await listed(cookie, request.id);
+    expect(replaced?.status).toBe('running');
+    expect(replaced !== undefined && 'progress' in replaced).toBe(false);
+    send(second, { type: 'progress', requestId: request.id, done: 2, total: 2 });
+    await waitIgnored(1);
+    expect(ignored()).toEqual([
+      ['socket: ignored message', { runtimeId: runtime.id, type: 'progress' }],
+    ]);
+
+    first.raw()?.resume();
+    expect((await first.closed).code).toBe(4409);
+    await waitForRow(request.id, { status: 'failed', error: 'Runtime disconnected' });
+    const failed = await listed(cookie, request.id);
+    expect(failed !== undefined && 'progress' in failed).toBe(false);
+  });
+
+  it('SOCK-I-36: a close after applied progress fails the request, with no progress', async () => {
+    const { account: acc, client, request } = await runningRequest('sock-i-36');
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 1, total: 2 });
+
+    client.ws.close();
+    await client.closed;
+    await waitForRow(request.id, { status: 'failed', error: 'Runtime disconnected' });
+    const failed = await listed(acc.cookie, request.id);
+    expect(failed !== undefined && 'progress' in failed).toBe(false);
+  });
+
+  it('SOCK-I-37: revoke after applied progress closes with 4401 and the request is Runtime revoked, with no progress', async () => {
+    const { account: acc, created: made, client, request } = await runningRequest('sock-i-37');
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 1, total: 2 });
+
+    expect((await revoke(acc.cookie, made.runtime.id)).status).toBe(204);
+    expect((await client.closed).code).toBe(4401);
+    await waitForRow(request.id, { status: 'failed', error: 'Runtime revoked' });
+    const failed = await listed(acc.cookie, request.id);
+    expect(failed !== undefined && 'progress' in failed).toBe(false);
+  });
+
+  it('SOCK-I-38: another user’s list never shows the request or its progress', async () => {
+    const { account: acc, client, request } = await runningRequest('sock-i-38');
+    const other = await account('sock-i-38-other');
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 1, total: 2 });
+
+    const theirs = await requestsOf(other.cookie);
+    expect(theirs.map((r) => r.id)).not.toContain(request.id);
+    expect(theirs.some((r) => 'progress' in r)).toBe(false);
+  });
+
+  it('SOCK-I-39: a bad progress after a good one closes with 4400 and fails the open request', async () => {
+    const { account: acc, created: made, client, request } = await runningRequest('sock-i-39');
+    send(client, { type: 'progress', requestId: request.id, done: 1, total: 2 });
+    await waitForProgress(acc.cookie, request.id, { done: 1, total: 2 });
+    warn.mockClear();
+
+    send(client, { type: 'progress', requestId: request.id, done: 3, total: 2 });
+    expect((await client.closed).code).toBe(4400);
+    expect(callsOf(warn, 'socket: bad message')).toEqual([
+      ['socket: bad message', { runtimeId: made.runtime.id }],
+    ]);
+    await waitForRow(request.id, { status: 'failed', error: 'Runtime disconnected' });
+  });
+
+  it('SOCK-I-40: no log holds the counts of an applied or an ignored progress', async () => {
+    const { account: acc, client, request } = await runningRequest('sock-i-40');
+    send(client, { type: 'progress', requestId: request.id, done: 7654321, total: 9876543 });
+    await waitForProgress(acc.cookie, request.id, { done: 7654321, total: 9876543 });
+    send(client, { type: 'progress', requestId: randomUUID(), done: 1234567, total: 8765432 });
+    await waitIgnored(1);
+
+    const logs = allLogs();
+    for (const count of ['7654321', '9876543', '1234567', '8765432']) {
+      expect(logs).not.toContain(count);
+    }
+  });
 
   it('SOCK-I-22: no log holds a token, a hash, the Authorization header or message content', async () => {
     const { cookie } = await account('sock-i-22');

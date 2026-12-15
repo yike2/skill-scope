@@ -1,5 +1,5 @@
 // The grading request options of docs/tech/web.md 1.4, shared by the server, the mock route and the grading dialog.
-import type { GradingOptions } from './api.ts';
+import type { CheckedGradingOptions } from './api.ts';
 
 export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku'] as const; // Claude Code --model aliases
 export const GRADING_DEFAULTS = { days: 7, skipChangedWithinMinutes: 30, limit: 20 } as const;
@@ -15,13 +15,14 @@ function limitOf(value: unknown, fallback: number, min: number): number | null {
 }
 
 /** The options with defaults filled in, or a message naming the first field that fails (web.md 1.4). */
-export function checkGradingOptions(value: unknown): Required<GradingOptions> | string {
+export function checkGradingOptions(value: unknown): CheckedGradingOptions | string {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return 'The body must be a JSON object';
   }
   const body = value as Record<string, unknown>;
+  // An absent model is the default with fallback and is left out of the result.
   const { model } = body;
-  if (typeof model !== 'string' || !MODEL_RE.test(model)) {
+  if (model !== undefined && (typeof model !== 'string' || !MODEL_RE.test(model))) {
     return 'The model must be 1 to 100 letters, digits, dots, underscores, colons or hyphens, starting with a letter or digit';
   }
   const days = limitOf(body.days, GRADING_DEFAULTS.days, 1);
@@ -36,5 +37,6 @@ export function checkGradingOptions(value: unknown): Required<GradingOptions> | 
   }
   const limit = limitOf(body.limit, GRADING_DEFAULTS.limit, 1);
   if (limit === null) return 'The limit must be an integer of at least 1';
-  return { model, days, skipChangedWithinMinutes, limit };
+  const limits = { days, skipChangedWithinMinutes, limit };
+  return model === undefined ? limits : { model, ...limits };
 }

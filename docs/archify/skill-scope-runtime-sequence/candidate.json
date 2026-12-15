@@ -88,12 +88,12 @@
     },
     {
       "from": 706,
-      "to": 914,
+      "to": 954,
       "label": "Grade locally"
     },
     {
-      "from": 934,
-      "to": 1180,
+      "from": 974,
+      "to": 1220,
       "label": "Upload"
     }
   ],
@@ -291,17 +291,25 @@
       "variant": "emphasis"
     },
     {
+      "id": "progress",
+      "from": "daemon",
+      "to": "server",
+      "y": 928,
+      "label": "progress (done, total)",
+      "note": "per Session, two counts only"
+    },
+    {
       "id": "pending",
       "from": "daemon",
       "to": "lstore",
-      "y": 952,
+      "y": 992,
       "label": "read not yet uploaded"
     },
     {
       "id": "outputs",
       "from": "lstore",
       "to": "daemon",
-      "y": 980,
+      "y": 1020,
       "label": "Grader outputs",
       "variant": "return",
       "note": "CLI runs included"
@@ -310,7 +318,7 @@
       "id": "upload",
       "from": "daemon",
       "to": "server",
-      "y": 1008,
+      "y": 1048,
       "label": "upload results",
       "variant": "security",
       "note": "results only, no raw Session"
@@ -319,7 +327,7 @@
       "id": "stored",
       "from": "server",
       "to": "daemon",
-      "y": 1066,
+      "y": 1106,
       "label": "stored",
       "variant": "return"
     },
@@ -327,7 +335,7 @@
       "id": "done",
       "from": "daemon",
       "to": "server",
-      "y": 1094,
+      "y": 1134,
       "label": "done + counts",
       "note": "or failed with error"
     },
@@ -335,7 +343,7 @@
       "id": "poll",
       "from": "web",
       "to": "server",
-      "y": 1136,
+      "y": 1176,
       "label": "poll run status",
       "variant": "dashed"
     },
@@ -343,7 +351,7 @@
       "id": "status",
       "from": "server",
       "to": "web",
-      "y": 1164,
+      "y": 1204,
       "label": "done · counts",
       "variant": "return"
     }
@@ -405,8 +413,8 @@
     },
     {
       "participant": "web",
-      "from": 1131,
-      "to": 1169,
+      "from": 1171,
+      "to": 1209,
       "type": "frontend"
     },
     {
@@ -429,14 +437,14 @@
     },
     {
       "participant": "server",
-      "from": 1003,
-      "to": 1169,
+      "from": 1043,
+      "to": 1209,
       "type": "backend"
     },
     {
       "participant": "daemon",
       "from": 507,
-      "to": 1099,
+      "to": 1139,
       "type": "backend"
     },
     {
@@ -448,7 +456,7 @@
     {
       "participant": "lstore",
       "from": 895,
-      "to": 985,
+      "to": 1025,
       "type": "database"
     },
     {
@@ -473,6 +481,12 @@
       "participant": "server",
       "from": 743,
       "to": 753,
+      "type": "backend"
+    },
+    {
+      "participant": "server",
+      "from": 923,
+      "to": 933,
       "type": "backend"
     }
   ]

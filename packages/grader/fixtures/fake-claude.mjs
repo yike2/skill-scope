@@ -10,6 +10,9 @@
 // it, and 'cost-infinite' writes it as the raw text 1e400, which JSON.parse reads as Infinity.
 // 'grandchild' starts a detached process that inherits stdout and records its pid as
 // grandchildPid, then hangs, so stdout stays open after the fake itself is killed.
+// 'model-not-found' exits 1 with the result object Claude Code 2.1.329 printed for an unknown
+// model (docs/tech/grader.md 2.2): is_error true, api_error_status 404, its result text holding
+// the key. 'rate-limited' is the same with status 429.
 import { spawn } from 'node:child_process';
 import { statSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
@@ -76,7 +79,27 @@ const success = {
   fake_echo: key,
 };
 
+const notFound = {
+  type: 'result',
+  subtype: 'success',
+  is_error: true,
+  api_error_status: 404,
+  api_error_type: 'not_found_error',
+  terminal_reason: 'api_error',
+  result: `There's an issue with the selected model (${key}). It may not exist or you may not have access to it. Run --model to pick a different model.`,
+  total_cost_usd: 0,
+  modelUsage: {},
+};
+
 switch (mode) {
+  case 'model-not-found':
+    print(notFound);
+    process.exitCode = 1;
+    break;
+  case 'rate-limited':
+    print({ ...notFound, api_error_status: 429, api_error_type: 'rate_limit_error' });
+    process.exitCode = 1;
+    break;
   case 'success':
     print(success);
     break;

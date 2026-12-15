@@ -170,7 +170,12 @@ function stubEntry(readyState = OPEN, sendError?: Error): StubEntry {
     setImmediate(() => callback?.(sendError));
   });
   const socket = { readyState, OPEN, send, close: vi.fn() };
-  return { socket: socket as unknown as WebSocket, sent: new Set<string>(), send };
+  return {
+    socket: socket as unknown as WebSocket,
+    sent: new Set<string>(),
+    progress: new Map(),
+    send,
+  };
 }
 
 /** Puts a stub entry into the registry under `runtimeId`; removed again in afterEach. */
@@ -293,7 +298,6 @@ describe('unit (no DB)', () => {
   });
 
   it('GR-U-05: a refused model answers a message naming model, not the value', () => {
-    expectRefused({}, 'model');
     for (const [value, hidden] of BAD_MODELS) expectRefused({ model: value }, 'model', hidden);
   });
 
@@ -640,12 +644,33 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     }
   });
 
+  it('GR-I-27: a start without a model stores and sends the three limits with no model key', async () => {
+    const { cookie } = await account('gr-i-27');
+    const { runtime } = await created(cookie);
+    const entry = addEntry(runtime.id);
+    const limits = { days: 3, skipChangedWithinMinutes: 30, limit: 20 };
+    const limitKeys = ['days', 'limit', 'skipChangedWithinMinutes'];
+
+    const request = await started(cookie, runtime.id, { days: 3 });
+
+    expect(request.options).toEqual(limits);
+    expect(Object.keys(request.options).sort()).toEqual(limitKeys);
+    const row = await requestRow(request.id);
+    expect(row?.options).toEqual(limits);
+    expect(Object.keys(row?.options as object).sort()).toEqual(limitKeys);
+    expect(entry.send).toHaveBeenCalledTimes(1);
+    const message = JSON.parse(entry.send.mock.calls[0]?.[0] as string) as Record<string, unknown>;
+    expect(message).toEqual({ type: 'grade', requestId: request.id, options: limits });
+    expect(Object.keys(message.options as object).sort()).toEqual(limitKeys);
+  });
+
   it('GR-I-03: each refused option answers 400 naming the field; nothing stored or sent', async () => {
     const { user, cookie } = await account('gr-i-03');
     const { runtime } = await created(cookie);
     const entry = addEntry(runtime.id);
     const bodies: [body: unknown, field: string, hidden?: string][] = [
-      [{}, 'model'],
+      [{ model: null }, 'model'],
+      [{ model: '' }, 'model'],
       [{ model: '-rf' }, 'model', '-rf'],
       [{ model: 'made;up' }, 'model', 'made;up'],
       [{ model: MODEL, days: 0 }, 'days'],

@@ -197,12 +197,26 @@ function fakes({
   paths = [],
   unreadable = [],
   listingCode,
-}: { paths?: string[]; unreadable?: string[]; listingCode?: string } = {}): Fakes {
+  pickCode,
+}: {
+  paths?: string[];
+  unreadable?: string[];
+  listingCode?: string;
+  pickCode?: string;
+} = {}): Fakes {
   let called = false;
   return {
     called: () => called,
     steps: {
       now: NOW,
+      // Rejects with `pickCode`, or `pickModel called`: no test reaches the real claude CLI.
+      pickModel: async () => {
+        called = true;
+        throw Object.assign(
+          new Error(ERROR_MARKER),
+          pickCode === undefined ? {} : { code: pickCode },
+        );
+      },
       listSessions: async () => {
         called = true;
         if (listingCode !== undefined) {
@@ -228,16 +242,21 @@ function fakes({
 }
 
 /** Starts `main` on `dbPath` with the fake steps; `code` is the promise `main` returned. */
-function run(fake: Fakes): { code: Promise<number>; stdout: () => string; stderr: () => string } {
+function run(
+  fake: Fakes,
+  args: string[] = ['grade', '--model', 'haiku', '--db', dbPath],
+  stderrIsTTY?: boolean,
+): { code: Promise<number>; stdout: () => string; stderr: () => string } {
   const out: string[] = [];
   const err: string[] = [];
   const io: CliIo = {
     stdout: (text) => out.push(text),
     stderr: (text) => err.push(text),
     steps: fake.steps,
+    ...(stderrIsTTY === undefined ? {} : { stderrIsTTY }),
   };
   return {
-    code: main(['grade', '--model', 'haiku', '--db', dbPath], io),
+    code: main(args, io),
     stdout: () => out.join(''),
     stderr: () => err.join(''),
   };
@@ -386,5 +405,62 @@ describe('main: --version', () => {
     expect(control.opened).toBe(0);
     expect(existsSync(db)).toBe(false);
     expect(readdirSync(home)).toEqual([]);
+  });
+});
+
+describe('main: the default model and the update hint', () => {
+  it('MAIN-11 NO_DEFAULT_MODEL: the fixed line, exit 1, the lock released and the store closed', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pickCode: 'NO_DEFAULT_MODEL' });
+
+    const result = run(fake, ['grade', '--db', dbPath]);
+
+    await expect(result.code).resolves.toBe(1);
+    expect(result.stderr()).toBe(
+      'skill-scope: neither haiku nor sonnet is available to your Claude Code; choose a model with --model\n',
+    );
+    expect(result.stdout()).toBe('');
+    expect(mainCalls()).toEqual(['acquire', 'release', 'close']);
+    expectLockFree();
+  });
+
+  it('MAIN-12 main itself never writes the update hint', async () => {
+    const usage = await runArgs(['bogus']);
+    const fatal = run(fakes({ listingCode: 'ENOENT' }));
+    await expect(fatal.code).resolves.toBe(1);
+    const holder = open();
+    expect(holder.acquireGradingLock()).toBe(true);
+    const locked = run(fakes());
+    await expect(locked.code).resolves.toBe(3);
+    holder.releaseGradingLock();
+
+    expect(usage.code).toBe(2);
+    for (const stderr of [usage.stderr, fatal.stderr(), locked.stderr()]) {
+      expect(stderr).not.toContain('releases/latest');
+      expect(stderr).not.toContain('if this keeps failing');
+    }
+  });
+});
+
+describe('main: progress lines', () => {
+  it('MAIN-13 stderrIsTTY reaches grade through main', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)] });
+
+    const result = run(fake, undefined, true);
+
+    await expect(result.code).resolves.toBe(0);
+    expect(result.stderr()).toBe('[----------] 0 of 1\n[##########] 1 of 1\n');
+  });
+
+  it('MAIN-14 a refused default model leaves only the first progress line before the fixed line', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pickCode: 'NO_DEFAULT_MODEL' });
+
+    const result = run(fake, ['grade', '--db', dbPath], true);
+
+    await expect(result.code).resolves.toBe(1);
+    expect(result.stderr()).toBe(
+      '[----------] 0 of 1\n' +
+        'skill-scope: neither haiku nor sonnet is available to your Claude Code; choose a model with --model\n',
+    );
+    expectLockFree();
   });
 });
