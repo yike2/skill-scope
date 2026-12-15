@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { CopyPromptButton } from './copy-prompt-button.tsx';
@@ -136,5 +136,37 @@ describe('CopyPromptButton', () => {
       expect(live(container).textContent).toBe(COPIED);
     });
     expect(container.innerHTML).not.toContain('PROMPT-SENTINEL');
+  });
+  it('COPYP-09: the icon-only note goes 4 s after the last click; the text button note stays', async () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <>
+          <div data-testid="icon">
+            <CopyPromptButton label="Copy prompt for icon" prompt={PROMPT} iconOnly />
+          </div>
+          <div data-testid="text">
+            <CopyPromptButton label="Copy prompt for text" prompt={PROMPT} />
+          </div>
+        </>,
+      );
+      const icon = screen.getByTestId('icon');
+      const text = screen.getByTestId('text');
+      fireEvent.click(screen.getByRole('button', { name: 'Copy prompt for icon' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy prompt for text' }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(live(icon).textContent).toBe(COPIED);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      // A second click restarts the 4 s.
+      fireEvent.click(screen.getByRole('button', { name: 'Copy prompt for icon' }));
+      await act(() => vi.advanceTimersByTimeAsync(3900));
+      expect(live(icon).textContent).toBe(COPIED);
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(live(icon).textContent).toBe('');
+      expect(live(text).textContent).toBe(COPIED);
+      expect(container).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

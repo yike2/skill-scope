@@ -713,4 +713,16 @@ describe('improvePrompt: injected text stays data', () => {
     expect(text.slice(0, text.indexOf(FENCE_OPEN))).not.toContain(name);
     expect(text.slice(0, text.indexOf(FENCE_OPEN))).not.toContain(path);
   });
+  it('PROMPT-27: invisible format, private-use and line-separator characters are escaped in the block and the name', () => {
+    const tag = String.fromCodePoint(0xe0041); // a Unicode tag character
+    const reason = `Made-up reason.${tag}\u202ehidden\u200b\u2028\u2029\ue000`;
+    const r = report(graded('sess-0001', [badSkill('tdd', { reason })]));
+    const text = improvePrompt({ ...RT, name: 'work`laptop' }, [r]);
+    expect(text).not.toMatch(/[\p{Cf}\p{Co}\u2028\u2029]/u);
+    expect(block(text)).toContain('\\udb40\\udc41');
+    expect(block(text)).toContain('\\u202e');
+    expect(parsed(text)[0]?.problems[0]?.occurrences[0]?.reason).toBe(reason);
+    expect(text).toContain('the machine named "work\\u0060laptop"');
+    expect(text).not.toContain('work`laptop');
+  });
 });
