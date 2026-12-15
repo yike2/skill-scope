@@ -575,11 +575,15 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     );
   }
 
-  function start(cookie: string, runtimeId: string): Promise<NextResponse> {
+  function start(
+    cookie: string,
+    runtimeId: string,
+    body: unknown = { model: MODEL },
+  ): Promise<NextResponse> {
     return startGradingRequest(
       postJson(
         `runtimes/${runtimeId}/grading-requests`,
-        JSON.stringify({ model: MODEL }),
+        JSON.stringify(body),
         cookieHeader(cookie),
       ),
       runtimeId,
@@ -845,6 +849,27 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       'options',
       'requestId',
       'type',
+    ]);
+  });
+
+  it('SOCK-I-30: a start without a model reaches the daemon with exactly the three limits', async () => {
+    const { cookie } = await account('sock-i-30');
+    const { runtime, token } = await created(cookie);
+    const client = await connect(token, runtime.id);
+    const response = await start(cookie, runtime.id, {});
+    expect(response.status).toBe(202);
+    const { request } = (await response.json()) as { request: GradingRequest };
+    await vi.waitFor(() => expect(client.messages).toHaveLength(1));
+    const message = client.messages[0] as { options?: object };
+    expect(message).toEqual({
+      type: 'grade',
+      requestId: request.id,
+      options: { days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+    });
+    expect(Object.keys(message.options ?? {}).sort()).toEqual([
+      'days',
+      'limit',
+      'skipChangedWithinMinutes',
     ]);
   });
 

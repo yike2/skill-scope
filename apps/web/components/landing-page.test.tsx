@@ -254,11 +254,7 @@ describe('LandingPage', () => {
       expect(items[i]?.textContent ?? '', `step ${i + 1}`).toContain(title);
     });
     const commands = Array.from(list.querySelectorAll('code')).map((c) => c.textContent);
-    expect(commands).toEqual([
-      INSTALL_COMMAND,
-      'skill-scope grade --model sonnet',
-      'skill-scope report',
-    ]);
+    expect(commands).toEqual([INSTALL_COMMAND, 'skill-scope grade', 'skill-scope report']);
     expect(items[0]?.textContent ?? '').toContain(
       `Needs Node ${nodeVersion()} or later and Claude Code.`,
     );
@@ -317,7 +313,7 @@ describe('LandingPage', () => {
     expect(items).toHaveLength(3);
     const steps = [
       ['Copy install command', INSTALL_COMMAND],
-      ['Copy grade command', 'skill-scope grade --model sonnet'],
+      ['Copy grade command', 'skill-scope grade'],
       ['Copy report command', 'skill-scope report'],
     ] as const;
     for (const [i, [label, command]] of steps.entries()) {
@@ -598,7 +594,7 @@ describe('LandingPage', () => {
       ],
       [
         'How is grading run?',
-        'On your machine, with your own Claude Code and the model you choose.',
+        'On your machine, with your own Claude Code: haiku by default, or the model you choose.',
       ],
       [
         'What does the Skill Scope server receive?',

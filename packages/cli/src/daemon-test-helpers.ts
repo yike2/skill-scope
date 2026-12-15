@@ -10,6 +10,11 @@ import type { WebSocket } from 'ws';
 
 import type { TerminalInput } from './terminal.ts';
 
+/** A `pickModel` step for fake steps: rejects, so no test reaches the real claude CLI by accident. */
+export function refusePick(): Promise<string> {
+  return Promise.reject(new Error('pickModel called'));
+}
+
 /** A valid made-up Runtime token: `ssr_` + 43 base64url characters. */
 export const TOKEN = 'ssr_' + 'A'.repeat(20) + '-_' + 'b'.repeat(21);
 /** Another valid made-up Runtime token. */

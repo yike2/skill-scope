@@ -16,6 +16,7 @@ import {
   PLANTED,
   plainOutput,
   plantedOutput,
+  refusePick,
   SESSION_MARKER,
   startFakeServer,
   storeAll,
@@ -212,19 +213,34 @@ interface Fakes {
   listCalls: number;
   readPaths: string[];
   gradeCalls: [string, GradeOptions][];
+  pickCalls: number;
 }
 
 function fakes(
   paths: string[],
   behaviour: Record<string, Behaviour> = {},
-  options: { listing?: unknown; wait?: Deferred<void>; costs?: Record<string, number> } = {},
+  options: {
+    listing?: unknown;
+    wait?: Deferred<void>;
+    costs?: Record<string, number>;
+    /** What pickModel answers (an Error rejects). Default: refusePick. */
+    pick?: string | Error;
+  } = {},
 ): Fakes {
   const fake: Fakes = {
     listCalls: 0,
     readPaths: [],
     gradeCalls: [],
+    pickCalls: 0,
     steps: {
       now: NOW,
+      pickModel: async () => {
+        fake.pickCalls += 1;
+        const { pick } = options;
+        if (pick === undefined) return refusePick();
+        if (typeof pick !== 'string') throw pick;
+        return pick;
+      },
       listSessions: async () => {
         fake.listCalls += 1;
         if (options.listing !== undefined) throw options.listing;
@@ -386,12 +402,14 @@ describe('checkGradingOptions', () => {
     ['an array', []],
     ['a string', 'x'],
     ['undefined', undefined],
-    ['no model', noModel],
     ['no days', noDays],
     ['no skipChangedWithinMinutes', noSkip],
     ['no limit', noLimit],
     ['an extra key', { ...VALID, extra: 1 }],
     ['a maxCostUsd key', { ...VALID, maxCostUsd: 1000 }],
+    ['two keys', { days: 7, limit: 20 }],
+    ['the three limits and maxCostUsd', { ...noModel, maxCostUsd: 5 }],
+    ['model null', { ...VALID, model: null }],
     ['days 0', { ...VALID, days: 0 }],
     ['days -1', { ...VALID, days: -1 }],
     ['days 1.5', { ...VALID, days: 1.5 }],
@@ -419,6 +437,13 @@ describe('checkGradingOptions', () => {
 
   it.each(REFUSED)('REQ-04 refused: %s', (_name, options) => {
     expect(checkGradingOptions(options)).toBeUndefined();
+  });
+
+  it('REQ-33 accepted: the three limits without a model, answered with no model key', () => {
+    const answer = checkGradingOptions(noModel);
+
+    expect(answer).toEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
+    expect(answer !== undefined && 'model' in answer).toBe(false);
   });
 });
 
@@ -1115,5 +1140,93 @@ describe('runGradeRequest: a lock release that throws', () => {
     expect(FAILED_MESSAGES).toContain('Local store error');
     expectFixedFailures(result.sent);
     expectStoresClosed();
+  });
+});
+
+describe('runGradeRequest: the default model', () => {
+  const THREE = { days: 7, skipChangedWithinMinutes: 30, limit: 20 };
+  const NO_DEFAULT = 'No model available: haiku and sonnet were refused';
+
+  it('REQ-34 three keys run with the picked model', async () => {
+    const fake = fakes(
+      [await log('g1', 1 * HOUR), await log('g2', 2 * HOUR)],
+      {},
+      { pick: 'haiku' },
+    );
+
+    const result = await request(THREE, fake);
+
+    expect(fake.pickCalls).toBe(1);
+    expect(fake.gradeCalls).toEqual([
+      ['g1', { model: 'haiku', onNoCost: expect.any(Function) }],
+      ['g2', { model: 'haiku', onNoCost: expect.any(Function) }],
+    ]);
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+    });
+    expect(lockIsFree()).toBe(true);
+    expectStoresClosed();
+  });
+
+  it('REQ-35 four keys with model haiku keep it and never pick', async () => {
+    const fake = fakes([await log('g1', 1 * HOUR)], {}, { pick: 'sonnet' });
+
+    await request({ ...THREE, model: 'haiku' }, fake);
+
+    expect(fake.pickCalls).toBe(0);
+    expect(fake.gradeCalls.map(([, options]) => options.model)).toEqual(['haiku']);
+  });
+
+  it('REQ-36 NO_DEFAULT_MODEL sends the fixed failed message and frees the lock', async () => {
+    const pick = Object.assign(new Error(ERROR_MARKER), { code: 'NO_DEFAULT_MODEL' });
+    const fake = fakes([await log('g1', 1 * HOUR)], {}, { pick });
+
+    const result = await request(THREE, fake);
+
+    expect((FAILED_MESSAGES as readonly string[]).includes(NO_DEFAULT)).toBe(true);
+    expect(result.sent).toEqual([{ type: 'started', requestId: 'r1' }, failed(NO_DEFAULT)]);
+    expect(result.stdout).toBe(`Grading request r1: failed (${NO_DEFAULT}).\n`);
+    expect(server.uploads).toEqual([]);
+    expect(lockIsFree()).toBe(true);
+    expectFixedFailures(result.sent);
+    expectStoresClosed();
+  });
+
+  it('REQ-37 any other pick rejection sends Grading failed', async () => {
+    const pick = Object.assign(new Error(ERROR_MARKER), { code: 'MODEL_CHECK_FAILED' });
+    const fake = fakes([await log('g1', 1 * HOUR)], {}, { pick });
+
+    const result = await request(THREE, fake);
+
+    expect(result.sent).toEqual([{ type: 'started', requestId: 'r1' }, failed('Grading failed')]);
+    expect(lockIsFree()).toBe(true);
+    for (const text of [JSON.stringify(result.sent), result.stdout, result.stderr]) {
+      expect(text).not.toContain(ERROR_MARKER);
+    }
+    expectStoresClosed();
+  });
+
+  it('REQ-38 three keys selecting nothing make no check and end with done', async () => {
+    const fake = fakes(
+      [await log('old', 8 * DAY), await log('fresh', 10 * MINUTE)],
+      {},
+      {
+        pick: 'haiku',
+      },
+    );
+
+    const result = await request(THREE, fake);
+
+    expect(fake.pickCalls).toBe(0);
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 0, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      },
+    ]);
   });
 });

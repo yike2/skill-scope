@@ -11,6 +11,15 @@ import type { ModelRequest, ModelResponse, ModelUsage } from './result.ts';
 
 type Obj = Record<string, unknown>;
 
+/** The rejection of a call whose model the CLI refused as not available (docs/tech/grader.md 1.6). */
+export const MODEL_NOT_AVAILABLE = 'claude: model not available';
+
+/** True when stdout is a result object with `is_error: true` and `api_error_status: 404`. */
+export function isModelNotAvailable(stdout: string): boolean {
+  void stdout;
+  throw new Error('not implemented');
+}
+
 function isObj(value: unknown): value is Obj {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

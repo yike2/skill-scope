@@ -4,7 +4,7 @@ import { expect, request, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { GradedSession } from '@skill-scope/grader';
 import type { Runtime, Upload, UploadResult } from '../src/api.ts';
-import { INSTALL_COMMAND } from '../src/install-command.ts';
+import { INSTALL_COMMAND, LATEST_RELEASE_URL } from '../src/install-command.ts';
 import { connectFakeDaemon } from './fake-daemon.ts';
 import type { FakeDaemon } from './fake-daemon.ts';
 
@@ -234,6 +234,29 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     expect(again.requestId).not.toBe(grade.requestId);
     await expect(requests.first().getByText('waiting', { exact: true })).toBeVisible();
 
+    // The daemon finishes it; a start on the preselected default sends no model at all.
+    daemon.send({ type: 'started', requestId: again.requestId });
+    daemon.send({
+      type: 'done',
+      requestId: again.requestId,
+      counts: { graded: 0, skipped: 0, failed: 0 },
+    });
+    await expect(requests.first().getByText('done', { exact: true })).toBeVisible();
+    await created.getByRole('button', { name: 'Start grading' }).click();
+    await expect(grading.getByLabel('Model', { exact: true })).toHaveValue('default');
+    await grading.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const byDefault = await daemon.nextGrade();
+    expect(byDefault).toStrictEqual({
+      type: 'grade',
+      requestId: expect.any(String),
+      options: DEFAULT_LIMITS,
+    });
+    await expect(requests.first().getByText('waiting', { exact: true })).toBeVisible();
+    await expect(requests.first()).toContainText(
+      'default · 7 days · skip changed within 30 min · limit 20',
+    );
+
     // Revoke: Cancel keeps it; confirming removes it, fails the open request, closes the daemon.
     await created.getByRole('button', { name: 'Revoke' }).click();
     const confirm = page.getByRole('alertdialog');
@@ -249,6 +272,15 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(revoked.getByText('failed', { exact: true })).toBeVisible();
     await expect(revoked).toContainText('Runtime revoked');
     await expect(revoked).toContainText('Revoked Runtime');
+    // The failed request shows the update hint, linking to the latest Release.
+    await expect(revoked).toContainText(
+      'If this keeps failing, update the CLI on that machine to the latest release.',
+    );
+    expect(LATEST_RELEASE_URL, 'the latest Release page').not.toBe('');
+    await expect(revoked.getByRole('link', { name: 'the latest release' })).toHaveAttribute(
+      'href',
+      LATEST_RELEASE_URL,
+    );
     expect(await daemon.closed).toBe(4401);
   } finally {
     daemon?.close();

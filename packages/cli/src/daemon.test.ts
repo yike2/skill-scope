@@ -18,6 +18,7 @@ import {
   PLANTED,
   plainOutput,
   plantedOutput,
+  refusePick,
   SESSION_MARKER,
   startFakeServer,
   TOKEN,
@@ -186,12 +187,20 @@ interface Steps {
 /** Fake steps over these logs; `wait` holds every gradeSession; `planted` ids return planted outputs. */
 function steps(
   paths: string[],
-  options: { wait?: Deferred<void>; planted?: string[]; readRejects?: string[] } = {},
+  options: {
+    wait?: Deferred<void>;
+    planted?: string[];
+    readRejects?: string[];
+    /** What pickModel answers; default refusePick. */
+    pick?: string;
+  } = {},
 ): Steps {
+  const { pick } = options;
   const fake: Steps = {
     gradeCalls: [],
     steps: {
       now: NOW,
+      pickModel: pick === undefined ? refusePick : () => Promise.resolve(pick),
       listSessions: async () => ({
         sessions: paths.map((path) => ({ sessionId: basename(path, '.jsonl'), path })),
         warnings: [],
@@ -410,6 +419,34 @@ describe('grading requests over the socket', () => {
     expect(run.stdout).toContain('Grading request r1: done (');
     expect(lockIsFree()).toBe(true);
     expect(await openReal().listNotUploaded(server.url)).toEqual([]);
+    expectStoresClosed();
+    expectClean(run);
+  });
+
+  it('DMN-26 a request without a model runs with the picked model: started, upload, done', async () => {
+    connectTo();
+    const fake = steps([await log('g1', HOUR)], { pick: 'haiku' });
+    const { model: _model, ...noModel } = VALID;
+    void _model;
+    server.onConnection = (c) => {
+      closeWhen(c, (m) => m.some((x) => x.type === 'done' || x.type === 'failed'));
+      c.ws.send(grade('r1', noModel));
+    };
+
+    const run = startDaemon({ steps: fake.steps });
+
+    expect(await run.promise).toBe(1);
+    expect(server.connections[0]?.messages).toEqual([
+      { type: 'started', requestId: 'r1' },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 1, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      },
+    ]);
+    expect(server.timeline).toEqual(['started', 'upload', 'done']);
+    expect(fake.gradeCalls.map(([, options]) => options.model)).toEqual(['haiku']);
+    expect(lockIsFree()).toBe(true);
     expectStoresClosed();
     expectClean(run);
   });

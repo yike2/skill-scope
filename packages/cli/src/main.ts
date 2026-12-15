@@ -14,7 +14,10 @@ export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   /** Tests only: replace the grading run's steps and clock; also used by the daemon's runs. */
-  steps?: Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession' | 'now'>;
+  steps?: Pick<
+    RunGradingOptions,
+    'listSessions' | 'readSession' | 'gradeSession' | 'pickModel' | 'now'
+  >;
   /** Tests only: the input of `connect`. Default: terminalInput(process.stdin). */
   input?: TerminalInput;
   /** Tests only: the wait between reconnects of `daemon`. Default: setTimeout. */

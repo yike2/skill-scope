@@ -11,7 +11,8 @@ import type { CliIo } from './main.ts';
 import { uploadPending } from './upload.ts';
 
 export interface GradingOptions {
-  model: string;
+  /** Absent: the default, haiku or else sonnet. */
+  model?: string;
   days: number;
   skipChangedWithinMinutes: number;
   limit: number;

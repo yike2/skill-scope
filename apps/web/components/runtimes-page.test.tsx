@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import type { GradingRequest, Runtime } from '../src/api.ts';
+import { LATEST_RELEASE_URL } from '../src/install-command.ts';
 import { RuntimesPage } from './runtimes-page.tsx';
 
 const navigation = vi.hoisted(() => ({
@@ -975,5 +976,82 @@ describe('RuntimesPage', () => {
     await advance(3000);
     expect(reconnectButtons(runtimeRow('home-desktop'))).toHaveLength(1);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // --- The default model and the update hint ---
+
+  const HINT = 'If this keeps failing, update the CLI on that machine to the latest release.';
+
+  /** Elements whose own text, with their descendants, is exactly the hint. */
+  function hintsIn(scope: HTMLElement): HTMLElement[] {
+    return Array.from(scope.querySelectorAll<HTMLElement>('*')).filter(
+      (el) =>
+        el.textContent === HINT && Array.from(el.children).every((c) => c.textContent !== HINT),
+    );
+  }
+
+  function releaseLinks(scope: ParentNode): HTMLAnchorElement[] {
+    return Array.from(scope.querySelectorAll<HTMLAnchorElement>('a')).filter(
+      (a) => a.textContent === 'the latest release',
+    );
+  }
+
+  it('RTPAGE-38: a request without a model shows default', async () => {
+    const noModel = gradingRequest('gr-default', 'waiting', HOME.id, {
+      options: { days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+    });
+    serve([WORK, HOME], [noModel]);
+    await renderPage();
+    expect(requestRow(0).textContent ?? '').toContain(
+      'default · 7 days · skip changed within 30 min · limit 20',
+    );
+  });
+
+  it.each(['Invalid grading options', 'Runtime disconnected'])(
+    'RTPAGE-39: a failed request (%s) shows its error, then the update hint linking to the latest release',
+    async (error) => {
+      serve([WORK], [gradingRequest('gr-failed', 'failed', WORK.id, { error })]);
+      await renderPage();
+      const row = requestRow(0);
+      const shown = within(row).getByText(error, { exact: true });
+      const [hint, ...more] = hintsIn(row);
+      expect(more).toHaveLength(0);
+      if (hint === undefined) throw new Error('no update hint');
+      expect(hint.className).toContain('text-muted-foreground');
+      expect(shown.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      const [link, ...otherLinks] = releaseLinks(hint);
+      expect(otherLinks).toHaveLength(0);
+      if (link === undefined) throw new Error('no link to the latest release');
+      expect(link.getAttribute('href')).toBe(LATEST_RELEASE_URL);
+      expect(link.getAttribute('href')).not.toBe('');
+      expect(link.getAttribute('rel')).toBe('noreferrer');
+      expect(link.hasAttribute('target')).toBe(false);
+    },
+  );
+
+  it('RTPAGE-40: only failed requests show the hint; waiting, running and done do not', async () => {
+    serve([WORK, HOME], [WAITING, RUNNING, DONE, FAILED]);
+    await renderPage();
+    const [waiting, running, done, failed] = [0, 1, 2, 3].map(requestRow) as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(hintsIn(failed)).toHaveLength(1);
+    for (const row of [waiting, running, done]) {
+      expect(hintsIn(row)).toHaveLength(0);
+      expect(row.textContent ?? '').not.toContain('If this keeps failing');
+    }
+    expect(releaseLinks(document)).toHaveLength(1);
+  });
+
+  it('RTPAGE-41: an error holding HTML stays text, followed by the hint', async () => {
+    serve([WORK], [gradingRequest('gr-html', 'failed', WORK.id, { error: HTML })]);
+    await renderPage();
+    const row = requestRow(0);
+    expect(within(row).getByText(HTML, { exact: true })).toBeDefined();
+    expect(hintsIn(row)).toHaveLength(1);
+    expect(document.querySelector('img')).toBeNull();
   });
 });

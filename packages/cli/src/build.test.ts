@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { USAGE } from './args.ts';
+import { UPDATE_HINT, USAGE } from './args.ts';
 
 const CLI_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -92,9 +92,13 @@ function built(name: string): string {
  * Runs the bundle directly (through its shebang), with cwd and HOME set to `runDir` and an env of
  * only PATH and HOME, so no inherited NODE_OPTIONS or NODE_NO_WARNINGS can hide a warning.
  */
-function runBundle(args: string[]): Promise<Run> {
+function runBundle(args: string[], pathFirst?: string): Promise<Run> {
   const bundle = built('skill-scope.js');
-  const path = [dirname(process.execPath), process.env.PATH ?? ''].join(delimiter);
+  const path = [
+    ...(pathFirst === undefined ? [] : [pathFirst]),
+    dirname(process.execPath),
+    process.env.PATH ?? '',
+  ].join(delimiter);
   return spawn(bundle, args, { cwd: runDir, env: { PATH: path, HOME: runDir } });
 }
 
@@ -175,8 +179,30 @@ describe('the bundle, run outside the repo', () => {
     expect(result).toEqual({
       code: 2,
       stdout: '',
-      stderr: `skill-scope: unknown command\n${USAGE}`,
+      stderr: `skill-scope: unknown command\n${USAGE}${UPDATE_HINT}\n`,
     });
+    expect(result.stderr).toContain('releases/latest');
     expect(result.stderr).not.toContain('ExperimentalWarning');
   });
+
+  it(
+    'BUILD-10 grade without --model and with no Sessions saves 0 and calls no model',
+    { timeout: 30_000 },
+    async () => {
+      expect(existsSync(join(runDir, '.claude'))).toBe(false);
+      // A fake claude first on PATH: it leaves a marker if anything runs it.
+      const bin = await tempRoot();
+      const marker = join(bin, 'claude-was-called');
+      const fake = join(bin, 'claude');
+      await writeFile(fake, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`);
+      await chmod(fake, 0o755);
+
+      expect(await runBundle(['grade', '--db', join(runDir, 'y.db')], bin)).toEqual({
+        code: 0,
+        stdout: NOTHING_GRADED,
+        stderr: '',
+      });
+      expect(existsSync(marker)).toBe(false);
+    },
+  );
 });

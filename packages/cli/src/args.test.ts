@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_MAX_COST_USD, parseCliArgs, USAGE } from './args.ts';
+import { DEFAULT_MAX_COST_USD, parseCliArgs, UPDATE_HINT, USAGE } from './args.ts';
 import { fakeInput, TOKEN } from './daemon-test-helpers.ts';
 import type { FakeInput } from './daemon-test-helpers.ts';
 import { main } from './main.ts';
@@ -193,6 +193,45 @@ describe('help', () => {
   });
 });
 
+describe('the default model and the update hint', () => {
+  it('ARGS-56 grade without --model parses, with no model and the other defaults', () => {
+    const parsed = parseCliArgs(['grade']);
+
+    expect(parsed).toEqual({
+      kind: 'grade',
+      options: {
+        days: 7,
+        skipChangedWithinMinutes: 30,
+        limit: 20,
+        maxCostUsd: 5,
+        db: join(home, '.skill-scope', 'skill-scope.db'),
+      },
+    });
+    if (parsed.kind !== 'grade') throw new Error('not a grade');
+    expect('model' in parsed.options).toBe(false);
+  });
+
+  it('ARGS-57 USAGE shows --model as optional, with the default and no fallback for a given model', () => {
+    const lines = USAGE.split('\n');
+    const gradeLine = lines.find((line) => line.trim().startsWith('skill-scope grade'));
+    expect(gradeLine?.trim().startsWith('skill-scope grade [--model <name>] [--days <n>]')).toBe(
+      true,
+    );
+    const modelLine = lines.find((line) => line.trim().startsWith('--model <name>'));
+    expect(modelLine?.trim()).toBe(
+      '--model <name>                   Grader model, such as haiku or sonnet (default: haiku, or sonnet when haiku is not available; a given model never falls back)',
+    );
+  });
+
+  it('ARGS-58 UPDATE_HINT is one fixed ASCII line naming --version and the latest release', () => {
+    expect(UPDATE_HINT).toBe(
+      'skill-scope: if this keeps failing, check your version with "skill-scope --version" and install the latest release: https://github.com/yike2/skill-scope/releases/latest',
+    );
+    expect(UPDATE_HINT).not.toContain('\n');
+    expect(UPDATE_HINT).toMatch(/^[\x20-\x7e]+$/);
+  });
+});
+
 describe('rejected: command', () => {
   it('ARGS-11 no command', async () => {
     await expectUsageError([], 'missing command');
@@ -247,13 +286,6 @@ describe('rejected: parseArgs errors', () => {
 });
 
 describe('rejected: value checks', () => {
-  it.each([[['grade']], [['grade', '--days', '3']]])(
-    'ARGS-20 a missing --model: %j',
-    async (args) => {
-      await expectUsageError(withDb(args), '--model is required');
-    },
-  );
-
   it.each([[['grade', '--model', '']], [['grade', '--model=']]])(
     'ARGS-21 an empty --model: %j',
     async (args) => {
@@ -319,7 +351,7 @@ describe('rejected: value checks', () => {
 
   it.each([
     [['grade', '--model', '', '--days', '0'], '--model must not be empty'],
-    [['grade', '--days', '0', '--limit', '0'], '--model is required'],
+    [['grade', '--days', '0', '--limit', '0'], '--days must be an integer ≥ 1'],
     [
       [
         'grade',

@@ -9,8 +9,8 @@ import type { StorageAdapter } from './storage.ts';
 
 /** `now`, `days`, `skipChangedWithinMinutes` and `limit` are passed to `selectSessions` as is. */
 export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
-  /** Passed to the Grader as `{ model, onNoCost }`. */
-  model: string;
+  /** Passed to the Grader as `{ model, onNoCost }`. Absent: picked once per run by `pickModel`, right before the first `grade`. */
+  model?: string;
   storage: StorageAdapter;
   /** Spending cap of this run in US dollars. Absent: no cap. */
   maxCostUsd?: number;
@@ -20,6 +20,8 @@ export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   readSession?: (path: string) => Promise<Session>;
   /** Default: `grade`. */
   gradeSession?: (session: Session, options: GradeOptions) => Promise<GradeOutput>;
+  /** Default: `pickDefaultModel()`. Used only when `model` is absent. */
+  pickModel?: () => Promise<string>;
 }
 
 export interface SavedSession {
@@ -48,6 +50,8 @@ export interface GradingRun {
   answersWithoutCost: number;
   /** Listing warnings, then selection warnings, as they are. */
   warnings: (Warning | SelectionWarning)[];
+  /** The picked model; set only when `model` was absent and a Session reached `grade`. */
+  model?: string;
 }
 
 /**
@@ -63,6 +67,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
     readSession = readClaudeCodeSession,
     gradeSession = grade,
   } = options;
+  if (model === undefined) throw new Error('not implemented');
   const listing = await listSessions();
   const selection = await selectSessions(listing.sessions, {
     isGraded: (sessionId) => storage.isGraded(sessionId),

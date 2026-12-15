@@ -166,16 +166,16 @@ describe('GradingDialog', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('GDLG-02: opening shows the name as text, no model chosen and the limits prefilled', () => {
+  it('GDLG-02: opening shows the name as text, the default model chosen and the limits prefilled', () => {
     renderDialog({ ...ONLINE, name: HTML });
     const shown = open();
     expect(within(shown).getByRole('heading', { name: 'Start grading' })).toBeDefined();
     expect(shown.textContent ?? '').toContain(HTML);
     expect(document.querySelector('img')).toBeNull();
     const select = modelSelect();
-    expect(select.value).toBe('');
+    expect(select.value).toBe('default');
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      'Choose a model',
+      'Default: haiku, then sonnet',
       'sonnet',
       'opus',
       'haiku',
@@ -189,13 +189,50 @@ describe('GradingDialog', () => {
     expect(within(shown).queryByLabelText('Model name')).toBeNull();
   });
 
-  it('GDLG-03: Start with no model shows "Choose a model." and sends nothing', async () => {
+  it('GDLG-17: Start on the preselected default posts the three limits as numbers and no model', async () => {
     renderDialog();
     open();
     submit();
     await flush();
-    expect(alertText()).toBe('Choose a model.');
-    expect(startCalls()).toHaveLength(0);
+    expect(within(dialog()).queryByRole('alert')).toBeNull();
+    expect(startCalls()).toHaveLength(1);
+    expect(sentBody()).toStrictEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
+  });
+
+  it('GDLG-18: choosing haiku posts model haiku with the limits', async () => {
+    renderDialog();
+    open();
+    setValue(modelSelect(), 'haiku');
+    submit();
+    await flush();
+    expect(sentBody()).toStrictEqual({
+      model: 'haiku',
+      days: 7,
+      skipChangedWithinMinutes: 30,
+      limit: 20,
+    });
+  });
+
+  it('GDLG-19: the default with changed limits posts those limits and no model', async () => {
+    renderDialog();
+    open();
+    setValue(input('Days'), '3');
+    setValue(input(SKIP_LABEL), '0');
+    setValue(input('Limit'), '5');
+    submit();
+    await flush();
+    expect(sentBody()).toStrictEqual({ days: 3, skipChangedWithinMinutes: 0, limit: 5 });
+  });
+
+  it('GDLG-20: Other, then back to the default, posts no model and hides the Model name field', async () => {
+    renderDialog();
+    open();
+    chooseOther('claude-sonnet-4-5');
+    setValue(modelSelect(), 'default');
+    expect(within(dialog()).queryByLabelText('Model name')).toBeNull();
+    submit();
+    await flush();
+    expect(sentBody()).toStrictEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
   });
 
   it('GDLG-04: Other shows the Model name field; another choice hides it', () => {
@@ -388,7 +425,7 @@ describe('GradingDialog', () => {
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     await expectClosed();
     open();
-    expect(modelSelect().value).toBe('');
+    expect(modelSelect().value).toBe('default');
     expect(input('Days').value).toBe('7');
     expect(input(SKIP_LABEL).value).toBe('30');
     expect(input('Limit').value).toBe('20');

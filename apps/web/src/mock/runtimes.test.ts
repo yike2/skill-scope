@@ -800,6 +800,19 @@ describe('startGrading', () => {
     expect((await requestsOf(a.cookie))[0]?.options).toEqual(options);
   });
 
+  it('START-19: a start without a model answers 202 with the three limits and no model key', async () => {
+    const a = await logIn(A);
+    const work = await runtimeNamed(a.cookie, 'work-laptop');
+    const response = await start(work.id, '{}', a.cookie);
+    expect(response.status).toBe(202);
+    const { request } = (await response.json()) as { request: GradingRequest };
+    expect(request.options).toEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
+    expect('model' in request.options).toBe(false);
+    const [listed] = await requestsOf(a.cookie);
+    expect(listed).toEqual(request);
+    expect('model' in (listed?.options ?? { model: 'x' })).toBe(false);
+  });
+
   it('START-04: a second start on the same Runtime answers 409 run_in_progress', async () => {
     const a = await logIn(A);
     const work = await runtimeNamed(a.cookie, 'work-laptop');
@@ -869,7 +882,8 @@ describe('startGrading', () => {
   );
 
   it.each([
-    ['no model', {}, 'model'],
+    ['a null model', { model: null }, 'model'],
+    ['an empty model', { model: '' }, 'model'],
     ['a model starting with -', { model: '-x' }, 'model'],
     ['days as a string', { model: 'sonnet', days: '7' }, 'days'],
     [
@@ -917,7 +931,11 @@ describe('startGrading', () => {
       'bad_request',
     );
     expect((await start(work.id, JSON.stringify({ model: 'sonnet' }), a.cookie)).status).toBe(202);
-    await expectError(await start(work.id, '{}', a.cookie), 400, 'bad_request');
+    await expectError(
+      await start(work.id, JSON.stringify({ model: null }), a.cookie),
+      400,
+      'bad_request',
+    );
     expect(await requestsOf(a.cookie)).toHaveLength(5);
   });
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { INSTALL_COMMAND } from './install-command.ts';
+import { INSTALL_COMMAND, LATEST_RELEASE_URL } from './install-command.ts';
 
 /** The version in `packages/cli/package.json`, read with fs (never hard-coded). */
 function cliVersion(): string {
@@ -73,5 +73,20 @@ describe('INSTALL_COMMAND', () => {
     ],
   ])('INSTALL-02 the INSTALL-01 rule on %s', (_name, given, version, usable) => {
     expect(namesUsableRelease(given, version)).toBe(usable);
+  });
+});
+
+describe('LATEST_RELEASE_URL', () => {
+  it('INSTALL-03 is the latest Release page of the repo', () => {
+    expect(LATEST_RELEASE_URL).toBe('https://github.com/yike2/skill-scope/releases/latest');
+  });
+
+  it('INSTALL-04 the CLI update hint names the same page', () => {
+    expect(LATEST_RELEASE_URL).not.toBe('');
+    const args = readFileSync(
+      new URL('../../../packages/cli/src/args.ts', import.meta.url),
+      'utf8',
+    );
+    expect(args).toContain(LATEST_RELEASE_URL);
   });
 });

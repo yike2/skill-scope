@@ -6,7 +6,8 @@ import cliPackage from '../package.json' with { type: 'json' };
 import { checkServerUrl } from './config.ts';
 
 export interface GradeArgs {
-  model: string;
+  /** Absent: the default, haiku or else sonnet (docs/tech/grader.md 1.10). */
+  model?: string;
   days: number;
   skipChangedWithinMinutes: number;
   limit: number;
@@ -39,6 +40,9 @@ export const VERSION: string = cliPackage.version;
 
 /** The spending cap of a grading run when none is given, in US dollars: the `--max-cost` default and the cap of every web-started run (docs/tech/daemon.md 1.5). */
 export const DEFAULT_MAX_COST_USD = 5;
+
+/** The fixed line `bin.ts` writes to stderr after every non-zero exit. */
+export const UPDATE_HINT = '';
 
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:

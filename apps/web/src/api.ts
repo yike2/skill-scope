@@ -59,17 +59,25 @@ export type TokenPoll =
   | { status: 'authorized'; token: string; email: string }; // email of the account that authorized it
 
 export interface GradingOptions {
-  model: string;
+  model?: string; // absent: the default, haiku or else sonnet
   days?: number; // default 7
   skipChangedWithinMinutes?: number; // default 30
   limit?: number; // default 20
+}
+
+// The options as stored and sent: the three limits, and the model only when given.
+export interface CheckedGradingOptions {
+  model?: string;
+  days: number;
+  skipChangedWithinMinutes: number;
+  limit: number;
 }
 
 export interface GradingRequest {
   id: string;
   runtimeId: string | null; // null once the Runtime is revoked
   status: 'waiting' | 'running' | 'done' | 'failed';
-  options: Required<GradingOptions>;
+  options: CheckedGradingOptions;
   createdAt: string;
   finishedAt: string | null;
   counts?: {
@@ -86,7 +94,7 @@ export interface GradingRequest {
 export type ServerMessage = {
   type: 'grade';
   requestId: string;
-  options: Required<GradingOptions>;
+  options: CheckedGradingOptions;
 };
 
 // Daemon to server (docs/tech/web.md 3.2)

@@ -125,7 +125,7 @@ describe('CopyBlock', () => {
   it('COPY-06: two blocks keep their own notes', async () => {
     render(
       <>
-        <CopyBlock text="skill-scope grade --model sonnet" copyLabel="Copy grade command" />
+        <CopyBlock text="skill-scope grade" copyLabel="Copy grade command" />
         <CopyBlock text="skill-scope report" copyLabel="Copy report command" />
       </>,
     );
