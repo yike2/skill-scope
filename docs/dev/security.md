@@ -8,6 +8,7 @@ keys never leave the user's machine.
 **A01 Broken Access Control** (now includes SSRF)
 The server must isolate users: every query is scoped by the logged-in user or the Runtime's user, and another user's data answers `404`, so its ids are not revealed. Any server-side fetch of a user-supplied URL is allowlisted (SSRF).
 The Upload history answer (`GET /api/uploads`) joins the base `runtimes` table on the user on both sides, so it names only the user's own Runtimes, revoked ones included. `DELETE /api/outputs` changes nothing unless every listed Session id is one of the user's stored outputs, and answers `404` otherwise, so another user's ids are not revealed.
+The public pages (`/`, `/login`, `/register`, and `/docs` with every path under it) pass the login check; they render only fixed text and the mock Report, never user data, and read the login cookie only for whether it is there, to choose the header's buttons. Every user's data stays behind the API's own login check.
 On the authorization page a pending request belongs to no one, so any logged-in user with its user code can read it; once a user authorizes or denies it, it belongs to that user and answers `404` to everyone else.
 
 **A02 Security Misconfiguration**
