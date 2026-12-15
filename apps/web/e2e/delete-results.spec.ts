@@ -109,7 +109,9 @@ test('E2E-24: delete one Skill in a day, then the day; other users keep their re
   await expect(mine.getByRole('link', { name: 'made-up-drop', exact: true })).toBeVisible();
 
   const today = await dayShown(page);
-  await mine.getByRole('button', { name: `Delete results of made-up-drop on ${today}` }).click();
+  await mine
+    .getByRole('button', { name: `Delete results of Skill made-up-drop on ${today}` })
+    .click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('cannot be undone');
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -143,7 +145,7 @@ test.describe('at 390 px with a dark system colour scheme', () => {
     for (const name of [
       'Delete machine results',
       'Delete day results',
-      `Delete results of made-up-drop on ${today}`,
+      `Delete results of Skill made-up-drop on ${today}`,
     ]) {
       await page.getByRole('button', { name, exact: true }).click();
       const dialog = page.getByRole('alertdialog');

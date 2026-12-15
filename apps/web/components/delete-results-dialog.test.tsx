@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const DESCRIPTION =
-  "This deletes them from the Skill Scope server only. The machine's local store keeps them, and this machine does not upload them again. This cannot be undone.";
+  "This deletes them from the Skill Scope server only. The machine's local store keeps them, and this machine does not upload them again, unless it never received the server's answer to that upload; then it is sent again once. This cannot be undone.";
 const GONE = 'These results are already gone. Reload the page.';
 const FAILED = 'Something went wrong. Try again.';
 const HTML = '<img src=x onerror=alert(1)>';
@@ -200,5 +200,29 @@ describe('DeleteResultsDialog', () => {
       within(dialog).getByRole('heading', { name: `Delete all results of ${HTML}?` }),
     ).toBeDefined();
     expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('DEL-08: Cancel and Escape give focus back to the trigger', async () => {
+    renderDialog();
+    for (const close of [
+      () => {
+        fireEvent.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+        );
+      },
+      () => {
+        fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+      },
+    ]) {
+      const trigger = screen.getByRole('button', { name: 'Delete day results' });
+      trigger.focus();
+      fireEvent.click(trigger);
+      expect(screen.getByRole('alertdialog')).toBeDefined();
+      close();
+      await waitFor(() => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+      expect(document.activeElement).toBe(trigger);
+    }
   });
 });

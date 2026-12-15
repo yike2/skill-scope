@@ -199,11 +199,11 @@ describe('ResultsPage deletes', () => {
     expect(screen.getAllByRole('button', { name: 'Delete machine results' })).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: 'Delete day results' })).toHaveLength(3);
     for (const name of [
-      `Delete results of ${GRILLING} on 2026-12-10`,
-      'Delete results of Explore on 2026-12-10',
-      'Delete results of archify on 2026-12-08',
-      `Delete results of ${CLAUDE_MD} on 2026-12-08`,
-      `Delete results of ${CLAUDE_MD} on 2026-12-01`,
+      `Delete results of Skill ${GRILLING} on 2026-12-10`,
+      'Delete results of Subagent Explore on 2026-12-10',
+      'Delete results of Skill archify on 2026-12-08',
+      `Delete results of Rule File ${CLAUDE_MD} on 2026-12-08`,
+      `Delete results of Rule File ${CLAUDE_MD} on 2026-12-01`,
     ]) {
       expect(screen.getAllByRole('button', { name }), name).toHaveLength(1);
     }
@@ -229,8 +229,10 @@ describe('ResultsPage deletes', () => {
       ),
     ).toBe('Delete the results of work-laptop on 2026-12-10?');
     expect(
-      titleOf(screen.getByRole('button', { name: `Delete results of ${GRILLING} on 2026-12-10` })),
-    ).toBe(`Delete the results of ${GRILLING} from work-laptop on 2026-12-10?`);
+      titleOf(
+        screen.getByRole('button', { name: `Delete results of Skill ${GRILLING} on 2026-12-10` }),
+      ),
+    ).toBe(`Delete the results of Skill ${GRILLING} from work-laptop on 2026-12-10?`);
     // No Delete button sits in a summary, so a click never toggles a level.
     for (const button of screen.getAllByRole('button', { name: /^Delete / })) {
       expect(
@@ -256,11 +258,15 @@ describe('ResultsPage deletes', () => {
       within(work).getAllByRole('button', { name: 'Delete day results' })[1] as HTMLElement,
     );
     await confirm(
-      screen.getByRole('button', { name: `Delete results of ${GRILLING} on 2026-12-10` }),
+      screen.getByRole('button', { name: `Delete results of Skill ${GRILLING} on 2026-12-10` }),
     );
-    await confirm(screen.getByRole('button', { name: 'Delete results of Explore on 2026-12-10' }));
     await confirm(
-      screen.getByRole('button', { name: `Delete results of ${CLAUDE_MD} on 2026-12-01` }),
+      screen.getByRole('button', { name: 'Delete results of Subagent Explore on 2026-12-10' }),
+    );
+    await confirm(
+      screen.getByRole('button', {
+        name: `Delete results of Rule File ${CLAUDE_MD} on 2026-12-01`,
+      }),
     );
     expect(deletes().map(sorted)).toEqual([
       { sessionIds: ['s2', 's3', 's4'] },
@@ -308,12 +314,76 @@ describe('ResultsPage deletes', () => {
     current = ALL;
     await renderPage();
     const button = screen.getByRole('button', {
-      name: `Delete results of ${GRILLING} on 2026-12-10`,
+      name: `Delete results of Skill ${GRILLING} on 2026-12-10`,
     });
     expect(button.closest('a')).toBeNull();
     const row = button.closest('tr');
     expect(row && within(row).getByRole('link', { name: GRILLING })).toBeTruthy();
     fireEvent.click(button);
     expect(screen.getByRole('alertdialog')).toBeDefined();
+  });
+
+  it('RES-D-05: when two Runtimes share a name, the machine and day titles add the created time', async () => {
+    const t1 = { id: 'rt-t1', name: 'twin', createdAt: '2026-11-01T09:00:00.000Z', revoked: false };
+    const t2 = { id: 'rt-t2', name: 'twin', createdAt: '2026-11-02T09:00:00.000Z', revoked: false };
+    current = [
+      upload(t1, '2026-11-25T10:00:00.000Z', graded('t1', 0.1, [skill('twin-skill')])),
+      upload(t2, '2026-11-24T10:00:00.000Z', graded('t2', 0.2, [skill('twin-skill')])),
+      U2,
+    ];
+    const container = await renderPage();
+    // The same whitespace normalisation as the heading's text (toLocaleString may use U+202F).
+    const textNode = (text: string) => document.createTextNode(text);
+    const created = (iso: string) =>
+      new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    const titleOf = (button: HTMLElement) => {
+      fireEvent.click(button);
+      const dialog = screen.getByRole('alertdialog');
+      const title = seen(within(dialog).getByRole('heading'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      return title;
+    };
+    const [work, first, second] = Array.from(container.querySelectorAll('section'));
+    if (work === undefined || first === undefined || second === undefined) {
+      throw new Error('machines');
+    }
+    expect(titleOf(within(first).getByRole('button', { name: 'Delete machine results' }))).toBe(
+      seen(textNode(`Delete all results of twin (created ${created(t1.createdAt)})?`)),
+    );
+    expect(titleOf(within(second).getByRole('button', { name: 'Delete day results' }))).toBe(
+      seen(
+        textNode(`Delete the results of twin (created ${created(t2.createdAt)}) on 2026-11-24?`),
+      ),
+    );
+    // Filtered out: a name held by one Runtime gets no created time.
+    expect(titleOf(within(work).getByRole('button', { name: 'Delete machine results' }))).toBe(
+      'Delete all results of work-laptop?',
+    );
+  });
+
+  it('RES-D-06: when the reload after a delete fails, the load error shows above the tree', async () => {
+    current = ALL;
+    const container = await renderPage();
+    const [work] = Array.from(container.querySelectorAll('section'));
+    if (work === undefined) throw new Error('machines');
+    fetchMock.mockImplementation((input, init) => {
+      if (urlOf(input) === '/api/outputs' && init?.method === 'DELETE') {
+        return Promise.resolve(answer(204, null));
+      }
+      return Promise.resolve(answer(500, { error: { code: 'internal', message: 'x' } }));
+    });
+    await confirm(
+      within(work).getAllByRole('button', { name: 'Delete day results' })[1] as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Could not load the Evaluation Results. Try again.')).toBeDefined();
+    });
+    const error = screen.getByText('Could not load the Evaluation Results. Try again.');
+    const firstSection = container.querySelector('section');
+    expect(firstSection).not.toBeNull();
+    // Above the tree: the line comes before the first machine.
+    expect(
+      error.compareDocumentPosition(firstSection as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
   });
 });

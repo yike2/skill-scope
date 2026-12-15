@@ -21,8 +21,8 @@ function objectRows(): HTMLElement[] {
 
 describe('ReportList rowAction', () => {
   it('LIST-D-01: each row holds its action in the Problems cell; without rowAction no row holds a button', () => {
-    const rowAction = vi.fn((row: { kind: ObjectKind; key: string; name: string }) => (
-      <button type="button">{`act ${row.kind} ${row.key}`}</button>
+    const rowAction = vi.fn((row: { kind: ObjectKind; name: string }) => (
+      <button type="button">{`act ${row.kind} ${row.name}`}</button>
     ));
     const { unmount } = render(<ReportList report={MOCK_REPORT} rowAction={rowAction} />);
     const rows = objectRows();
@@ -33,14 +33,15 @@ describe('ReportList rowAction', () => {
       // The fourth cell is Problems.
       expect(row.children[3]?.contains(buttons[0] ?? null)).toBe(true);
     }
-    expect(rowAction.mock.calls.map(([row]) => [row.kind, row.key, row.name])).toEqual([
-      ['skill', 'example-plugin:grilling', 'example-plugin:grilling'],
-      ['skill', 'archify', 'archify'],
-      ['skill', 'tdd', 'tdd'],
-      ['subagent', 'code-reviewer', 'code-reviewer'],
-      ['subagent', 'Explore', 'Explore'],
-      ['rule_file', CLAUDE_MD, CLAUDE_MD],
-      ['rule_file', AGENTS_MD, AGENTS_MD],
+    // Exactly the kind and the name (or path) of each row.
+    expect(rowAction.mock.calls.map(([row]) => row)).toEqual([
+      { kind: 'skill', name: 'example-plugin:grilling' },
+      { kind: 'skill', name: 'archify' },
+      { kind: 'skill', name: 'tdd' },
+      { kind: 'subagent', name: 'code-reviewer' },
+      { kind: 'subagent', name: 'Explore' },
+      { kind: 'rule_file', name: CLAUDE_MD },
+      { kind: 'rule_file', name: AGENTS_MD },
     ]);
     unmount();
 
