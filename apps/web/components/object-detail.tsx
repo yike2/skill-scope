@@ -193,7 +193,7 @@ function Properties({
   );
 }
 
-/** The Copy prompt button, the properties panel and the problems of one object: shared by the
+/** The Copy prompt card, the properties panel and the problems of one object: shared by the
  *  detail pages and the details drawer. */
 export function ObjectDetailBody({
   kind,
@@ -214,14 +214,15 @@ export function ObjectDetailBody({
     // switch on a page beside the sidebar, and the drawer is narrower, so it always stacks.
     <div className="@container flex flex-col gap-4.5">
       {day !== undefined && hasProblems([day.day.report], { kind, key: name }) && (
-        <div>
-          <CopyPromptButton
-            label={`Copy prompt for ${kindTitle} ${name} from ${machineText(day.machine.runtime, day.clash)} on ${day.day.day}`}
-            getPrompt={() =>
-              improvePrompt(day.machine.runtime, [day.day.report], { kind, key: name })
-            }
-          />
-        </div>
+        <CopyPromptButton
+          variant="card"
+          label={`Copy prompt to fix ${kindTitle} ${name} from ${machineText(day.machine.runtime, day.clash)} on ${day.day.day}`}
+          explanation={`Paste this prompt into the coding agent on ${machineText(day.machine.runtime, day.clash)} and it will update this ${kindTitle} for you.`}
+          text={`Copy prompt to fix this ${kindTitle}`}
+          getPrompt={() =>
+            improvePrompt(day.machine.runtime, [day.day.report], { kind, key: name })
+          }
+        />
       )}
       <div className="flex flex-col gap-4.5 @min-[46rem]:flex-row @min-[46rem]:items-start">
         <Properties kindTitle={kindTitle} summary={summary} place={place} />

@@ -20,7 +20,7 @@ const CLAUDE_MD = '/home/user/example/CLAUDE.md';
 const COPIED = 'Copied.';
 const NO_TEXT =
   'Some problems below have only their labels, because their text was not uploaded. Run `skill-scope report` on that machine and read those problems there before changing the files.';
-const ANY_PROMPT_BUTTON = /^Copy prompt for /;
+const ANY_PROMPT_BUTTON = /^Copy prompt to fix /;
 
 let writeText: Mock<(text: string) => Promise<void>>;
 
@@ -153,15 +153,26 @@ async function copy(button: HTMLElement): Promise<string> {
 describe('ObjectDetail Copy prompt', () => {
   it("DET-P-01: a Skill with problems on a machine's day has the button after the h1, copying its prompt", async () => {
     const { container } = show('skill', 'tdd', PLACE);
-    const button = one('Copy prompt for Skill tdd from work-laptop on 2026-12-10');
+    const button = one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
     const h1 = screen.getByRole('heading', { level: 1 });
     const panel = container.querySelector('aside');
     if (panel === null) throw new Error('no properties panel');
     expect(isBefore(h1, button)).toBe(true);
     expect(isBefore(button, panel)).toBe(true);
 
+    expect(norm(button.textContent ?? '')).toBe('Copy prompt to fix this Skill');
+    expect(
+      screen.getByText(
+        'Paste this prompt into the coding agent on work-laptop and it will update this Skill for you.',
+      ),
+    ).toBeDefined();
+    const expected = improvePrompt(WORK.runtime, [DAY.report], { kind: 'skill', key: 'tdd' });
+    expect(container.querySelector('pre')?.textContent).toBe(
+      expected.split('\n').slice(0, 4).join('\n'),
+    );
+
     const prompt = await copy(button);
-    expect(prompt).toBe(improvePrompt(WORK.runtime, [DAY.report], { kind: 'skill', key: 'tdd' }));
+    expect(prompt).toBe(expected);
     await waitFor(() => {
       expect(button.parentElement?.querySelector('[aria-live="polite"]')?.textContent).toBe(COPIED);
     });
@@ -169,11 +180,11 @@ describe('ObjectDetail Copy prompt', () => {
 
   it('DET-P-02: Subagent and Rule File names; a name clash adds the created time; no Runtime reads Revoked Runtime', () => {
     const subagent = show('subagent', 'reviewer', PLACE);
-    one('Copy prompt for Subagent reviewer from work-laptop on 2026-12-10');
+    one('Copy prompt to fix Subagent reviewer from work-laptop on 2026-12-10');
     subagent.unmount();
 
     const rule = show('rule_file', CLAUDE_MD, PLACE);
-    one(`Copy prompt for Rule File ${CLAUDE_MD} from work-laptop on 2026-12-10`);
+    one(`Copy prompt to fix Rule File ${CLAUDE_MD} from work-laptop on 2026-12-10`);
     rule.unmount();
 
     const created = new Date('2026-12-05T09:00:00.000Z').toLocaleString('en', {
@@ -181,16 +192,16 @@ describe('ObjectDetail Copy prompt', () => {
       timeStyle: 'short',
     });
     const clash = show('skill', 'tdd', { ...PLACE, clash: true });
-    one(`Copy prompt for Skill tdd from work-laptop (created ${created}) on 2026-12-10`);
+    one(`Copy prompt to fix Skill tdd from work-laptop (created ${created}) on 2026-12-10`);
     clash.unmount();
 
     show('skill', 'tdd', { machine: machine(null), day: DAY, clash: false });
-    one('Copy prompt for Skill tdd from Revoked Runtime on 2026-12-10');
+    one('Copy prompt to fix Skill tdd from Revoked Runtime on 2026-12-10');
   });
 
   it("DET-P-03: no button on All Runtimes (unlike on a machine's day)", () => {
     const onDay = show('skill', 'tdd', PLACE);
-    one('Copy prompt for Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
     onDay.unmount();
 
     show('skill', 'tdd', 'all');
@@ -200,7 +211,7 @@ describe('ObjectDetail Copy prompt', () => {
 
   it("DET-P-04: no button without a place (unlike on a machine's day)", () => {
     const onDay = show('skill', 'tdd', PLACE);
-    one('Copy prompt for Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
     onDay.unmount();
 
     show('skill', 'tdd');
@@ -210,7 +221,7 @@ describe('ObjectDetail Copy prompt', () => {
 
   it('DET-P-05: no button for an object without problems (unlike tdd)', () => {
     const bad = show('skill', 'tdd', PLACE);
-    one('Copy prompt for Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
     bad.unmount();
 
     for (const name of ['good-only', 'failed-only']) {
@@ -223,21 +234,20 @@ describe('ObjectDetail Copy prompt', () => {
 
   it('DET-P-06: no button for an object not in the Report (unlike tdd)', () => {
     const bad = show('skill', 'tdd', PLACE);
-    one('Copy prompt for Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
     bad.unmount();
 
     show('skill', 'no-such-skill', PLACE);
     expect(screen.queryAllByRole('button', { name: ANY_PROMPT_BUTTON })).toHaveLength(0);
   });
 
-  it('DET-P-07: without uploaded text both buttons show "Copy prompt" with distinct names', async () => {
+  it("DET-P-07: without uploaded text the card's button and the note's Copy prompt have distinct names", async () => {
     show('skill', 'quiet', PLACE);
-    const buttons = screen
-      .getAllByRole('button')
-      .filter((button) => norm(button.textContent ?? '') === 'Copy prompt');
-    expect(buttons).toHaveLength(2);
+    const texts = screen.getAllByRole('button').map((button) => norm(button.textContent ?? ''));
+    expect(texts).toContain('Copy prompt');
+    expect(texts).toContain('Copy prompt to fix this Skill');
     expect(screen.getAllByRole('button', { name: 'Copy prompt' })).toHaveLength(1);
-    const button = one('Copy prompt for Skill quiet from work-laptop on 2026-12-10');
+    const button = one('Copy prompt to fix Skill quiet from work-laptop on 2026-12-10');
     const prompt = await copy(button);
     expect(prompt).toContain(NO_TEXT);
   });

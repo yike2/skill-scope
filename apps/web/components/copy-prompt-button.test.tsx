@@ -4,10 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { CopyPromptButton } from './copy-prompt-button.tsx';
 
-const LABEL = 'Copy prompt for work-laptop';
+const LABEL = 'Copy prompt to fix Skill tdd from work-laptop on 2026-12-10';
+const CARD = {
+  variant: 'card',
+  explanation:
+    'Paste this prompt into the coding agent on work-laptop and it will update this Skill for you.',
+  text: 'Copy prompt to fix this Skill',
+} as const;
 const COPIED = 'Copied.';
 const FAIL = 'Could not copy. Run skill-scope report on that machine.';
-// Made-up, multi-line, with backticks: written to the clipboard unchanged, never rendered.
+// Made-up, multi-line, with backticks: written to the clipboard unchanged; only the card shows its
+// first lines.
 const PROMPT =
   'PROMPT-SENTINEL line one.\n\n```json\n[\n  {\n    "quote": "\\u0060x\\u0060 and `y`"\n  }\n]\n```\n';
 
@@ -43,9 +50,11 @@ function live(container: HTMLElement): HTMLElement {
 }
 
 describe('CopyPromptButton', () => {
-  it('COPYP-01: the prompt is built only on a click, once per click', async () => {
+  it('COPYP-01: the icon-only button builds the prompt only on a click, once per click', async () => {
     const getPrompt = vi.fn(() => PROMPT);
-    const { container } = render(<CopyPromptButton label={LABEL} getPrompt={getPrompt} />);
+    const { container } = render(
+      <CopyPromptButton variant="icon" label={LABEL} getPrompt={getPrompt} />,
+    );
     expect(getPrompt).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LABEL }));
     await waitFor(() => {
@@ -55,21 +64,22 @@ describe('CopyPromptButton', () => {
     expect(writeText).toHaveBeenCalledWith(PROMPT);
   });
 
-  it('COPYP-02: the text button is named by the label and shows "Copy prompt"', () => {
-    render(<CopyPromptButton label={LABEL} getPrompt={() => PROMPT} />);
+  it('COPYP-02: the card button is named by the label and shows its text and the explanation', () => {
+    render(<CopyPromptButton {...CARD} label={LABEL} getPrompt={() => PROMPT} />);
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(1);
     const button = screen.getByRole('button', { name: LABEL });
     expect(buttons[0]).toBe(button);
-    expect(seen(button)).toBe('Copy prompt');
+    expect(seen(button)).toBe(CARD.text);
+    expect(screen.getByText(CARD.explanation)).toBeDefined();
     const icon = button.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('COPYP-03: the icon-only button is named by the label and has no visible text', () => {
-    const label = 'Copy prompt for Skill tdd from work-laptop on 2026-12-10';
-    render(<CopyPromptButton label={label} getPrompt={() => PROMPT} iconOnly />);
+    const label = 'Copy a prompt to fix Skill tdd with your agent (from work-laptop on 2026-12-10)';
+    render(<CopyPromptButton label={label} getPrompt={() => PROMPT} variant="icon" />);
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(1);
     const button = screen.getByRole('button', { name: label });
@@ -79,14 +89,18 @@ describe('CopyPromptButton', () => {
   });
 
   it('COPYP-04: rendering does not use the clipboard and the note starts empty', () => {
-    const { container } = render(<CopyPromptButton label={LABEL} getPrompt={() => PROMPT} />);
+    const { container } = render(
+      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => PROMPT} />,
+    );
     expect(screen.getByRole('button', { name: LABEL })).toBeDefined();
     expect(writeText).not.toHaveBeenCalled();
     expect(live(container).textContent).toBe('');
   });
 
   it('COPYP-05: a click writes exactly the prompt once and shows Copied.', async () => {
-    const { container } = render(<CopyPromptButton label={LABEL} getPrompt={() => PROMPT} />);
+    const { container } = render(
+      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => PROMPT} />,
+    );
     fireEvent.click(screen.getByRole('button', { name: LABEL }));
     await waitFor(() => {
       expect(live(container).textContent).toBe(COPIED);
@@ -101,7 +115,9 @@ describe('CopyPromptButton', () => {
   ] as const)('COPYP-06: a failed copy shows the fail note: %s', async (_what, kind) => {
     if (kind === 'missing') setClipboard(undefined);
     else writeText.mockImplementation(() => Promise.reject(new Error('denied')));
-    const { container } = render(<CopyPromptButton label={LABEL} getPrompt={() => PROMPT} />);
+    const { container } = render(
+      <CopyPromptButton variant="icon" label={LABEL} getPrompt={() => PROMPT} />,
+    );
     fireEvent.click(screen.getByRole('button', { name: LABEL }));
     await waitFor(() => {
       expect(live(container).textContent).toBe(FAIL);
@@ -115,10 +131,10 @@ describe('CopyPromptButton', () => {
     render(
       <>
         <div data-testid="a">
-          <CopyPromptButton label="Copy prompt for a" getPrompt={() => PROMPT} />
+          <CopyPromptButton {...CARD} label="Copy prompt for a" getPrompt={() => PROMPT} />
         </div>
         <div data-testid="b">
-          <CopyPromptButton label="Copy prompt for b" getPrompt={() => other} />
+          <CopyPromptButton {...CARD} label="Copy prompt for b" getPrompt={() => other} />
         </div>
       </>,
     );
@@ -132,8 +148,10 @@ describe('CopyPromptButton', () => {
     expect(within(screen.getByTestId('a')).getByRole('button')).toBeDefined();
   });
 
-  it('COPYP-08: the prompt is not rendered anywhere in the DOM', async () => {
-    const { container } = render(<CopyPromptButton label={LABEL} getPrompt={() => PROMPT} />);
+  it('COPYP-08: the icon-only button renders the prompt nowhere in the DOM', async () => {
+    const { container } = render(
+      <CopyPromptButton variant="icon" label={LABEL} getPrompt={() => PROMPT} />,
+    );
     expect(screen.getByRole('button', { name: LABEL })).toBeDefined();
     expect(container.innerHTML).not.toContain('PROMPT-SENTINEL');
     fireEvent.click(screen.getByRole('button', { name: LABEL }));
@@ -142,16 +160,20 @@ describe('CopyPromptButton', () => {
     });
     expect(container.innerHTML).not.toContain('PROMPT-SENTINEL');
   });
-  it('COPYP-09: the icon-only note goes 4 s after the last click; the text button note stays', async () => {
+  it('COPYP-09: the icon-only note goes 4 s after the last click; the card note stays', async () => {
     vi.useFakeTimers();
     try {
       const { container } = render(
         <>
           <div data-testid="icon">
-            <CopyPromptButton label="Copy prompt for icon" getPrompt={() => PROMPT} iconOnly />
+            <CopyPromptButton
+              label="Copy prompt for icon"
+              getPrompt={() => PROMPT}
+              variant="icon"
+            />
           </div>
           <div data-testid="text">
-            <CopyPromptButton label="Copy prompt for text" getPrompt={() => PROMPT} />
+            <CopyPromptButton {...CARD} label="Copy prompt for text" getPrompt={() => PROMPT} />
           </div>
         </>,
       );
@@ -173,5 +195,21 @@ describe('CopyPromptButton', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('COPYP-10: the card previews the first lines of the prompt as plain text and copies all of it', async () => {
+    const prompt = 'Line one <b>bold</b>.\n\nLine three.\n\nLINE-FIVE-SENTINEL\n```json\n[]\n```\n';
+    const { container } = render(
+      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => prompt} />,
+    );
+    const pre = container.querySelector('pre');
+    expect(pre?.textContent).toBe('Line one <b>bold</b>.\n\nLine three.\n');
+    expect(container.querySelector('b')).toBeNull();
+    expect(container.textContent).not.toContain('LINE-FIVE-SENTINEL');
+    fireEvent.click(screen.getByRole('button', { name: LABEL }));
+    await waitFor(() => {
+      expect(live(container).textContent).toBe(COPIED);
+    });
+    expect(writeText).toHaveBeenCalledWith(prompt);
   });
 });

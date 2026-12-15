@@ -276,7 +276,7 @@ function sessionsOf(obj: Obj | undefined): string[] {
   return obj?.problems.flatMap((p) => p.occurrences.map((o) => o.sessionId)) ?? [];
 }
 
-const ROW_BUTTON = /^Copy prompt for (Skill|Subagent|Rule File) /;
+const ROW_BUTTON = /^Copy a prompt to fix (Skill|Subagent|Rule File) /;
 
 describe('ResultsPage Copy prompt', () => {
   it('RES-P-01: one button per machine and per day with problems, in its line before Delete', async () => {
@@ -315,21 +315,25 @@ describe('ResultsPage Copy prompt', () => {
     if (work === undefined || none === undefined) throw new Error('machines');
     const cases: [string, string, HTMLElement][] = [
       [
-        'Copy prompt for Skill tdd from work-laptop on 2026-12-10',
+        'Copy a prompt to fix Skill tdd with your agent (from work-laptop on 2026-12-10)',
         'tdd',
         dayOf('2026-12-10', work),
       ],
       [
-        `Copy prompt for Rule File ${CLAUDE_MD} from work-laptop on 2026-12-10`,
+        `Copy a prompt to fix Rule File ${CLAUDE_MD} with your agent (from work-laptop on 2026-12-10)`,
         CLAUDE_MD,
         dayOf('2026-12-10', work),
       ],
       [
-        'Copy prompt for Skill tdd from work-laptop on 2026-12-09',
+        'Copy a prompt to fix Skill tdd with your agent (from work-laptop on 2026-12-09)',
         'tdd',
         dayOf('2026-12-09', work),
       ],
-      ['Copy prompt for Skill orphan from Revoked Runtime on 2026-12-01', 'orphan', none],
+      [
+        'Copy a prompt to fix Skill orphan with your agent (from Revoked Runtime on 2026-12-01)',
+        'orphan',
+        none,
+      ],
     ];
     for (const [name, link, inside] of cases) {
       const button = one(name);
@@ -393,7 +397,9 @@ describe('ResultsPage Copy prompt', () => {
   it("RES-P-06: a row's button copies only that object on that day", async () => {
     current = ALL;
     await renderPage();
-    const prompt = await copy(one('Copy prompt for Skill tdd from work-laptop on 2026-12-10'));
+    const prompt = await copy(
+      one('Copy a prompt to fix Skill tdd with your agent (from work-laptop on 2026-12-10)'),
+    );
     const objects = objectsOf(prompt);
     expect(objects.map((o) => o.name ?? o.path)).toEqual(['tdd']);
     expect(sessionsOf(objects[0])).toEqual(['sess-0001']);
@@ -437,10 +443,16 @@ describe('ResultsPage Copy prompt', () => {
     const secondName = `work-laptop (created ${created(t2.createdAt)})`;
     const machine = one(`Copy prompt for ${firstName}`, first);
     one(`Copy prompt for ${firstName} on 2026-11-25`, first);
-    one(`Copy prompt for Skill twin-skill from ${firstName} on 2026-11-25`, first);
+    one(
+      `Copy a prompt to fix Skill twin-skill with your agent (from ${firstName} on 2026-11-25)`,
+      first,
+    );
     one(`Copy prompt for ${secondName}`, second);
     one(`Copy prompt for ${secondName} on 2026-11-24`, second);
-    one(`Copy prompt for Skill twin-skill from ${secondName} on 2026-11-24`, second);
+    one(
+      `Copy a prompt to fix Skill twin-skill with your agent (from ${secondName} on 2026-11-24)`,
+      second,
+    );
 
     const prompt = await copy(machine);
     expect(prompt).toContain('the machine named "work-laptop":');
@@ -455,8 +467,10 @@ describe('ResultsPage Copy prompt', () => {
       upload(L, '2026-12-10T13:00:00.000Z', graded('sess-0004', [badSkill('tdd')])),
     ];
     await renderPage();
-    const work = one('Copy prompt for Skill tdd from work-laptop on 2026-12-10');
-    const lab = one('Copy prompt for Skill tdd from lab-box on 2026-12-10');
+    const work = one(
+      'Copy a prompt to fix Skill tdd with your agent (from work-laptop on 2026-12-10)',
+    );
+    const lab = one('Copy a prompt to fix Skill tdd with your agent (from lab-box on 2026-12-10)');
     expect(work).not.toBe(lab);
 
     const workPrompt = await copy(work);

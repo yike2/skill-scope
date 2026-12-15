@@ -10,20 +10,30 @@ const FAIL = 'Could not copy. Run skill-scope report on that machine.';
 // The icon-only button's note floats to its left (inside the row, so the table never clips it)
 // and goes after a while.
 const NOTE_MS = 4000;
+// The card previews this many lines of the prompt.
+const PREVIEW_LINES = 4;
 
-/** A Copy prompt button and its note (web-design section 20). The caller shows it only when its
- *  scope has problems (hasProblems). */
-export function CopyPromptButton({
-  label,
-  getPrompt,
-  iconOnly = false,
-}: {
-  /** The accessible name, naming the scope, e.g. "Copy prompt for Skill x from work-laptop on 2026-12-10". */
+type Props = {
+  /** The accessible name, naming the scope, e.g. "Copy prompt for work-laptop on 2026-12-10". */
   label: string;
-  /** Builds the prompt; called only on a click. */
+  /** Builds the prompt: on a click, and for the card also on render for its preview. */
   getPrompt: () => string;
-  iconOnly?: boolean;
-}): ReactNode {
+} & (
+  | { variant: 'icon' }
+  | {
+      variant: 'card';
+      /** One sentence on what the prompt is for, shown above the preview. */
+      explanation: string;
+      /** The button's visible text. */
+      text: string;
+    }
+);
+
+/** A Copy prompt button and its note (web-design section 20): icon-only in the results tree, or a
+ *  card with a preview of the prompt on the detail pages and in the drawer. The caller shows it
+ *  only when its scope has problems (hasProblems). */
+export function CopyPromptButton(props: Props): ReactNode {
+  const { label, getPrompt, variant } = props;
   const [note, setNote] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -32,14 +42,14 @@ export function CopyPromptButton({
   async function copy() {
     const copied = await copyToClipboard(getPrompt());
     setNote(copied ? 'Copied.' : FAIL);
-    if (iconOnly) {
+    if (variant === 'icon') {
       // Each click restarts the time the note stays.
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setNote(''), NOTE_MS);
     }
   }
 
-  if (iconOnly) {
+  if (variant === 'icon') {
     return (
       <span className="relative inline-flex">
         <Button
@@ -60,15 +70,26 @@ export function CopyPromptButton({
       </span>
     );
   }
+  // Plain React text, never HTML or Markdown (docs/dev/security.md A05).
+  const preview = getPrompt().split('\n').slice(0, PREVIEW_LINES).join('\n');
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" aria-label={label} onClick={() => void copy()}>
-        <CopyIcon data-icon="inline-start" aria-hidden />
-        Copy prompt
-      </Button>
-      <span aria-live="polite" className="text-muted-foreground">
-        {note}
-      </span>
-    </span>
+    <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-card p-3">
+      <p className="text-sm">{props.explanation}</p>
+      {/* The padding sits on a wrapper, so it never shows the clamped fifth line. */}
+      <div className="rounded-r-md border-l-3 border-primary bg-quote-bg px-3.5 py-2.5">
+        <pre className="line-clamp-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+          {preview}
+        </pre>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button aria-label={label} onClick={() => void copy()}>
+          <CopyIcon data-icon="inline-start" aria-hidden />
+          {props.text}
+        </Button>
+        <span aria-live="polite" className="text-sm text-muted-foreground">
+          {note}
+        </span>
+      </div>
+    </div>
   );
 }
