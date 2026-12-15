@@ -1,6 +1,7 @@
 docs/
 GLOSSARY.md
 pnpm-lock.yaml
+.claude/skills/lucian-uxui/
 node_modules/
 coverage/
 dist/

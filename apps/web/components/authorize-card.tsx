@@ -4,11 +4,13 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { Authorization } from '../src/api.ts';
+import { cn } from 'cn';
 import { normaliseUserCode } from '../src/user-code.ts';
 import { Button } from './ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 import { Field, FieldGroup, FieldLabel } from './ui/field.tsx';
 import { Input } from './ui/input.tsx';
+import { Skeleton } from './ui/skeleton.tsx';
 
 type View =
   | { kind: 'enter' | 'malformed' | 'loading' | 'unknown' | 'error' }
@@ -74,10 +76,17 @@ export function AuthorizeCard({ code }: { code: string | null }): ReactNode {
     else router.replace(`/authorize?code=${encodeURIComponent(typed)}`);
   }
 
-  if (view.kind === 'loading') return null;
-
   let body: ReactNode;
-  if (view.kind === 'error') {
+  if (view.kind === 'loading') {
+    // Skeleton lines in place of the request while it loads (web-design section 13).
+    body = (
+      <div aria-hidden className="flex flex-col gap-3">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-full" />
+      </div>
+    );
+  } else if (view.kind === 'error') {
     body = (
       <p role="alert" className="text-destructive">
         Something went wrong. Try again.
@@ -150,7 +159,11 @@ export function AuthorizeCard({ code }: { code: string | null }): ReactNode {
             <h1>Authorize a Runtime</h1>
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">{body}</CardContent>
+        <CardContent
+          className={cn('flex flex-col gap-4', view.kind !== 'loading' && 'animate-fade-in')}
+        >
+          {body}
+        </CardContent>
       </Card>
     </main>
   );

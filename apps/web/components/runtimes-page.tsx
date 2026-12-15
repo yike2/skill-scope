@@ -4,11 +4,14 @@ import { formatUsd } from '@skill-scope/report';
 import { InboxIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { GradingRequest, Runtime } from '../src/api.ts';
+import { CopyBlock } from './copy-block.tsx';
 import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
+import { EmptyState } from './empty-state.tsx';
 import { GradingDialog } from './grading-dialog.tsx';
 import { LocalTime } from './local-time.tsx';
+import { PageSkeleton } from './page-skeleton.tsx';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,7 +23,16 @@ import {
 } from './ui/alert-dialog.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from './ui/dialog.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 export const POLL_MS = 3000;
@@ -125,22 +137,81 @@ function RevokeButton({ runtime, onRevoked }: { runtime: Runtime; onRevoked: () 
   );
 }
 
-function EmptyLine({ text }: { text: string }) {
+// How to bring an offline Runtime back. Always mounted, so a poll that turns the Runtime online
+// cannot close the dialog; only the trigger follows the polls. Sends nothing. When the trigger is
+// gone on close (the Runtime came online), focus goes to the row's Start grading button.
+function ReconnectDialog({
+  runtime,
+  actions,
+}: {
+  runtime: Runtime;
+  actions: RefObject<HTMLDivElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <Empty className="rounded-lg border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <InboxIcon aria-hidden />
-        </EmptyMedia>
-        <EmptyDescription>{text}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <Dialog open={open} onOpenChange={setOpen}>
+      {!runtime.online && (
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            Reconnect
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          if (!runtime.online) return;
+          event.preventDefault();
+          actions.current?.querySelector('button')?.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle className="break-all">Reconnect {runtime.name}</DialogTitle>
+          <DialogDescription>
+            Run this on that machine. The daemon connects with the token saved when the machine was
+            connected.
+          </DialogDescription>
+        </DialogHeader>
+        <CopyBlock
+          caption="Start the daemon"
+          text="skill-scope daemon"
+          copyLabel="Copy daemon command"
+        />
+        <p className="text-muted-foreground">
+          If that machine was connected as another Runtime since, or no longer has this
+          Runtime&apos;s token in ~/.skill-scope/config.json, create a new Runtime and revoke this
+          one: its token cannot be shown again.
+        </p>
+        <p aria-live="polite">{runtime.online ? `${runtime.name} is online.` : ''}</p>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>Done</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// A Runtime row's buttons; the wrapper is where Reconnect sends focus when it closes without its
+// trigger.
+function RuntimeActions({ runtime, onChange }: { runtime: Runtime; onChange: () => void }) {
+  const actions = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={actions} className="flex flex-wrap gap-2 md:justify-end">
+      <ReconnectDialog runtime={runtime} actions={actions} />
+      <GradingDialog runtime={runtime} onStarted={onChange} />
+      <RevokeButton runtime={runtime} onRevoked={onChange} />
+    </div>
   );
 }
 
 function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: () => void }) {
   if (runtimes.length === 0) {
-    return <EmptyLine text="No Runtimes yet. Create one to connect a machine." />;
+    return (
+      <EmptyState icon={<InboxIcon aria-hidden />}>
+        No Runtimes yet. Create one to connect a machine.
+      </EmptyState>
+    );
   }
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
@@ -180,10 +251,7 @@ function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: 
                 )}
               </TableCell>
               <TableCell className={`${CELL} col-span-2 md:text-right`}>
-                <div className="flex gap-2 md:justify-end">
-                  <GradingDialog runtime={runtime} onStarted={onChange} />
-                  <RevokeButton runtime={runtime} onRevoked={onChange} />
-                </div>
+                <RuntimeActions runtime={runtime} onChange={onChange} />
               </TableCell>
             </TableRow>
           ))}
@@ -219,7 +287,8 @@ function Result({ request }: { request: GradingRequest }) {
 }
 
 function RequestsTable({ lists }: { lists: Lists }) {
-  if (lists.requests.length === 0) return <EmptyLine text="No grading requests yet." />;
+  if (lists.requests.length === 0)
+    return <EmptyState icon={<InboxIcon aria-hidden />}>No grading requests yet.</EmptyState>;
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
       <Table className="block md:table">
@@ -307,10 +376,10 @@ export function RuntimesPage(): ReactNode {
     };
   }, [load]);
 
-  if (lists === null && !failed) return null;
+  if (lists === null && !failed) return <PageSkeleton />;
   const reload = () => void load();
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4.5 p-4 md:px-8 md:py-6">
+    <div className="mx-auto flex w-full max-w-5xl animate-fade-in flex-col gap-4.5 p-4 md:px-8 md:py-6">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Runtimes</h1>
         <CreateRuntimeDialog onCreated={reload} />
