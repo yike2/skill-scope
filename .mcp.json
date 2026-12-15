@@ -4,6 +4,11 @@
       "type": "stdio",
       "command": "npx",
       "args": ["-y", "mcp-sqlite@1.0.9", ".mcp-fixtures.db"]
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.87", "--headless", "--isolated", "--browser", "chromium"]
     }
   }
 }
