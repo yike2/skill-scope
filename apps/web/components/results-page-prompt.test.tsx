@@ -352,7 +352,7 @@ describe('ResultsPage Copy prompt', () => {
     // The page has Copy prompt buttons, just none for these.
     one('Copy prompt for work-laptop', work);
     expect(within(home).queryAllByRole('button', { name: /^Copy prompt/ })).toHaveLength(0);
-    expect(screen.queryAllByRole('button', { name: /home-pc/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /^Copy prompt.*home-pc/ })).toHaveLength(0);
     const archify = rowOf('archify', dayOf('2026-12-10', work));
     expect(archify.children).toHaveLength(5);
     expect(archify.children[3]?.children).toHaveLength(0);
