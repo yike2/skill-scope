@@ -1,7 +1,7 @@
 'use client';
 
 import { CopyIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { copyToClipboard } from '../src/clipboard.ts';
 import { Button } from './ui/button.tsx';
@@ -15,14 +15,19 @@ const NOTE_MS = 4000;
 const PREVIEW_LINES = 4;
 
 type Props = {
-  /** The accessible name, naming the scope, e.g. "Copy prompt for work-laptop on 2026-12-10". */
+  /** The accessible name, naming the scope, e.g. "Copy prompt for work-laptop on 2026-12-10".
+   *  The card's starts with its visible text (WCAG 2.5.3 Label in Name). */
   label: string;
-  /** Builds the prompt: on a click, and for the card also for its preview (once per getPrompt). */
-  getPrompt: () => string;
 } & (
-  | { variant: 'icon' }
+  | {
+      variant: 'icon';
+      /** Builds the prompt; called only on a click. */
+      getPrompt: () => string;
+    }
   | {
       variant: 'card';
+      /** The prompt, built by the caller (memoised there), previewed and copied as it is. */
+      prompt: string;
       /** One sentence on what the prompt is for, shown above the preview. */
       explanation: string;
       /** The button's visible text. */
@@ -34,21 +39,16 @@ type Props = {
  *  card with a preview of the prompt on the detail pages and in the drawer. The caller shows it
  *  only when its scope has problems (hasProblems). */
 export function CopyPromptButton(props: Props): ReactNode {
-  const { label, getPrompt, variant } = props;
+  const { label, variant } = props;
   const [note, setNote] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  // The card's preview: the prompt's first lines, which improvePrompt fills with fixed sentences.
-  // Built again only when getPrompt changes, not when the note does.
-  const preview = useMemo(
-    () => (variant === 'card' ? getPrompt().split('\n').slice(0, PREVIEW_LINES).join('\n') : ''),
-    [variant, getPrompt],
-  );
-
   async function copy() {
-    const copied = await copyToClipboard(getPrompt());
+    const copied = await copyToClipboard(
+      props.variant === 'icon' ? props.getPrompt() : props.prompt,
+    );
     setNote(copied ? 'Copied.' : FAIL);
     if (variant === 'icon') {
       // Each click restarts the time the note stays.
@@ -79,7 +79,9 @@ export function CopyPromptButton(props: Props): ReactNode {
       </span>
     );
   }
-  // The preview is plain React text, never HTML or Markdown (docs/dev/security.md A05).
+  // The prompt's first lines, which improvePrompt fills with fixed sentences. Plain React text,
+  // never HTML or Markdown (docs/dev/security.md A05).
+  const preview = props.prompt.split('\n').slice(0, PREVIEW_LINES).join('\n');
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-card p-3">
       <p className="text-sm">{props.explanation}</p>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { CopyPromptButton } from './copy-prompt-button.tsx';
 
-const LABEL = 'Copy prompt to fix Skill tdd from work-laptop on 2026-12-10';
+const LABEL = 'Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10';
 const CARD = {
   variant: 'card',
   explanation:
@@ -66,7 +66,7 @@ describe('CopyPromptButton', () => {
   });
 
   it('COPYP-02: the card button is named by the label and shows its text and the explanation', () => {
-    render(<CopyPromptButton {...CARD} label={LABEL} getPrompt={() => PROMPT} />);
+    render(<CopyPromptButton {...CARD} label={LABEL} prompt={PROMPT} />);
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(1);
     const button = screen.getByRole('button', { name: LABEL });
@@ -90,18 +90,14 @@ describe('CopyPromptButton', () => {
   });
 
   it('COPYP-04: rendering does not use the clipboard and the note starts empty', () => {
-    const { container } = render(
-      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => PROMPT} />,
-    );
+    const { container } = render(<CopyPromptButton {...CARD} label={LABEL} prompt={PROMPT} />);
     expect(screen.getByRole('button', { name: LABEL })).toBeDefined();
     expect(writeText).not.toHaveBeenCalled();
     expect(live(container).textContent).toBe('');
   });
 
   it('COPYP-05: a click writes exactly the prompt once and shows Copied.', async () => {
-    const { container } = render(
-      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => PROMPT} />,
-    );
+    const { container } = render(<CopyPromptButton {...CARD} label={LABEL} prompt={PROMPT} />);
     fireEvent.click(screen.getByRole('button', { name: LABEL }));
     await waitFor(() => {
       expect(live(container).textContent).toBe(COPIED);
@@ -132,10 +128,10 @@ describe('CopyPromptButton', () => {
     render(
       <>
         <div data-testid="a">
-          <CopyPromptButton {...CARD} label="Copy prompt for a" getPrompt={() => PROMPT} />
+          <CopyPromptButton {...CARD} label="Copy prompt for a" prompt={PROMPT} />
         </div>
         <div data-testid="b">
-          <CopyPromptButton {...CARD} label="Copy prompt for b" getPrompt={() => other} />
+          <CopyPromptButton {...CARD} label="Copy prompt for b" prompt={other} />
         </div>
       </>,
     );
@@ -174,7 +170,7 @@ describe('CopyPromptButton', () => {
             />
           </div>
           <div data-testid="text">
-            <CopyPromptButton {...CARD} label="Copy prompt for text" getPrompt={() => PROMPT} />
+            <CopyPromptButton {...CARD} label="Copy prompt for text" prompt={PROMPT} />
           </div>
         </>,
       );
@@ -200,9 +196,7 @@ describe('CopyPromptButton', () => {
 
   it('COPYP-10: the card previews the first lines of the prompt as plain text and copies all of it', async () => {
     const prompt = 'Line one <b>bold</b>.\n\nLine three.\n\nLINE-FIVE-SENTINEL\n```json\n[]\n```\n';
-    const { container } = render(
-      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => prompt} />,
-    );
+    const { container } = render(<CopyPromptButton {...CARD} label={LABEL} prompt={prompt} />);
     const pre = container.querySelector('pre');
     expect(pre?.textContent).toBe('Line one <b>bold</b>.\n\nLine three.\n');
     expect(container.querySelector('b')).toBeNull();
@@ -216,23 +210,9 @@ describe('CopyPromptButton', () => {
 
   it('COPYP-11: a prompt shorter than the preview shows whole', () => {
     const { container } = render(
-      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => 'Only line.'} />,
+      <CopyPromptButton {...CARD} label={LABEL} prompt={'Only line.'} />,
     );
     expect(container.querySelector('pre')?.textContent).toBe('Only line.');
-  });
-
-  it('COPYP-12: the card builds the prompt once on render, not again when its note changes', async () => {
-    const getPrompt = vi.fn(() => PROMPT);
-    const { container } = render(
-      <CopyPromptButton {...CARD} label={LABEL} getPrompt={getPrompt} />,
-    );
-    expect(getPrompt).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: LABEL }));
-    await waitFor(() => {
-      expect(live(container).textContent).toBe(COPIED);
-    });
-    // One more call for the click; none for the note's re-render.
-    expect(getPrompt).toHaveBeenCalledTimes(2);
   });
 
   it('COPYP-13: the icon-only button shows its label in a tooltip on focus, with no title', async () => {

@@ -1,9 +1,9 @@
 import type { LabelField, Occurrence, Problem } from '@skill-scope/report';
 import { SearchXIcon } from 'lucide-react';
 import Link from 'next/link';
-import { Fragment } from 'react';
+import { Fragment, useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { hasProblems, improvePrompt } from '../src/improve-prompt.ts';
+import { improvePrompt } from '../src/improve-prompt.ts';
 import { labelCounts } from '../src/report-view.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
@@ -209,19 +209,27 @@ export function ObjectDetailBody({
   const kindTitle = KIND_TITLES[kind];
   // One machine's day only: "All Runtimes" has no one machine to name.
   const day = place === undefined || place === 'all' ? undefined : place;
+  const runtime = day?.machine.runtime;
+  const report = day?.day.report;
+  // Built once per machine, day and object, not on every render ('' without problems).
+  const prompt = useMemo(
+    () =>
+      runtime === undefined || report === undefined
+        ? ''
+        : improvePrompt(runtime, [report], { kind, key: name }),
+    [runtime, report, kind, name],
+  );
   return (
     // Two columns by its own width, not the viewport's: 46rem (736 px) of content is today's lg
     // switch on a page beside the sidebar, and the drawer is narrower, so it always stacks.
     <div className="@container flex flex-col gap-4.5">
-      {day !== undefined && hasProblems([day.day.report], { kind, key: name }) && (
+      {day !== undefined && prompt !== '' && (
         <CopyPromptButton
           variant="card"
-          label={`Copy prompt to fix ${kindTitle} ${name} from ${machineText(day.machine.runtime, day.clash)} on ${day.day.day}`}
+          label={`Copy prompt to fix this ${kindTitle} ${name} from ${machineText(day.machine.runtime, day.clash)} on ${day.day.day}`}
           explanation={`Paste this prompt into the coding agent on ${machineText(day.machine.runtime, day.clash)} and it will update this ${kindTitle} for you.`}
           text={`Copy prompt to fix this ${kindTitle}`}
-          getPrompt={() =>
-            improvePrompt(day.machine.runtime, [day.day.report], { kind, key: name })
-          }
+          prompt={prompt}
         />
       )}
       <div className="flex flex-col gap-4.5 @min-[46rem]:flex-row @min-[46rem]:items-start">

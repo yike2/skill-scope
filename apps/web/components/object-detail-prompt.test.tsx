@@ -15,6 +15,12 @@ import { findObject } from '../src/report-view.ts';
 import type { ObjectKind } from '../src/report-view.ts';
 import { ObjectDetail } from './object-detail.tsx';
 
+// The real improvePrompt, counted, so a test can tell how often the card builds its prompt.
+vi.mock('../src/improve-prompt.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/improve-prompt.ts')>();
+  return { ...actual, improvePrompt: vi.fn(actual.improvePrompt) };
+});
+
 const TZ = process.env.TZ;
 const CLAUDE_MD = '/home/user/example/CLAUDE.md';
 const COPIED = 'Copied.';
@@ -153,7 +159,7 @@ async function copy(button: HTMLElement): Promise<string> {
 describe('ObjectDetail Copy prompt', () => {
   it("DET-P-01: a Skill with problems on a machine's day has the button after the h1, copying its prompt", async () => {
     const { container } = show('skill', 'tdd', PLACE);
-    const button = one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
+    const button = one('Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10');
     const h1 = screen.getByRole('heading', { level: 1 });
     const panel = container.querySelector('aside');
     if (panel === null) throw new Error('no properties panel');
@@ -161,6 +167,10 @@ describe('ObjectDetail Copy prompt', () => {
     expect(isBefore(button, panel)).toBe(true);
 
     expect(norm(button.textContent ?? '')).toBe('Copy prompt to fix this Skill');
+    // Label in Name (WCAG 2.5.3): the accessible name starts with the visible text.
+    expect(button.getAttribute('aria-label')?.startsWith('Copy prompt to fix this Skill ')).toBe(
+      true,
+    );
     expect(
       screen.getByText(
         'Paste this prompt into the coding agent on work-laptop and it will update this Skill for you.',
@@ -180,11 +190,11 @@ describe('ObjectDetail Copy prompt', () => {
 
   it('DET-P-02: Subagent and Rule File names; a name clash adds the created time; no Runtime reads Revoked Runtime', () => {
     const subagent = show('subagent', 'reviewer', PLACE);
-    one('Copy prompt to fix Subagent reviewer from work-laptop on 2026-12-10');
+    one('Copy prompt to fix this Subagent reviewer from work-laptop on 2026-12-10');
     subagent.unmount();
 
     const rule = show('rule_file', CLAUDE_MD, PLACE);
-    one(`Copy prompt to fix Rule File ${CLAUDE_MD} from work-laptop on 2026-12-10`);
+    one(`Copy prompt to fix this Rule File ${CLAUDE_MD} from work-laptop on 2026-12-10`);
     rule.unmount();
 
     const created = new Date('2026-12-05T09:00:00.000Z').toLocaleString('en', {
@@ -192,16 +202,16 @@ describe('ObjectDetail Copy prompt', () => {
       timeStyle: 'short',
     });
     const clash = show('skill', 'tdd', { ...PLACE, clash: true });
-    one(`Copy prompt to fix Skill tdd from work-laptop (created ${created}) on 2026-12-10`);
+    one(`Copy prompt to fix this Skill tdd from work-laptop (created ${created}) on 2026-12-10`);
     clash.unmount();
 
     show('skill', 'tdd', { machine: machine(null), day: DAY, clash: false });
-    one('Copy prompt to fix Skill tdd from Revoked Runtime on 2026-12-10');
+    one('Copy prompt to fix this Skill tdd from Revoked Runtime on 2026-12-10');
   });
 
   it("DET-P-03: no button on All Runtimes (unlike on a machine's day)", () => {
     const onDay = show('skill', 'tdd', PLACE);
-    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10');
     onDay.unmount();
 
     show('skill', 'tdd', 'all');
@@ -211,7 +221,7 @@ describe('ObjectDetail Copy prompt', () => {
 
   it("DET-P-04: no button without a place (unlike on a machine's day)", () => {
     const onDay = show('skill', 'tdd', PLACE);
-    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10');
     onDay.unmount();
 
     show('skill', 'tdd');
@@ -221,7 +231,7 @@ describe('ObjectDetail Copy prompt', () => {
 
   it('DET-P-05: no button for an object without problems (unlike tdd)', () => {
     const bad = show('skill', 'tdd', PLACE);
-    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10');
     bad.unmount();
 
     for (const name of ['good-only', 'failed-only']) {
@@ -234,7 +244,7 @@ describe('ObjectDetail Copy prompt', () => {
 
   it('DET-P-06: no button for an object not in the Report (unlike tdd)', () => {
     const bad = show('skill', 'tdd', PLACE);
-    one('Copy prompt to fix Skill tdd from work-laptop on 2026-12-10');
+    one('Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10');
     bad.unmount();
 
     show('skill', 'no-such-skill', PLACE);
@@ -247,7 +257,7 @@ describe('ObjectDetail Copy prompt', () => {
     expect(texts).toContain('Copy prompt');
     expect(texts).toContain('Copy prompt to fix this Skill');
     expect(screen.getAllByRole('button', { name: 'Copy prompt' })).toHaveLength(1);
-    const button = one('Copy prompt to fix Skill quiet from work-laptop on 2026-12-10');
+    const button = one('Copy prompt to fix this Skill quiet from work-laptop on 2026-12-10');
     const prompt = await copy(button);
     expect(prompt).toContain(NO_TEXT);
   });
@@ -282,8 +292,31 @@ describe('ObjectDetail Copy prompt', () => {
     expect(preview).toContain('Please improve my Skills');
     expect(preview).not.toContain(G);
     expect(preview).not.toContain(R);
-    const prompt = await copy(one(`Copy prompt to fix Skill tdd from ${R} on 2026-12-10`));
+    const prompt = await copy(one(`Copy prompt to fix this Skill tdd from ${R} on 2026-12-10`));
     expect(prompt).toContain(`${G} reason`);
     expect(prompt).toContain(R);
+  });
+
+  it('DET-P-09: the prompt is built once, not again on a re-render with equal props or a click', async () => {
+    const { rerender } = render(
+      <ObjectDetail
+        kind="skill"
+        name="tdd"
+        summary={findObject(REPORT, 'skill', 'tdd')}
+        place={PLACE}
+      />,
+    );
+    vi.mocked(improvePrompt).mockClear();
+    // A new place object and a new summary with the same machine, day and object.
+    rerender(
+      <ObjectDetail
+        kind="skill"
+        name="tdd"
+        summary={findObject(REPORT, 'skill', 'tdd')}
+        place={{ ...PLACE }}
+      />,
+    );
+    await copy(one('Copy prompt to fix this Skill tdd from work-laptop on 2026-12-10'));
+    expect(vi.mocked(improvePrompt)).not.toHaveBeenCalled();
   });
 });

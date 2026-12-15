@@ -177,7 +177,7 @@ describe('ResultsPage details drawer', () => {
     expect(within(dialog).queryByRole('navigation')).toBeNull();
     expect(
       within(dialog).getByRole('button', {
-        name: 'Copy prompt to fix Skill grill from work-laptop on 2026-12-10',
+        name: 'Copy prompt to fix this Skill grill from work-laptop on 2026-12-10',
       }),
     ).toBeDefined();
   });
