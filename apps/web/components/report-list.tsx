@@ -135,6 +135,8 @@ export function ReportList({
   rowAction?: RowAction;
   /** Rendered in its own Prompt column before Problems. */
   rowPrompt?: RowAction;
+  /** Called on a plain left click on a row's name instead of following its link. */
+  onRowOpen?: (row: { kind: ObjectKind; name: string }, link: HTMLAnchorElement) => void;
 }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
   const query = linkParam === undefined ? '' : `?${linkParam}`;
