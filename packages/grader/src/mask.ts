@@ -2,7 +2,11 @@ import type { EvaluationResult, InstructionResult, Suggestion } from './result.t
 
 // Masking of fixed secret formats in the model-written text (docs/tech/grader.md 1.9).
 
-/** Applied in order, each match replaced whole. Used only with replace, which resets lastIndex. */
+/**
+ * Applied in order, each match replaced whole. Used only with replace, which resets lastIndex.
+ * The email rule is quadratic on a long run of local-part characters without `@`; it relies on
+ * the 1,000-character cap of every masked field (docs/tech/grader.md 1.5).
+ */
 const MASKED: RegExp[] = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
   /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
@@ -12,7 +16,7 @@ const MASKED: RegExp[] = [
   /(?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9_-])xox[bpar]-[A-Za-z0-9-]{10,}/g,
   /(?<![A-Za-z0-9_-])ssr_[A-Za-z0-9_-]{43,}/g,
-  /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@(?!\d+x[.-])[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
+  /[A-Za-z0-9._%+-]+@(?!\d+x[.-])[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
 ];
 
 /** Replaces each match of the fixed formats, in order, with '****'. Same input, same output. */
