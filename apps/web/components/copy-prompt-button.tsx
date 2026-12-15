@@ -1,13 +1,14 @@
 'use client';
 
 import { CopyIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { copyToClipboard } from '../src/clipboard.ts';
 import { Button } from './ui/button.tsx';
 
 const FAIL = 'Could not copy. Run skill-scope report on that machine.';
-// The icon-only button's note floats beside it, so it goes after a while.
+// The icon-only button's note floats to its left (inside the row, so the table never clips it)
+// and goes after a while.
 const NOTE_MS = 4000;
 
 /** A Copy prompt button and its note (web-design section 20); nothing when the prompt is ''. */
@@ -22,17 +23,20 @@ export function CopyPromptButton({
   iconOnly?: boolean;
 }): ReactNode {
   const [note, setNote] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
-    if (!iconOnly || note === '') return;
-    const timer = setTimeout(() => setNote(''), NOTE_MS);
-    return () => clearTimeout(timer);
-  }, [iconOnly, note]);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   if (prompt === '') return null;
 
   async function copy() {
-    setNote((await copyToClipboard(prompt)) ? 'Copied.' : FAIL);
+    const copied = await copyToClipboard(prompt);
+    setNote(copied ? 'Copied.' : FAIL);
+    if (iconOnly) {
+      // Each click restarts the time the note stays.
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setNote(''), NOTE_MS);
+    }
   }
 
   if (iconOnly) {
@@ -49,7 +53,7 @@ export function CopyPromptButton({
         </Button>
         <span
           aria-live="polite"
-          className="absolute top-full right-0 z-20 mt-1 w-max max-w-60 rounded-md bg-foreground px-2 py-1 text-xs text-background empty:hidden"
+          className="absolute top-1/2 right-full z-20 mr-1 w-max max-w-60 -translate-y-1/2 rounded-md bg-foreground px-2 py-1 text-xs text-background empty:hidden"
         >
           {note}
         </span>
