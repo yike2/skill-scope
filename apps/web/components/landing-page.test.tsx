@@ -93,9 +93,9 @@ function noteOf(button: HTMLElement): HTMLElement {
   );
 }
 
-/** The li items of the list after How it works. */
+/** The li items of the list after Quick start. */
 function stepItems(container: HTMLElement): HTMLElement[] {
-  const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
+  const heading = screen.getByRole('heading', { level: 2, name: 'Quick start' });
   const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
   if (list === undefined) throw new Error('no steps list');
   return Array.from(list.children).filter((el): el is HTMLElement => el.tagName === 'LI');
@@ -239,9 +239,9 @@ describe('LandingPage', () => {
 
   it('LAND-07: the steps list has 3 items in order with the install and skill-scope commands', () => {
     const container = renderPage(false);
-    const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
+    const heading = screen.getByRole('heading', { level: 2, name: 'Quick start' });
     const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
-    expect(list, 'an ol after How it works').toBeDefined();
+    expect(list, 'an ol after Quick start').toBeDefined();
     if (list === undefined) throw new Error('no steps list');
     const items = Array.from(list.children).filter((el) => el.tagName === 'LI');
     expect(items).toHaveLength(3);
@@ -390,12 +390,12 @@ describe('LandingPage', () => {
     const links = within(nav).queryAllByRole('link');
     expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
       ['What gets evaluated', '#what-gets-evaluated'],
-      ['How it works', '#how-it-works'],
+      ['Quick start', '#quick-start'],
       ['What it is, and is not', '#faq'],
     ]);
     const targets = [
       ['what-gets-evaluated', 'What gets evaluated'],
-      ['how-it-works', 'How it works'],
+      ['quick-start', 'Quick start'],
       ['faq', 'What it is, and what it is not'],
     ] as const;
     for (const [id, heading] of targets) {
@@ -554,13 +554,13 @@ describe('LandingPage', () => {
     ] as const;
     const h3s = within(section).queryAllByRole('heading', { level: 3 });
     expect(h3s.map((h) => h.textContent)).toEqual(modes.map(([mode]) => mode));
-    const howItWorks = screen.getByRole('heading', { level: 2, name: 'How it works' });
+    const howItWorks = screen.getByRole('heading', { level: 2, name: 'Quick start' });
     modes.forEach(([mode, boxes], m) => {
       const h3 = h3s[m];
       if (h3 === undefined) throw new Error(`no h3 ${mode}`);
       const list = listAfter(container, h3);
       expect(section.contains(list), `${mode} list in the section`).toBe(true);
-      expect(follows(list, howItWorks), `${mode} list before How it works`).toBe(true);
+      expect(follows(list, howItWorks), `${mode} list before Quick start`).toBe(true);
       const items = itemsOf(list);
       expect(items, `${mode} boxes`).toHaveLength(4);
       boxes.forEach(([title, line], i) => {
@@ -654,7 +654,7 @@ describe('LandingPage', () => {
       'What gets evaluated',
       'What does a result show?',
       'What runs where?',
-      'How it works',
+      'Quick start',
       'Grading runs on your machine',
       'What it is, and what it is not',
       'Grade your first Sessions.',
@@ -679,12 +679,10 @@ describe('LandingPage', () => {
     });
     const steps = listAfter(
       container,
-      screen.getByRole('heading', { level: 2, name: 'How it works' }),
+      screen.getByRole('heading', { level: 2, name: 'Quick start' }),
     );
-    const closing = screen.getByText(
-      'To grade from the web page instead, register, then connect the machine from the Runtimes page.',
-    );
-    expect(sectionOf('How it works').contains(closing)).toBe(true);
-    expect(follows(steps, closing), 'the sentence follows the steps').toBe(true);
+    const web = screen.getByRole('heading', { level: 3, name: 'Or grade from the web page' });
+    expect(sectionOf('Quick start').contains(web)).toBe(true);
+    expect(follows(steps, web), 'the web call to action follows the steps').toBe(true);
   });
 });
