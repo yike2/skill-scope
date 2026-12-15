@@ -55,7 +55,7 @@ As someone who writes skills, subagents or rule files, I want to see an evaluati
 **US4 · Controlled spending**
 As a Skill author, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
 - [ ] Grading uses haiku by default, or sonnet when haiku is not available to my Claude Code, and stops with a clear message when neither is; I can choose another model for a run, which is then used without fallback.
-- [ ] I can set a spending cap for each grading run and see its estimated cost per run, and per machine and per day of results.
+- [ ] I can set a spending cap for each grading run and see its estimated cost, per run and per Session.
 
 ## 4. Success Metrics
 
