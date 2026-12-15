@@ -1,4 +1,4 @@
-import type { Occurrence, Problem } from '@skill-scope/report';
+import type { LabelField, Occurrence, Problem } from '@skill-scope/report';
 import { SearchXIcon } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment } from 'react';
@@ -41,8 +41,13 @@ const TERM = 'text-xs text-muted-foreground';
 const HEADING = 'text-sm font-semibold';
 const TEXT = 'leading-relaxed break-words';
 
-function OccurrenceItem({ occurrence }: { occurrence: Occurrence }) {
+// The field of each occurrence label: [invocation, execution?] or [adherence].
+const OBJECT_FIELDS: LabelField[] = ['invocation', 'execution'];
+const RULE_FILE_FIELDS: LabelField[] = ['adherence'];
+
+function OccurrenceItem({ occurrence, ruleFile }: { occurrence: Occurrence; ruleFile: boolean }) {
   const { sessionId, labels, reason, cause, suggestion } = occurrence;
+  const fields = ruleFile ? RULE_FILE_FIELDS : OBJECT_FIELDS;
   return (
     <div className="flex flex-col gap-3 border-t border-row-border pt-4">
       <div className="flex flex-col gap-1.5">
@@ -50,8 +55,8 @@ function OccurrenceItem({ occurrence }: { occurrence: Occurrence }) {
           Session <span className="font-mono break-all">{sessionId}</span>
         </h3>
         <div className="flex flex-wrap gap-1.5">
-          {labels.map((label) => (
-            <LabelBadge key={label} label={label} />
+          {labels.map((label, i) => (
+            <LabelBadge key={label} field={fields[i]} label={label} />
           ))}
         </div>
       </div>
@@ -76,7 +81,15 @@ function OccurrenceItem({ occurrence }: { occurrence: Occurrence }) {
   );
 }
 
-function ProblemCard({ problem, number }: { problem: Problem; number: number }) {
+function ProblemCard({
+  problem,
+  number,
+  ruleFile,
+}: {
+  problem: Problem;
+  number: number;
+  ruleFile: boolean;
+}) {
   return (
     <Card className="[--card-spacing:--spacing(4.5)]">
       <CardHeader>
@@ -93,7 +106,7 @@ function ProblemCard({ problem, number }: { problem: Problem; number: number }) 
           </pre>
         )}
         {problem.occurrences.map((o, i) => (
-          <OccurrenceItem key={i} occurrence={o} />
+          <OccurrenceItem key={i} occurrence={o} ruleFile={ruleFile} />
         ))}
       </CardContent>
     </Card>
@@ -113,14 +126,14 @@ function withText(problems: Problem[]): { shown: Problem[]; leftOut: boolean } {
   return { shown, leftOut };
 }
 
-function Problems({ problems }: { problems: Problem[] }) {
+function Problems({ problems, ruleFile }: { problems: Problem[]; ruleFile: boolean }) {
   const { shown, leftOut } = withText(problems);
   if (shown.length === 0 && !leftOut) return <p className="text-muted-foreground">No problems.</p>;
   return (
     <>
       {leftOut && <NotUploadedNote />}
       {shown.map((p, i) => (
-        <ProblemCard key={i} problem={p} number={i + 1} />
+        <ProblemCard key={i} problem={p} number={i + 1} ruleFile={ruleFile} />
       ))}
     </>
   );
@@ -166,7 +179,7 @@ function Properties({
             <dt className={TERM}>{FIELD_TITLES[field]}</dt>
             <dd className="flex flex-wrap gap-1.5">
               {counts.map(({ label, n }) => (
-                <LabelBadge key={label} label={label} n={n} />
+                <LabelBadge key={label} field={field} label={label} n={n} />
               ))}
             </dd>
           </Fragment>
@@ -213,7 +226,7 @@ export function ObjectDetailBody({
       <div className="flex flex-col gap-4.5 @min-[46rem]:flex-row @min-[46rem]:items-start">
         <Properties kindTitle={kindTitle} summary={summary} place={place} />
         <div className="flex min-w-0 flex-1 flex-col gap-4.5">
-          <Problems problems={summary.problems} />
+          <Problems problems={summary.problems} ruleFile={'path' in summary} />
         </div>
       </div>
     </div>

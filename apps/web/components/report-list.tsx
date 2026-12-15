@@ -87,7 +87,14 @@ function ObjectRow({ row, extras }: { row: Row; extras: RowExtras }) {
           <div className="flex flex-wrap gap-1.5">
             {fields.flatMap(({ field, counts }) =>
               counts.map(({ label, n }) => (
-                <LabelBadge key={`${field}-${label}`} label={label} n={n} />
+                // Above the stretched row link, so hover, focus and a tap reach the tooltip.
+                <LabelBadge
+                  key={`${field}-${label}`}
+                  field={field}
+                  label={label}
+                  n={n}
+                  className="relative z-10"
+                />
               )),
             )}
           </div>

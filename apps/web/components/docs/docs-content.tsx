@@ -1,3 +1,5 @@
+import { LABEL_DESCRIPTIONS } from '@skill-scope/report';
+import type { LabelField } from '@skill-scope/report';
 import type { ReactNode } from 'react';
 import { DEFAULT_MAX_COST_USD, GRADING_DEFAULTS } from '../../src/grading-options.ts';
 import {
@@ -399,28 +401,11 @@ export function WebUi(): ReactNode {
   );
 }
 
-const INVOCATION: [Label, string][] = [
-  ['used_as_needed', 'Used, and the task called for it.'],
-  ['missed', 'Not used, but the task called for it.'],
-  ['unwarranted', 'Used, but the task did not call for it.'],
-  ['not_relevant', 'Not used, and the task did not call for it.'],
-];
-
-const EXECUTION: [Label, string][] = [
-  ['followed', 'A used Skill: the agent followed its content.'],
-  ['not_followed', 'A used Skill: the agent did not follow its content.'],
-  ['done_well', 'A used Subagent: the task it was given was done well.'],
-  ['done_poorly', 'A used Subagent: the task it was given was done poorly.'],
-];
-
-const ADHERENCE: [Label, string][] = [
-  ['followed', 'The agent followed the instruction.'],
-  ['violated', 'The agent broke the instruction.'],
-  ['not_applicable', 'The instruction never applied in the Session.'],
-];
-
-function labelRows(rows: [Label, string][]): [ReactNode, ReactNode][] {
-  return rows.map(([label, meaning]) => [<LabelBadge key={label} label={label} />, meaning]);
+/** The badge and shared description of each label of the field, cannot_judge left out (#145). */
+function labelRows(field: LabelField): [ReactNode, ReactNode][] {
+  return (Object.entries(LABEL_DESCRIPTIONS[field]) as [Label, string][])
+    .filter(([label]) => label !== 'cannot_judge')
+    .map(([label, meaning]) => [<LabelBadge key={label} label={label} />, meaning]);
 }
 
 export function Labels(): ReactNode {
@@ -431,15 +416,15 @@ export function Labels(): ReactNode {
     >
       <DocsSection title="Invocation: Skills and Subagents">
         <p>Was it used when it should have been?</p>
-        <TermTable head={['Label', 'Meaning']} rows={labelRows(INVOCATION)} />
+        <TermTable head={['Label', 'Meaning']} rows={labelRows('invocation')} />
       </DocsSection>
       <DocsSection title="Execution: Skills and Subagents">
         <p>Once used, did it work?</p>
-        <TermTable head={['Label', 'Meaning']} rows={labelRows(EXECUTION)} />
+        <TermTable head={['Label', 'Meaning']} rows={labelRows('execution')} />
       </DocsSection>
       <DocsSection title="Adherence: Rule File instructions">
         <p>Each instruction in a Rule File is graded on its own.</p>
-        <TermTable head={['Label', 'Meaning']} rows={labelRows(ADHERENCE)} />
+        <TermTable head={['Label', 'Meaning']} rows={labelRows('adherence')} />
       </DocsSection>
       <DocsSection title="Problems and cannot judge">
         <p>
@@ -448,8 +433,8 @@ export function Labels(): ReactNode {
           Subagent the quote of its text the problem concerns.
         </p>
         <p>
-          When the Session does not show enough to judge, the label is cannot judge. It is left out
-          of the counts, on the web page and in <Code>skill-scope report</Code>.
+          Cannot judge: {LABEL_DESCRIPTIONS.invocation.cannot_judge} It is left out of the counts,
+          on the web page and in <Code>skill-scope report</Code>.
         </p>
       </DocsSection>
     </DocsArticle>

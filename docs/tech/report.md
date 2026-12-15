@@ -118,11 +118,20 @@ Suggested change:
 ### Without problems
 
 - `/home/user/example/CLAUDE.md`: 2 Sessions. adherence: followed 14, not_applicable 9.
+
+## Labels
+
+- used_as_needed (invocation): Used, and the task called for it.
+- missed (invocation): Not used, but the task called for it.
+- not_relevant (invocation): Not used, and the task did not call for it.
+- done_well (execution): The delegated subtask was done well.
+- followed (adherence): The agent followed the instruction.
+- not_applicable (adherence): The instruction never applied.
 ````
 
 The example is the default Markdown of a Report whose `CLAUDE.md` also has `cannot_judge: 1`.
 
-- Sections always come in the order Conditions, Skills, Subagents, Rule Files, and Grader Failures last with the dev option. A kind with no objects shows "None graded." (an Antigravity Session has no Rule Files; this does not claim that none exist).
+- Sections always come in the order Conditions, Skills, Subagents, Rule Files, Labels when the text shows a label, and Grader Failures last with the dev option. A kind with no objects shows "None graded." (an Antigravity Session has no Rule Files; this does not claim that none exist).
 - Conditions: "Grader model" and "Prompt version" become "Grader models" and "Prompt versions" when there is more than one value. Several values, Session IDs or skipped entries are joined with ", ". With no value the line shows "none": "- Grader model: none", "- Graded Sessions (0): none", "- Skipped Sessions (0): none".
 - Each graded Session id is followed by its estimated cost in parentheses, and the "Estimated cost" line with the total and its note comes right after "Graded Sessions"; with no graded Session it shows `$0.00`. Amounts are written with `formatUsd` (`$`, two decimals, no grouping) inside code spans: GitHub renders text between two `$` on one line as math, and a code span keeps `$0.30` readable in both the terminal and GitHub. The dev option does not change these lines.
 - An object with a problem gets a heading, a counts line and its problems, numbered "Problem 1", "Problem 2", … within that object. An object without a problem is one line under "Without problems"; that heading is left out when a kind has no such object.
@@ -132,6 +141,7 @@ The example is the default Markdown of a Report whose `CLAUDE.md` also has `cann
 - An occurrence's labels are written in parentheses joined with ", ", for example "(unwarranted, not_followed)".
 - A problem without a quote shows "Quote: none." An occurrence without a `cause` or `suggestion` (Grader output from before they existed) is left out of that part, and "Likely cause:" or "Suggested change:" is left out when no occurrence of the problem has one.
 - Event positions are written `[12]`, `[14, 3]` and joined with ", ". Labels are written as their raw values. Numbers are plain digits with no locale formatting.
+- Labels: one line per label the text shows, in a counts line or in an occurrence's parentheses, as "- missed (invocation): Not used, but the task called for it." with its description from 1.8. A label is listed once per field: `followed` can have an execution line and an adherence line. Lines follow the field order invocation, execution, adherence, then label order (`docs/tech/grader.md` 1.4). `cannot_judge` is listed only when the text shows it: with the dev option, or in an occurrence. The section is left out when the text shows no label.
 - The text ends with one newline.
 
 ### 1.7 Untrusted Text
@@ -145,6 +155,27 @@ Quotes, `reason`, `cause` and `suggestion` are model output: they can hold Sessi
 | `prose(text)` | `reason`, `cause`, `suggestion.change`, `suggestion.reason` | Line breaks become spaces; a backslash goes before each backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `~`, `$` and `\|`, so these render as themselves (`$` so GitHub does not render text such as `$HOME` as math). Prose never starts a line, so `#`, `-` and digits need no escape |
 
 HTML, links, images, emphasis and fences in model output therefore render as text. A bare `https://…` URL may still be turned into a link by GitHub-flavoured Markdown; that is accepted, since the link text is the URL itself.
+
+### 1.8 Label Descriptions
+
+`LABEL_DESCRIPTIONS` holds one short description per label and field, the one home of that text: the Labels section of the Markdown (1.6), the label badge tooltips and the Labels page of `/docs` in `apps/web` (`docs/tech/web.md`) all read it. The wording is the Grader prompt's own (`packages/grader/src/prompts.ts`); a test reads the prompt and the Grader's schemas, so a label added there or a definition changed there fails it until this map follows.
+
+| Field | Label | Description |
+| ----- | ----- | ----------- |
+| invocation | `used_as_needed` | Used, and the task called for it. |
+| invocation | `unwarranted` | Used, but the task did not call for it. |
+| invocation | `missed` | Not used, but the task called for it. |
+| invocation | `not_relevant` | Not used, and the task did not call for it. |
+| execution | `followed` | The agent followed the Skill's content. |
+| execution | `not_followed` | The agent did not follow the Skill's content. |
+| execution | `done_well` | The delegated subtask was done well. |
+| execution | `done_poorly` | The delegated subtask was done poorly. |
+| adherence | `followed` | The agent followed the instruction. |
+| adherence | `violated` | The agent broke the instruction. |
+| adherence | `not_applicable` | The instruction never applied. |
+| every field | `cannot_judge` | The Session does not show enough to judge. |
+
+Labels themselves, stored values, the Grader prompt and uploaded data do not change with it.
 
 ## 2. Internal Flow
 
@@ -185,6 +216,16 @@ function buildReport(outputs: GradeOutput[]): Report;
 function renderMarkdown(report: Report, options?: MarkdownOptions): string;
 function estimatedCostUsd(output: GradeOutput): number; // estimatedCostUsd of a graded output, else 0
 function formatUsd(usd: number): string; // `$` and two decimals, no grouping: 0.4 → "$0.40", 1234.5 → "$1234.50"
+function labelDescription(field: LabelField, label: Invocation | Execution | Adherence): string | undefined; // undefined for a label of another field
+const LABEL_DESCRIPTIONS: LabelDescriptions; // 1.8; keys in label order
+
+type LabelField = 'invocation' | 'execution' | 'adherence';
+
+interface LabelDescriptions {
+  invocation: Record<Invocation, string>;
+  execution: Record<Execution, string>;
+  adherence: Record<Adherence, string>;
+}
 
 interface MarkdownOptions {
   dev?: boolean; // default false: show cannot_judge counts, Grader failed and failure details (1.6)
@@ -249,7 +290,7 @@ interface Occurrence {
 
 - Optional fields are left out, never set to `undefined`, so `JSON.parse(JSON.stringify(report))` deep-equals the `Report`.
 - Neither function throws on input of the `GradeOutput` shape.
-- `index.ts` exports `buildReport`, `renderMarkdown`, `estimatedCostUsd`, `formatUsd` and the types. `cost.ts` has no Node imports, so the CLI, the Markdown and the client pages of `apps/web` share one rule and one format.
+- `index.ts` exports `buildReport`, `renderMarkdown`, `estimatedCostUsd`, `formatUsd`, `LABEL_DESCRIPTIONS`, `labelDescription` and the types. `cost.ts` and `labels.ts` have no Node imports, so the CLI, the Markdown and the client pages of `apps/web` share one rule, one format and one set of label descriptions.
 - The dev option changes only the Markdown; the `Report` is the same either way.
 
 ## 4. Class Architecture
@@ -261,9 +302,10 @@ interface Occurrence {
 | `build.ts` | The types of section 3 and `buildReport(outputs)` |
 | `markdown.ts` | `renderMarkdown(report, options)` and the helpers `code`, `block` and `prose` (1.7) |
 | `cost.ts` | `estimatedCostUsd(output)` and `formatUsd(usd)` |
-| `index.ts` | Exports `buildReport`, `renderMarkdown`, `estimatedCostUsd`, `formatUsd` and the types |
+| `labels.ts` | `LABEL_DESCRIPTIONS` and `labelDescription(field, label)` (1.8) |
+| `index.ts` | Exports `buildReport`, `renderMarkdown`, `estimatedCostUsd`, `formatUsd`, `LABEL_DESCRIPTIONS`, `labelDescription` and the types |
 
-Plain functions and data only. No Markdown library: the text is built from strings. The package imports only types from `@skill-scope/grader`.
+Plain functions and data only. No Markdown library: the text is built from strings. The package imports only types from `@skill-scope/grader`; only `labels.test.ts` reads the Grader prompt and schemas from the Grader's source.
 
 ### 4.2 Directory Layout
 
@@ -276,6 +318,8 @@ packages/report/
     ├── build.test.ts
     ├── cost.ts
     ├── cost.test.ts
+    ├── labels.ts
+    ├── labels.test.ts
     ├── markdown.ts
     ├── markdown.test.ts
     └── index.ts
@@ -286,7 +330,8 @@ packages/report/
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
 | Unit | Build: Skills and Subagents merged by name across Sessions, a Skill and a Subagent of the same name kept apart; Rule Files merged by path with different `contentHash`; the same quote in two Sessions gives one problem with two occurrences, each with its Session ID and evidence; different quotes give two problems; problems without a quote form one problem; each occurrence keeps its own cause and suggestion; counts include problem labels; never listed as problems: `used_as_needed`, `not_relevant`, `followed`, `done_well`, `not_applicable`, `cannot_judge` with either cause, and a result with a stray `suggestion` or `cause` but no problem label; a `grader_failed` Skill counted in `graderFailed` and `invocation.cannot_judge`; a failed Rule File counted in `sessions` and `graderFailed`; the `failure` of each `grader_failed` result listed in `failures` with its Session ID, in input order, for Skills, Subagents and Rule Files, a `grader_failed` result without `failure` counted but not listed, an `insufficient_evidence` result not listed, and no `failures` key when nothing is listed; skipped Sessions only in the conditions, adding no object; a `MEMORY.md` path kept; a repeated Session ID counted twice; output without `cause` or `quote`; a single Session; an empty list; distinct models and prompt versions; every ordering rule of 1.5, objects independent of input order; the JSON round trip; no `usage` or `contentHash` in the `Report`; `gradedSessionCostsUsd` follows `gradedSessionIds` with 0 for an output without a cost, skipped Sessions add nothing, a repeated Session ID appears twice | `packages/report/src/build.test.ts` |
-| Unit | Markdown: the conditions, incl. a skipped Session with its reason and "none"; one line per object without a problem; the problem layout (quote, what the agent did with Session ID and positions, likely cause, suggested change); "None graded." for an empty kind; a nested pointer `[14, 3]`; a quote holding a backtick fence, and a reason holding `<script>`, `[x](https://example.com)`, `*`, `_` and a line break, all rendered as text; names starting or ending with a backtick as padded code spans; plain digits; no `undefined` in the text; by default no `cannot_judge` in any counts line and no "Grader failed" or failure detail, a field whose only label is `cannot_judge` left out of the counts line, and the other counts kept; with the dev option the counts lines of 1.6 with `cannot_judge` and "Grader failed: N.", and the "Grader Failures" section with one line per failure in kind and object order, "None." when there is none, and a failure holding a backtick as a code span; each graded Session's cost in a code span and the "Estimated cost" line with the total right after it, `$0.00` with no graded Session, every `$` inside a code span, the same lines with the dev option | `packages/report/src/markdown.test.ts` |
+| Unit | Markdown: the conditions, incl. a skipped Session with its reason and "none"; one line per object without a problem; the problem layout (quote, what the agent did with Session ID and positions, likely cause, suggested change); "None graded." for an empty kind; a nested pointer `[14, 3]`; a quote holding a backtick fence, and a reason holding `<script>`, `[x](https://example.com)`, `*`, `_` and a line break, all rendered as text; names starting or ending with a backtick as padded code spans; plain digits; no `undefined` in the text; by default no `cannot_judge` in any counts line and no "Grader failed" or failure detail, a field whose only label is `cannot_judge` left out of the counts line, and the other counts kept; with the dev option the counts lines of 1.6 with `cannot_judge` and "Grader failed: N.", and the "Grader Failures" section with one line per failure in kind and object order, "None." when there is none, and a failure holding a backtick as a code span; each graded Session's cost in a code span and the "Estimated cost" line with the total right after it, `$0.00` with no graded Session, every `$` inside a code span, the same lines with the dev option; the Labels section after Rule Files with one line per label shown, in field and label order, `followed` once per field, the labels of an occurrence that no counts line shows, `cannot_judge` only with the dev option and then before Grader Failures, **filtered out**: labels the text does not show, and no section when it shows none | `packages/report/src/markdown.test.ts` |
+| Unit | Label descriptions: exactly the labels of each field in the Grader's schemas, one short sentence each, the invocation and `cannot_judge` definitions found in the Grader prompt as written, the execution and adherence wording of the prompt, `followed` of a Skill and of a Rule File instruction told apart; `labelDescription` for a label in its field, **filtered out**: `undefined` for a label of another field | `packages/report/src/labels.test.ts` |
 | Unit | Cost: `estimatedCostUsd` of a graded output with a cost, one without (0) and a skipped output (0); `formatUsd` of `0`, `0.4`, `5`, `0.0049`, `0.006`, `12.345`, `1234.5` and `0.1 + 0.2` | `packages/report/src/cost.test.ts` |
 
 All test data is made up in the test files; no real Grader output or Session text is copied in.
