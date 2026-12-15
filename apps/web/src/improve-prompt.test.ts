@@ -749,4 +749,16 @@ describe('improvePrompt: injected text stays data', () => {
     expect(hasProblems([bad])).toBe(true);
     expect(hasProblems([good])).toBe(false);
   });
+  it('PROMPT-29: DEL, the C1 controls and variation selectors are escaped too', () => {
+    const vs = String.fromCodePoint(0xe0100); // a supplementary variation selector
+    const reason = `Made-up\u007f reason\u0080\u0085\u009b\u009f with\ufe00\ufe0f${vs} marks.`;
+    const r = report(graded('sess-0001', [badSkill('tdd', { reason })]));
+    const text = improvePrompt({ ...RT, name: 'work\u0085laptop\ufe0f' }, [r]);
+    expect(text).not.toMatch(/[\u007f-\u009f\p{Variation_Selector}]/u);
+    for (const escaped of ['\\u007f', '\\u0085', '\\u009b', '\\ufe0f', '\\udb40\\udd00']) {
+      expect(block(text)).toContain(escaped);
+    }
+    expect(parsed(text)[0]?.problems[0]?.occurrences[0]?.reason).toBe(reason);
+    expect(text).toContain('the machine named "work\\u0085laptop\\ufe0f"');
+  });
 });
