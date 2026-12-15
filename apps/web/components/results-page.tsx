@@ -12,16 +12,11 @@ import { DeleteResultsDialog } from './delete-results-dialog.tsx';
 import { DetailsDrawer } from './details-drawer.tsx';
 import type { OpenObject } from './details-drawer.tsx';
 import { MachineName, machineText } from './machine-name.tsx';
+import { KIND_TITLES } from './object-detail.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
 import { ResultsNav } from './results-nav.tsx';
 import { useUploads } from './use-uploads.ts';
-
-const KIND_WORDS: Record<ObjectKind, string> = {
-  skill: 'Skill',
-  subagent: 'Subagent',
-  rule_file: 'Rule File',
-};
 
 function targetOf(kind: ObjectKind, name: string) {
   return kind === 'rule_file' ? { kind: 'rule_file' as const, path: name } : { kind, name };
@@ -71,14 +66,14 @@ function Day({
           rowPrompt={({ kind, name }) => (
             <CopyPromptButton
               iconOnly
-              label={`Copy prompt for ${KIND_WORDS[kind]} ${name} from ${machineName} on ${day.day}`}
+              label={`Copy prompt for ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}`}
               prompt={improvePrompt(machine.runtime, [day.report], { kind, key: name })}
             />
           )}
           rowAction={({ kind, name }) => (
             <DeleteResultsDialog
-              label={`Delete results of ${KIND_WORDS[kind]} ${name} on ${day.day}`}
-              title={`Delete the results of ${KIND_WORDS[kind]} ${name} from ${machineName} on ${day.day}?`}
+              label={`Delete results of ${KIND_TITLES[kind]} ${name} on ${day.day}`}
+              title={`Delete the results of ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}?`}
               sessionIds={day.sessionIds}
               target={targetOf(kind, name)}
               onDeleted={onDeleted}

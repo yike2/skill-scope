@@ -23,7 +23,7 @@ import {
 } from './ui/breadcrumb.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 
-const KIND_TITLES: Record<ObjectKind, string> = {
+export const KIND_TITLES: Record<ObjectKind, string> = {
   skill: 'Skill',
   subagent: 'Subagent',
   rule_file: 'Rule File',
@@ -126,7 +126,7 @@ function Problems({ problems }: { problems: Problem[] }) {
   );
 }
 
-export type Place = { machine: MachineNode; day: DayNode; clash: boolean } | 'all';
+type Place = { machine: MachineNode; day: DayNode; clash: boolean } | 'all';
 
 function Properties({
   kindTitle,

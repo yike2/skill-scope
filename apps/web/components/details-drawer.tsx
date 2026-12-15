@@ -4,14 +4,8 @@ import type { ReactNode, RefObject } from 'react';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import { findObject } from '../src/report-view.ts';
 import type { ObjectKind } from '../src/report-view.ts';
-import { ObjectDetailBody } from './object-detail.tsx';
+import { KIND_TITLES, ObjectDetailBody } from './object-detail.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './ui/sheet.tsx';
-
-const KIND_TITLES: Record<ObjectKind, string> = {
-  skill: 'Skill',
-  subagent: 'Subagent',
-  rule_file: 'Rule File',
-};
 
 /** The object a row's name opened, with the machine and day of its table. */
 export interface OpenObject {
