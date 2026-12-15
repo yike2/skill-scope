@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { pollToken } from '../../../../src/mock/authorizations.ts';
+import { backend } from '../../../../src/backend.ts';
 
 export async function POST(request: NextRequest) {
-  return pollToken(request);
+  return backend().pollToken(request);
 }

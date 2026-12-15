@@ -6,16 +6,12 @@ import * as mockReport from './mock/report.ts';
 import * as mockRuntimes from './mock/runtimes.ts';
 import * as mockUploads from './mock/uploads.ts';
 import * as serverAuth from './server/auth.ts';
+import * as serverAuthorizations from './server/authorizations.ts';
 import * as serverGradingRequests from './server/grading-requests.ts';
 import * as serverRuntimes from './server/runtimes.ts';
 import * as serverUploads from './server/uploads.ts';
 
 type Answer = NextResponse | Promise<NextResponse>;
-
-// Stub for the two CLI routes of the browser authorization: #84 maps them in MOCK and SERVER.
-function notImplemented(): never {
-  throw new Error('not implemented');
-}
 
 export interface Backend {
   register(request: NextRequest): Answer;
@@ -51,14 +47,13 @@ const MOCK: Backend = {
   // The daemon never points at a mock.
   storeUploads: () => mockAuth.notFound(),
   report: mockReport.report,
-  createAuthorization: notImplemented,
-  pollToken: notImplemented,
-  readAuthorization: (request, userCode) => mockAuthorizations.readAuthorization(request, userCode),
-  authorize: (request, userCode) => mockAuthorizations.authorize(request, userCode),
-  deny: (request, userCode) => mockAuthorizations.deny(request, userCode),
+  createAuthorization: mockAuthorizations.createAuthorization,
+  pollToken: mockAuthorizations.pollToken,
+  readAuthorization: mockAuthorizations.readAuthorization,
+  authorize: mockAuthorizations.authorize,
+  deny: mockAuthorizations.deny,
 };
 
-// Browser authorization stays the mock until #84, with the server's login.
 const SERVER: Backend = {
   register: serverAuth.register,
   login: serverAuth.login,
@@ -72,13 +67,11 @@ const SERVER: Backend = {
   listUploads: serverUploads.listUploads,
   storeUploads: serverUploads.storeUploads,
   report: serverUploads.report,
-  createAuthorization: notImplemented,
-  pollToken: notImplemented,
-  readAuthorization: (request, userCode) =>
-    mockAuthorizations.readAuthorization(request, userCode, serverAuth.requireUser),
-  authorize: (request, userCode) =>
-    mockAuthorizations.authorize(request, userCode, serverAuth.requireUser),
-  deny: (request, userCode) => mockAuthorizations.deny(request, userCode, serverAuth.requireUser),
+  createAuthorization: serverAuthorizations.createAuthorization,
+  pollToken: serverAuthorizations.pollToken,
+  readAuthorization: serverAuthorizations.readAuthorization,
+  authorize: serverAuthorizations.authorize,
+  deny: serverAuthorizations.deny,
 };
 
 /** The mock with USE_MOCK=1, otherwise the server. USE_MOCK is read on every call. */

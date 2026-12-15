@@ -88,6 +88,13 @@ export async function readJsonObject(
  * request.nextUrl.origin when there is no Host header or the two do not form a URL.
  */
 export function requestOrigin(request: NextRequest): string {
-  void request;
-  throw new Error('not implemented');
+  const host = request.headers.get('host');
+  if (!host) return request.nextUrl.origin;
+  const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  const protocol = forwarded === 'https' ? 'https' : 'http';
+  try {
+    return new URL(`${protocol}://${host}`).origin;
+  } catch {
+    return request.nextUrl.origin;
+  }
 }

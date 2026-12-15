@@ -24,6 +24,11 @@ interface Attempt {
   stop?: string;
 }
 
+/** The real wait between reconnects of `daemon` and between polls of `connect`. */
+export function defaultSleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
 /** Reads the config, connects and serves `grade` messages until the server stops it. Returns 1 when it stops. */
 export async function runDaemonCommand(io: CliIo): Promise<number> {
   const config = readConfig(defaultConfigPath());
@@ -35,7 +40,7 @@ export async function runDaemonCommand(io: CliIo): Promise<number> {
     io.stderr(INVALID_CONFIG);
     return 1;
   }
-  const sleep = io.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = io.sleep ?? defaultSleep;
   const running = new Set<Promise<void>>();
   let attempt = 0;
   for (;;) {

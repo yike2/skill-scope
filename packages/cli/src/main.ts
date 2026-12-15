@@ -4,7 +4,7 @@ import { openSqliteStorage } from '@skill-scope/store';
 import { parseCliArgs, USAGE, VERSION } from './args.ts';
 import { openInBrowser } from './authorize.ts';
 import { runConnectCommand } from './connect.ts';
-import { runDaemonCommand } from './daemon.ts';
+import { defaultSleep, runDaemonCommand } from './daemon.ts';
 import { runGradeCommand } from './grade.ts';
 import { runReportCommand } from './report.ts';
 import { terminalInput } from './terminal.ts';
@@ -25,10 +25,6 @@ export interface CliIo {
   now?: () => number;
   /** Tests only: how long `daemon` waits for a server ping before it reconnects. Default 70_000. */
   pingTimeoutMs?: number;
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
 /** The error's string `code`, else its cause's string `code`, else `unknown`. Never the message. */
