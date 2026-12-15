@@ -1,23 +1,21 @@
 import type { Report } from '@skill-scope/report';
-import { ArrowRightIcon, SearchIcon } from 'lucide-react';
+import { ArrowRightIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { GRADING_DEFAULTS } from '../src/grading-options.ts';
-import { INSTALL_COMMAND } from '../src/install-command.ts';
+import { DEFAULT_MAX_COST_USD, GRADING_DEFAULTS } from '../src/grading-options.ts';
+import { INSTALL_COMMAND, NODE_VERSION } from '../src/install-command.ts';
 import type { Label } from '../src/report-view.ts';
 import { CopyBlock } from './copy-block.tsx';
 import { LabelBadge } from './label-badge.tsx';
 import { ReportList } from './report-list.tsx';
-import { Button } from './ui/button.tsx';
+import { Actions, CONTENT, SiteHeader } from './site-header.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 
 const GITHUB = 'https://github.com/yike2/skill-scope';
-const CONTENT = 'mx-auto w-full max-w-5xl px-4 md:px-8';
 const SECTION = `${CONTENT} flex flex-col gap-4 border-t py-12 md:py-16`;
 const TERM = 'text-xs text-muted-foreground';
 
-// The CLI's default cost cap, DEFAULT_MAX_COST_USD in packages/cli/src/args.ts (LAND-14 checks it).
-const DEFAULT_COST_CAP = '$5';
+const DEFAULT_COST_CAP = `$${DEFAULT_MAX_COST_USD}`;
 const { days, limit, skipChangedWithinMinutes } = GRADING_DEFAULTS;
 
 const STATS: { number: string; line: string }[] = [
@@ -131,7 +129,7 @@ const STEPS: { title: string; text: string; copyLabel: string; note: string }[] 
     title: 'Install the CLI',
     text: INSTALL_COMMAND,
     copyLabel: 'Copy install command',
-    note: 'Needs Node 22.22.2 or later and Claude Code.',
+    note: `Needs Node ${NODE_VERSION} or later and Claude Code.`,
   },
   {
     title: 'Grade recent Sessions on your machine',
@@ -157,36 +155,6 @@ function NumberedHeading({ number, title }: { number: string; title: string }): 
   );
 }
 
-// Log in and Register without the login cookie; Open Evaluation Results with it.
-function Actions({ loggedIn, size }: { loggedIn: boolean; size: 'sm' | 'default' }): ReactNode {
-  if (loggedIn) {
-    return (
-      <Button size={size} asChild>
-        <Link href="/results">Open Evaluation Results</Link>
-      </Button>
-    );
-  }
-  return size === 'sm' ? (
-    <>
-      <Button variant="ghost" size="sm" asChild>
-        <Link href="/login">Log in</Link>
-      </Button>
-      <Button size="sm" asChild>
-        <Link href="/register">Register</Link>
-      </Button>
-    </>
-  ) : (
-    <>
-      <Button asChild>
-        <Link href="/register">Register</Link>
-      </Button>
-      <Button variant="outline" asChild>
-        <Link href="/login">Log in</Link>
-      </Button>
-    </>
-  );
-}
-
 // The public landing page at / (docs/tech/web.md 1.7, web-design skill section 18). The product
 // picture is the real ReportList over the mock Report, made inert so nothing in it can be used.
 export function LandingPage({
@@ -198,28 +166,19 @@ export function LandingPage({
 }): ReactNode {
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="h-14 border-b">
-        <div className={`${CONTENT} flex h-full items-center justify-between gap-2`}>
-          <div className="flex items-center gap-2">
-            <SearchIcon aria-hidden className="text-primary" />
-            <span className="font-mono font-semibold">Skill Scope</span>
-          </div>
-          <nav aria-label="Page" className="hidden items-center gap-6 lg:flex">
-            {ANCHORS.map(([text, href]) => (
-              <a
-                key={href}
-                href={href}
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {text}
-              </a>
-            ))}
-          </nav>
-          <div className="flex items-center gap-2">
-            <Actions loggedIn={loggedIn} size="sm" />
-          </div>
-        </div>
-      </header>
+      <SiteHeader loggedIn={loggedIn}>
+        <nav aria-label="Page" className="hidden items-center gap-6 lg:flex">
+          {ANCHORS.map(([text, href]) => (
+            <a
+              key={href}
+              href={href}
+              className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {text}
+            </a>
+          ))}
+        </nav>
+      </SiteHeader>
       <main className="flex-1">
         <section className={`${CONTENT} flex flex-col gap-4 pt-12 pb-8 md:pt-20`}>
           <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">
@@ -410,9 +369,14 @@ export function LandingPage({
       <footer className="border-t py-6 text-sm text-muted-foreground">
         <div className={`${CONTENT} flex items-center justify-between gap-4`}>
           <span className="font-mono">Skill Scope</span>
-          <a href={GITHUB} className="underline-offset-4 hover:underline">
-            GitHub
-          </a>
+          <div className="flex items-center gap-4">
+            <Link href="/docs" className="underline-offset-4 hover:underline">
+              Docs
+            </Link>
+            <a href={GITHUB} className="underline-offset-4 hover:underline">
+              GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </div>

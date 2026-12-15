@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { ListIcon, LogOutIcon, SearchIcon, ServerIcon } from 'lucide-react';
+import { BookOpenIcon, ListIcon, LogOutIcon, SearchIcon, ServerIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -52,7 +52,7 @@ function HomeLink({ className }: { className: string }): ReactNode {
 }
 
 // The app shell of the signed-in pages (web-design skill, rule 7): the sidebar with the product
-// name (a link to /), Evaluation Results and Runtimes, the theme switch, the user's email and Log out.
+// name (a link to /), Evaluation Results, Runtimes and Docs, the theme switch, the user's email and Log out.
 // The email is React text.
 export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const router = useRouter();
@@ -118,6 +118,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
                   <Link href="/runtimes" aria-current={runtimesActive ? 'page' : undefined}>
                     <ServerIcon aria-hidden />
                     <span>Runtimes</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild className="text-muted-foreground">
+                  <Link href="/docs">
+                    <BookOpenIcon aria-hidden />
+                    <span>Docs</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
