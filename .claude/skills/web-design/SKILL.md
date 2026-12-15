@@ -9,7 +9,7 @@ description: UI design rules for Skill Scope's web app (apps/web): light and dar
 
 Applies to `apps/web/app/**` and `apps/web/components/**`. Where this skill differs from `CLAUDE.md`, `docs/dev/security.md` or `docs/tech/web.md`, those win. Sources and licenses are in [LICENSES.md](LICENSES.md).
 
-Lucian UX/UI (`.claude/skills/lucian-uxui/`, a copy of the upstream skill from commit `36f9a57`) is a source of ideas only. Search it for an element whose look or motion fits, then build that idea with the components in `components/ui/`, Tailwind and the tokens of section 3. Nothing of an element is copied: not its CSS, `.uNNN` selectors, `--ux-*` tokens, palette, Pretendard font, markup or script, so no Lucian license comment is added. Where its `SKILL.md` or `references/porting.md` says otherwise (porting CSS verbatim, preferring its elements, its tokens and fonts), this skill wins. Name the element ids that inspired a change in the PR summary.
+Lucian UX/UI (`.claude/skills/lucian-uxui/`, a copy of the upstream skill from commit `36f9a57`) is a source of ideas only. Search it for an element whose look or motion fits, then build that idea with the components in `components/ui/`, Tailwind and the tokens of section 3. Nothing of an element is copied: not its CSS, `.uNNN` selectors, `--ux-*` tokens, palette, Pretendard font, markup or script, so no Lucian license comment is added. Name the element ids that inspired a change in the PR summary.
 
 ## 2. Look
 
@@ -156,7 +156,7 @@ A `Card` (`rounded-lg border`, no ring or shadow).
 
 ## 12. Empty, loading and not found
 
-- Empty states use `EmptyState` (`components/empty-state.tsx`): a shadcn `Empty` with `rounded-lg border`, an icon (`EmptyMedia variant="icon"`, the icon `aria-hidden`) and one line of text, in the content area, fading in (section 22). The empty list keeps its sentence. The not-found page keeps the breadcrumb, which is its link back.
+- Empty states use `EmptyState` (`components/empty-state.tsx`): a shadcn `Empty` with `rounded-lg border`, an icon (`EmptyMedia variant="icon"`, the icon `aria-hidden`) and one line of text, in the content area. The empty list keeps its sentence. The not-found page keeps the breadcrumb, which is its link back.
 - Until a signed-in data page's first load answers it shows `PageSkeleton` (`components/page-skeleton.tsx`): `aria-hidden`, no `role="status"`, in the page wrapper a title bar and a `rounded-lg border bg-card` frame of 4 row placeholders (shadcn `Skeleton`), with no table, heading, `code` or text. When the data arrives the page's root wrapper fades in (section 22). After a failed first load the error shows and the skeleton never comes back.
 
 ## 13. Forms and the authorization page
@@ -251,6 +251,6 @@ Shown in place of text that was not uploaded (`components/not-uploaded-note.tsx`
 - Motion only on interactive elements (buttons, links, row targets, sidebar entries) or to show that something is loading or has just arrived. Static cards and text do not move on hover.
 - No endless loop except the `Skeleton` pulse while loading.
 - Animate opacity, transform or colour only, and name the transition property (`transition-colors`, `transition-transform`); no `transition-all` in our own code (generated `components/ui/` files keep theirs).
-- In use: the row chevron (section 9); `animate-fade-in` (`app/globals.css`, 200 ms opacity) on `EmptyState`, on a page's content when its data arrives and on the `/authorize` card content when it shows anything but the skeleton lines; the `Skeleton` pulse.
+- In use: the row chevron (section 9); `animate-fade-in` (`app/globals.css`, 200 ms opacity) on a page's content when its data arrives and on the `/authorize` card content when it shows anything but the skeleton lines; the `Skeleton` pulse.
 - Dialogs and sheets do not animate in or out: their `animate-in` classes have no effect, since `tw-animate-css` is not installed. Only the sheet's and the sidebar's own transitions run.
 - `app/globals.css` turns every animation and transition off under `prefers-reduced-motion: reduce`, so components add no `motion-reduce:` classes.

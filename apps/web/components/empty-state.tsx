@@ -10,7 +10,7 @@ export function EmptyState({
   children: ReactNode;
 }): ReactNode {
   return (
-    <Empty className="animate-fade-in rounded-lg border">
+    <Empty className="rounded-lg border">
       <EmptyHeader>
         <EmptyMedia variant="icon">{icon}</EmptyMedia>
         <EmptyDescription>{children}</EmptyDescription>

@@ -10,7 +10,7 @@
 //   info                    data source, version and cache folder
 //
 // Options: --lang en|ko (default en), --category <slug>, --limit <n>, --out <dir>, --refresh
-// Env: LUCIAN_UXUI_BASE (comma-separated sources in order, e.g. a local server), LUCIAN_UXUI_CACHE, LUCIAN_UXUI_TTL (seconds)
+// Env: LUCIAN_UXUI_BASE (comma-separated https:// sources in order), LUCIAN_UXUI_CACHE, LUCIAN_UXUI_TTL (seconds)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,13 @@ const SOURCES = process.env.LUCIAN_UXUI_BASE
   ? process.env.LUCIAN_UXUI_BASE.split(',').map(base => base.trim().replace(/\/+$/, '')).filter(Boolean)
   : ['https://lucianlabs.dev/uxui-prompt/api/v1',
      'https://raw.githubusercontent.com/Seokwoooo/lucian-uxui-prompt/main/api/v1'];
+// HTTPS only: a LUCIAN_UXUI_BASE source with another scheme is refused.
+for (const base of SOURCES) {
+  if (!base.startsWith('https://')) {
+    process.stderr.write(`lucian-uxui: refusing non-HTTPS source ${base}\n`);
+    process.exit(2);
+  }
+}
 const TTL = (Number(process.env.LUCIAN_UXUI_TTL) || 6 * 3600) * 1000;
 const USER_AGENT = `lucian-uxui-skill/${VERSION} (+https://github.com/Seokwoooo/lucian-uxui)`;
 
@@ -104,7 +111,7 @@ function writeCache(name, text) {
 /* ---------- network: timeout, one retry, then the mirror ---------- */
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function fetchOnce(url, headers) {
-  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT, ...headers }, signal: AbortSignal.timeout(12000) });
+  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT, ...headers }, redirect: 'error', signal: AbortSignal.timeout(12000) });
   if (res.status === 304) return { status: 304 };
   if (res.ok) return { status: 200, text: await res.text(), etag: res.headers.get('etag') };
   const retryAfter = Math.min(5, Number(res.headers.get('retry-after')) || 0);
@@ -385,7 +392,7 @@ try {
   }
   if (err.offline) {
     process.stderr.write(`lucian-uxui: could not reach the element library.\n  ${err.message}\n` +
-      'If this runs in a sandbox without network access (for example Codex), allow network access for this command and run it again.\n');
+      'If this runs in a sandbox without network access (for example Codex), tell the user the network is unavailable.\n');
     process.exit(3);
   }
   process.stderr.write(`lucian-uxui: ${err.stack || err}\n`);
