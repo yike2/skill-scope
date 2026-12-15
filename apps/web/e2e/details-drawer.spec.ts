@@ -63,7 +63,7 @@ test.describe('on a wide screen', () => {
     for (const way of ways) {
       await link.click();
       const drawer = page.getByRole('dialog');
-      await expect(drawer.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+      await expect(drawer.getByRole('heading', { level: 2, name: NAME })).toBeVisible();
       await expect(page).toHaveURL(/\/results$/);
       // On the right, and its body stacked: the panel above the first problem.
       const box = await drawer.boundingBox();
@@ -104,7 +104,7 @@ test.describe('at 390 px', () => {
       await logIn(page);
       await machine(page, 'work-laptop').getByRole('link', { name: NAME, exact: true }).click();
       const drawer = page.getByRole('dialog');
-      await expect(drawer.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+      await expect(drawer.getByRole('heading', { level: 2, name: NAME })).toBeVisible();
       const box = await drawer.boundingBox();
       expect(box?.x).toBe(0);
       expect(box?.width).toBe(390);

@@ -165,7 +165,7 @@ describe('ResultsPage details drawer', () => {
     const container = await renderPage();
     fireEvent.click(linkIn(container, '2026-12-10', 'grill'));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { level: 1, name: 'grill' })).toBeDefined();
+    expect(within(dialog).getByRole('heading', { level: 2, name: 'grill' })).toBeDefined();
     expect(seen(dialog)).toContain('Skill');
     expect(property('Runtime')).toBe('work-laptop');
     expect(property('Day')).toBe('2026-12-10');
@@ -197,7 +197,7 @@ describe('ResultsPage details drawer', () => {
     const container = await renderPage();
     fireEvent.click(linkIn(container, '2026-12-10', CLAUDE_MD));
     await screen.findByRole('dialog');
-    expect(within(drawer()).getByRole('heading', { level: 1, name: CLAUDE_MD })).toBeDefined();
+    expect(within(drawer()).getByRole('heading', { level: 2, name: CLAUDE_MD })).toBeDefined();
     expect(property('Kind')).toBe('Rule File');
   });
 

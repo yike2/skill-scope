@@ -80,7 +80,7 @@ test('E2E-01: log in, open a Skill in the drawer, then its page, with HTML shown
   // A plain click opens the drawer and stays on /results.
   const drawer = page.getByRole('dialog');
   await expect(
-    drawer.getByRole('heading', { level: 1, name: 'example-plugin:grilling' }),
+    drawer.getByRole('heading', { level: 2, name: 'example-plugin:grilling' }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/results$/);
   await expect(drawer.getByText(grillingQuote(), { exact: true })).toBeVisible();
