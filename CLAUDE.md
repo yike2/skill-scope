@@ -96,7 +96,7 @@ exceptions: Next.js builds `apps/web` (`next build`, also run in CI), and esbuil
 - **Strict TDD.** Commit the failing tests first, then the minimum implementation that makes them
   pass, then refactor. The history should read `test(...)` → `feat(...)` → `refactor(...)`.
 - Unit, integration and component tests (React Testing Library in jsdom) with Vitest; Playwright E2E for `apps/web` in `apps/web/e2e/`, run in CI and by hand.
-- To check a page by hand during development, run the web UI (e.g. `pnpm --filter @skill-scope/web dev`) and open it with the `playwright` MCP server in `.mcp.json` (headless Chromium): navigate, snapshot, screenshot, click and type. It does not replace the E2E.
+- To check a page by hand during development, run the web UI (e.g. `pnpm --filter @skill-scope/web dev`) and open it with the `playwright` MCP server in `.mcp.json`, which reaches only `http://localhost:3000` and saves its snapshots and screenshots in `.playwright-mcp/`. It does not replace the E2E.
 - Coverage minimum is 70% for lines, functions, branches and statements, enforced in
   `vitest.config.ts`; `pnpm test:unit` fails below it.
 - **Never change a test to make it pass.** If a test is wrong, fixing it is its own `test(...)`
