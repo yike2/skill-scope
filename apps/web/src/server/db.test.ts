@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDb, isForeignKeyViolation, isUniqueViolation, loggableError, query } from './db.ts';
+import { closeDb, isUniqueViolation, loggableError, query } from './db.ts';
 import { migrate, TEST_DATABASE_URL, testDatabaseInCi, usePostgres } from './test-db.ts';
 
 // The exact message, so it can hold no URL.
@@ -77,20 +77,6 @@ describe('unit (no DB)', () => {
       expect(inspect(notAnError, { depth: null })).not.toContain(thrownEmail);
     }
   });
-
-  it('DB-U-06: isForeignKeyViolation is true only for SQLSTATE 23503', () => {
-    const violation = Object.assign(new Error('violates foreign key constraint'), {
-      code: '23503',
-    });
-    expect(isForeignKeyViolation({ code: '23503' })).toBe(true);
-    expect(isForeignKeyViolation(violation)).toBe(true);
-    expect(isForeignKeyViolation({ code: '23505' })).toBe(false);
-    expect(isForeignKeyViolation({ code: '22021' })).toBe(false);
-    expect(isForeignKeyViolation(null)).toBe(false);
-    expect(isForeignKeyViolation(undefined)).toBe(false);
-    expect(isForeignKeyViolation('23503')).toBe(false);
-    expect(isForeignKeyViolation(new Error('no code'))).toBe(false);
-  });
 });
 
 describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () => {
@@ -144,16 +130,23 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(rows.filter((row) => row.name.endsWith('_initial-schema'))).toHaveLength(1);
   });
 
-  it('DB-I-02: the five tables of 1.9 exist', async () => {
+  it('DB-I-02: the five tables, the active_runtimes view and runtimes.revoked_at of 1.9 exist', async () => {
     for (const table of [
       'users',
       'runtimes',
       'grading_requests',
       'grade_outputs',
       'authorization_requests',
+      'active_runtimes',
     ]) {
       expect(await tableExists(table), table).toBe(true);
     }
+    const columns = await query<{ data_type: string }>(
+      'SELECT data_type FROM information_schema.columns ' +
+        "WHERE table_schema = current_schema() AND table_name = 'runtimes' " +
+        "AND column_name = 'revoked_at'",
+    );
+    expect(columns).toEqual([{ data_type: 'timestamp with time zone' }]);
   });
 
   it('DB-I-03: users.email is unique', async () => {
@@ -283,7 +276,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
         [userId, `db-i-08-${randomUUID()}`, randomUUID(), '{}'],
       ),
     );
-    expect(isForeignKeyViolation(error)).toBe(true);
+    expect((error as { code?: unknown }).code).toBe('23503');
     expect(isUniqueViolation(error)).toBe(false);
   });
 });
