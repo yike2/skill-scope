@@ -1,4 +1,4 @@
-import { grade } from '@skill-scope/grader';
+import { grade, pickDefaultModel } from '@skill-scope/grader';
 import type { GradeOptions, GradeOutput } from '@skill-scope/grader';
 import { listClaudeCodeSessions, readClaudeCodeSession } from '@skill-scope/session-reader';
 import type { ListedSession, Session, Warning } from '@skill-scope/session-reader';
@@ -66,8 +66,11 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
     listSessions = () => listClaudeCodeSessions(),
     readSession = readClaudeCodeSession,
     gradeSession = grade,
+    pickModel = () => pickDefaultModel(),
   } = options;
-  if (model === undefined) throw new Error('not implemented');
+  // Absent model: picked once, right before the first grade; a rejected pick rejects the run.
+  let runModel = model;
+  let picked: string | undefined;
   const listing = await listSessions();
   const selection = await selectSessions(listing.sessions, {
     isGraded: (sessionId) => storage.isGraded(sessionId),
@@ -104,9 +107,14 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
       continue;
     }
 
+    if (runModel === undefined) {
+      picked = await pickModel();
+      runModel = picked;
+    }
+
     let output: GradeOutput;
     try {
-      output = await gradeSession(session, { model, onNoCost });
+      output = await gradeSession(session, { model: runModel, onNoCost });
     } catch {
       failed.push({ sessionId, path, reason: 'grade_failed' });
       continue;
@@ -128,6 +136,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
     estimatedCostUsd: spent,
     answersWithoutCost,
     warnings: [...listing.warnings, ...selection.warnings],
+    ...(picked === undefined ? {} : { model: picked }),
   };
 }
 

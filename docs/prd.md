@@ -35,7 +35,7 @@ As a Skill author who codes with Claude Code every day, I want to connect my mac
 - [ ] A session whose log changed in the last 30 minutes is skipped in that run, because it may still be in use; I can change this time.
 - [ ] No session is graded twice.
 - [ ] Skill Scope adds nothing to the agent, so the agent is no slower after installation.
-- [ ] On the web page I choose the connected machine, the model and the limits, start grading, and see whether it is waiting, running, done or failed.
+- [ ] On the web page I choose the connected machine, the model (haiku by default) and the limits, start grading, and see whether it is waiting, running, done or failed.
 - [ ] When grading started on the web page ends, its results, and those of earlier grading I started from the command line, appear on the web page without further action from me.
 
 **US2 · Code and conversations never leak**
@@ -52,7 +52,7 @@ As someone who writes skills, subagents or rule files, I want to see an evaluati
 
 **US4 · Controlled spending**
 As a Skill author, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
-- [ ] It works with a single configured model.
+- [ ] Grading uses haiku by default, or sonnet when haiku is not available to my Claude Code, and stops with a clear message when neither is; I can choose another model for a run, which is then used without fallback.
 - [ ] I can set a spending cap for each grading run and see its estimated cost, per run and per Session.
 
 ## 4. Success Metrics

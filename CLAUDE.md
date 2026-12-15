@@ -45,7 +45,7 @@ pnpm test:unit           # vitest run --coverage, from the root
 pnpm audit --audit-level high
 pnpm benchmark           # Grader benchmark over packages/benchmark/set; calls the model, only when the user asks
 pnpm fixtures-db         # builds .mcp-fixtures.db from the Session Reader fixtures for the fixtures-db MCP server
-pnpm skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
+pnpm skill-scope grade                  # grades recent Sessions into ~/.skill-scope/skill-scope.db; haiku by default; calls the model
 pnpm skill-scope report                 # prints the Evaluation Results in ~/.skill-scope/skill-scope.db as Markdown
 pnpm skill-scope connect --server <url>  # authorizes this machine in the browser (or reads a token with --with-token or from stdin) and saves it in ~/.skill-scope/config.json
 pnpm skill-scope daemon                  # stays connected to the server; grades and uploads when a run is started on the web page; calls the model

@@ -21,7 +21,7 @@ Needs Node 22.22.2 or later and the [Claude Code](https://docs.claude.com/en/doc
 
 ```sh
 npm install -g https://github.com/yike2/skill-scope/releases/download/v0.1.0/skill-scope-0.1.0.tgz
-skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/skill-scope.db; calls the model
+skill-scope grade                  # grades recent Sessions into ~/.skill-scope/skill-scope.db; haiku by default; calls the model
 skill-scope report                 # prints the Evaluation Results as Markdown
 ```
 
@@ -94,7 +94,7 @@ Requires Node 22 (`.nvmrc`), pnpm 9.15.9 and [Gitleaks](https://github.com/gitle
 
 ```sh
 pnpm install
-pnpm skill-scope grade --model sonnet   # the CLI from source
+pnpm skill-scope grade                  # the CLI from source
 pnpm skill-scope report
 pnpm --filter @skill-scope/web dev      # web UI at http://localhost:3000 (mock API)
 pnpm --filter @skill-scope/web dev:server   # against the real server; needs DATABASE_URL and AUTH_SECRET (openssl rand -base64 32)

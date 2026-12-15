@@ -2,7 +2,12 @@
 import { randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
-import type { DaemonMessage, GradingOptions, GradingRequest, ServerMessage } from '../api.ts';
+import type {
+  CheckedGradingOptions,
+  DaemonMessage,
+  GradingRequest,
+  ServerMessage,
+} from '../api.ts';
 import { checkGradingOptions } from '../grading-options.ts';
 import { requireUser } from './auth.ts';
 import { isForeignKeyViolation, isUniqueViolation, query } from './db.ts';
@@ -15,7 +20,7 @@ interface RequestRow {
   id: string;
   runtime_id: string | null;
   status: GradingRequest['status'];
-  options: Required<GradingOptions>;
+  options: CheckedGradingOptions;
   counts: GradingRequest['counts'] | null;
   error: string | null;
   created_at: Date;

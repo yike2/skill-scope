@@ -28,6 +28,10 @@ function formatSummary(run: GradingRun, maxCostUsd: number): string {
     text += `Not started ${sessions(run.notStarted.length)}, left for a later run:\n`;
     for (const s of run.notStarted) text += `- ${s.sessionId}\n`;
   }
+  if (run.model === 'haiku') text += 'Grader model: haiku.\n';
+  else if (run.model !== undefined) {
+    text += `Grader model: ${run.model} (haiku is not available to your Claude Code).\n`;
+  }
   text += `Estimated cost: ${formatUsd(run.estimatedCostUsd)} of the ${formatUsd(maxCostUsd)} cap.`;
   if (run.notStarted.length > 0) {
     text +=
@@ -60,7 +64,7 @@ export async function runGradeCommand(
   }
   try {
     const run = await runGrading({
-      model: options.model,
+      ...(options.model === undefined ? {} : { model: options.model }),
       days: options.days,
       skipChangedWithinMinutes: options.skipChangedWithinMinutes,
       limit: options.limit,

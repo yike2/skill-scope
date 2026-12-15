@@ -33,6 +33,7 @@ export const FAILED_MESSAGES = [
   'Another grading run is using this database',
   'Could not open the local store',
   'Grading failed',
+  'No model available: haiku and sonnet were refused',
   'Upload failed: server not reachable',
   'Upload failed: token refused',
   'Upload failed: unexpected answer',
@@ -65,16 +66,22 @@ function isCount(value: unknown, min: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
 }
 
-/** Exactly the four keys; model matches /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/; days ≥ 1, skipChangedWithinMinutes ≥ 0, limit ≥ 1, each a safe integer. */
+const LIMIT_KEYS = ['days', 'limit', 'skipChangedWithinMinutes'];
+
+/** Exactly the keys days, skipChangedWithinMinutes and limit, plus an optional model matching /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/; days ≥ 1, skipChangedWithinMinutes ≥ 0, limit ≥ 1, each a safe integer. */
 export function checkGradingOptions(value: unknown): GradingOptions | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const fields = value as Record<string, unknown>;
-  if (Object.keys(fields).length !== 4) return undefined;
+  const keys = Object.keys(fields)
+    .filter((key) => key !== 'model')
+    .sort();
+  if (keys.join() !== LIMIT_KEYS.join()) return undefined;
   const { model, days, skipChangedWithinMinutes, limit } = fields;
-  if (typeof model !== 'string' || !MODEL_RE.test(model)) return undefined;
   if (!isCount(days, 1) || !isCount(skipChangedWithinMinutes, 0) || !isCount(limit, 1)) {
     return undefined;
   }
+  if (!('model' in fields)) return { days, skipChangedWithinMinutes, limit };
+  if (typeof model !== 'string' || !MODEL_RE.test(model)) return undefined;
   return { model, days, skipChangedWithinMinutes, limit };
 }
 
@@ -151,8 +158,14 @@ async function grade(
           storage,
           ...io.steps,
         });
-      } catch {
-        return { failed: 'Grading failed' };
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        return {
+          failed:
+            code === 'NO_DEFAULT_MODEL'
+              ? 'No model available: haiku and sonnet were refused'
+              : 'Grading failed',
+        };
       }
       const upload = await uploadPending(storage, config);
       for (const sessionId of upload.notUploadable) {

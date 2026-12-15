@@ -16,8 +16,18 @@ export const MODEL_NOT_AVAILABLE = 'claude: model not available';
 
 /** True when stdout is a result object with `is_error: true` and `api_error_status: 404`. */
 export function isModelNotAvailable(stdout: string): boolean {
-  void stdout;
-  throw new Error('not implemented');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return false;
+  }
+  return (
+    isObj(parsed) &&
+    parsed.type === 'result' &&
+    parsed.is_error === true &&
+    parsed.api_error_status === 404
+  );
 }
 
 function isObj(value: unknown): value is Obj {
@@ -44,14 +54,14 @@ function claudeArgs(request: ModelRequest): string[] {
   ];
 }
 
-/** Runs the command without a shell, the prompt on stdin, and resolves to its stdout. */
+/** Runs the command without a shell, the prompt on stdin, and resolves to its exit code and stdout. */
 function run(
   command: string,
   args: string[],
   input: string,
   cwd: string,
   timeoutMs: number,
-): Promise<string> {
+): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
     let stdout = '';
@@ -76,8 +86,7 @@ function run(
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       if (signal !== null) reject(new Error(`claude killed by ${signal}`));
-      else if (code !== 0) reject(new Error(`claude exited with code ${String(code)}`));
-      else resolve(stdout);
+      else resolve({ code, stdout });
     });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -143,9 +152,17 @@ export async function callClaudeCli(
     throw new Error('claude could not start');
   });
   try {
-    return parseClaudeOutput(
-      await run(command, claudeArgs(request), request.prompt, dir, timeoutMs),
+    const { code, stdout } = await run(
+      command,
+      claudeArgs(request),
+      request.prompt,
+      dir,
+      timeoutMs,
     );
+    if (code === 0) return parseClaudeOutput(stdout);
+    // On a failed exit stdout is read only for the refusal signal; nothing of it is kept.
+    if (isModelNotAvailable(stdout)) throw new Error(MODEL_NOT_AVAILABLE);
+    throw new Error(`claude exited with code ${String(code)}`);
   } finally {
     // A cleanup error names the path and must not replace the call's outcome.
     await rm(dir, { recursive: true, force: true }).catch(() => {});

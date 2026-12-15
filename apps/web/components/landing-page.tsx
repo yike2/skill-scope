@@ -98,7 +98,10 @@ const FAQ: [string, string][] = [
     'Does it slow my agent down?',
     'No. Skill Scope adds nothing to the agent. It reads the Session logs only when you start grading, never on its own.',
   ],
-  ['How is grading run?', 'On your machine, with your own Claude Code and the model you choose.'],
+  [
+    'How is grading run?',
+    'On your machine, with your own Claude Code: haiku by default, or the model you choose.',
+  ],
   [
     'What does the Skill Scope server receive?',
     'Only in Runtime connected mode: the Evaluation Results. The text the Grader wrote (quotes, reasons, causes, suggestions) goes with them only if you said yes when you connected the machine; the default is no. Raw Sessions and code are not sent.',
@@ -132,7 +135,7 @@ const STEPS: { title: string; text: string; copyLabel: string; note: string }[] 
   },
   {
     title: 'Grade recent Sessions on your machine',
-    text: 'skill-scope grade --model sonnet',
+    text: 'skill-scope grade',
     copyLabel: 'Copy grade command',
     note: `Grades up to ${limit} Sessions from the last ${days} days, skipping any changed in the last ${skipChangedWithinMinutes} minutes.`,
   },

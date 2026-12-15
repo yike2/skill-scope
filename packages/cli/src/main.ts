@@ -94,6 +94,12 @@ export async function main(args: string[], rawIo: CliIo): Promise<number> {
       storage.close();
     }
   } catch (error) {
+    if (errorCode(error) === 'NO_DEFAULT_MODEL') {
+      io.stderr(
+        'skill-scope: neither haiku nor sonnet is available to your Claude Code; choose a model with --model\n',
+      );
+      return 1;
+    }
     io.stderr(`skill-scope: ${parsed.kind} failed (${errorCode(error)})\n`);
     return 1;
   }
