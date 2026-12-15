@@ -1,6 +1,7 @@
 'use client';
 
 import { buildReport } from '@skill-scope/report';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { dayParam, nameClashes, reportTree } from '../src/report-tree.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
@@ -8,6 +9,8 @@ import type { ObjectKind } from '../src/report-view.ts';
 import { improvePrompt } from '../src/improve-prompt.ts';
 import { CopyPromptButton } from './copy-prompt-button.tsx';
 import { DeleteResultsDialog } from './delete-results-dialog.tsx';
+import { DetailsDrawer } from './details-drawer.tsx';
+import type { OpenObject } from './details-drawer.tsx';
 import { MachineName, machineText } from './machine-name.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
@@ -24,16 +27,22 @@ function targetOf(kind: ObjectKind, name: string) {
   return kind === 'rule_file' ? { kind: 'rule_file' as const, path: name } : { kind, name };
 }
 
+type Open = (object: OpenObject, link: HTMLAnchorElement) => void;
+
 function Day({
   machine,
   machineName,
+  clash,
   day,
   onDeleted,
+  onOpen,
 }: {
   machine: MachineNode;
   machineName: string;
+  clash: boolean;
   day: DayNode;
   onDeleted: () => void;
+  onOpen: Open;
 }) {
   return (
     <details open className="relative border-t first:border-t-0">
@@ -58,6 +67,7 @@ function Day({
         <ReportList
           report={day.report}
           linkParam={dayParam(machine, day)}
+          onRowOpen={(row, link) => onOpen({ ...row, machine, day, clash }, link)}
           rowPrompt={({ kind, name }) => (
             <CopyPromptButton
               iconOnly
@@ -84,10 +94,12 @@ function Machine({
   machine,
   clash,
   onDeleted,
+  onOpen,
 }: {
   machine: MachineNode;
   clash: boolean;
   onDeleted: () => void;
+  onOpen: Open;
 }) {
   const machineName = machineText(machine.runtime, clash);
   return (
@@ -121,8 +133,10 @@ function Machine({
               key={day.day}
               machine={machine}
               machineName={machineName}
+              clash={clash}
               day={day}
               onDeleted={onDeleted}
+              onOpen={onOpen}
             />
           ))}
         </div>
@@ -134,6 +148,13 @@ function Machine({
 // The Evaluation Results tree: machine → day → table (docs/tech/web.md 1.7, web-design 20).
 export function ResultsPage(): ReactNode {
   const { uploads, failed, reload } = useUploads();
+  const [opened, setOpened] = useState<OpenObject | null>(null);
+  const nameLink = useRef<HTMLAnchorElement | null>(null);
+
+  function open(object: OpenObject, link: HTMLAnchorElement) {
+    nameLink.current = link;
+    setOpened(object);
+  }
 
   if (uploads === null && !failed) return <PageSkeleton />;
   const tree = uploads === null ? [] : reportTree(uploads);
@@ -153,9 +174,11 @@ export function ResultsPage(): ReactNode {
               machine={machine}
               clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
               onDeleted={reload}
+              onOpen={open}
             />
           ))}
           <ResultsNav />
+          <DetailsDrawer open={opened} onClose={() => setOpened(null)} returnFocus={nameLink} />
         </>
       )}
     </div>

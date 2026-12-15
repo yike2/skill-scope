@@ -21,6 +21,7 @@ type RowOpen = (row: { kind: ObjectKind; name: string }, link: HTMLAnchorElement
 interface RowExtras {
   rowAction: RowAction | undefined;
   rowPrompt: RowAction | undefined;
+  onRowOpen: RowOpen | undefined;
 }
 
 const HEAD = 'h-9 px-4 text-xs tracking-[0.08em] text-muted-foreground uppercase';
@@ -46,13 +47,31 @@ export function ProblemCount({ n }: { n: number }): ReactNode {
 
 function ObjectRow({ row, extras }: { row: Row; extras: RowExtras }) {
   const { kind, key, href, summary } = row;
-  const { rowAction, rowPrompt } = extras;
+  const { rowAction, rowPrompt, onRowOpen } = extras;
   const fields = labelCounts(summary);
   return (
     <TableRow className="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-row-border px-4 py-2.5 hover:bg-accent md:table-row md:p-0">
       <TableCell className="min-w-0 p-0 whitespace-normal md:px-4 md:py-2.5">
         <Link
           href={href}
+          onClick={
+            onRowOpen === undefined
+              ? undefined
+              : (event) => {
+                  // Ctrl/Cmd-, Shift-, Alt- and middle clicks keep the link (a new tab or window).
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onRowOpen({ kind, name: key }, event.currentTarget);
+                }
+          }
           className="font-mono text-sm font-medium break-all underline-offset-4 group-hover:underline after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
         >
           {key}
@@ -134,6 +153,7 @@ export function ReportList({
   linkParam,
   rowAction,
   rowPrompt,
+  onRowOpen,
 }: {
   report: Report;
   /** Appended to every row link, e.g. "runtime=<id>&day=<day>". */
@@ -147,7 +167,7 @@ export function ReportList({
   onRowOpen?: RowOpen;
 }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
-  const extras: RowExtras = { rowAction, rowPrompt };
+  const extras: RowExtras = { rowAction, rowPrompt, onRowOpen };
   const query = linkParam === undefined ? '' : `?${linkParam}`;
   const more = linkParam === undefined ? '' : `&${linkParam}`;
   if (skills.length === 0 && subagents.length === 0 && ruleFiles.length === 0) {
