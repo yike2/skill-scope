@@ -170,7 +170,12 @@ function stubEntry(readyState = OPEN, sendError?: Error): StubEntry {
     setImmediate(() => callback?.(sendError));
   });
   const socket = { readyState, OPEN, send, close: vi.fn() };
-  return { socket: socket as unknown as WebSocket, sent: new Set<string>(), send };
+  return {
+    socket: socket as unknown as WebSocket,
+    sent: new Set<string>(),
+    progress: new Map(),
+    send,
+  };
 }
 
 /** Puts a stub entry into the registry under `runtimeId`; removed again in afterEach. */

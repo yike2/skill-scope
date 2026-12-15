@@ -164,7 +164,12 @@ function stubEntry(readyState: number, onClose: () => void = () => {}): StubEntr
     onClose();
   });
   const socket = { readyState, OPEN, send: vi.fn(), close };
-  return { socket: socket as unknown as WebSocket, sent: new Set<string>(), close };
+  return {
+    socket: socket as unknown as WebSocket,
+    sent: new Set<string>(),
+    progress: new Map(),
+    close,
+  };
 }
 
 /** Puts `entry` into the registry under `id`; removed again in afterEach. */
