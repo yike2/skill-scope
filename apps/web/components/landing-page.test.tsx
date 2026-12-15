@@ -710,7 +710,9 @@ describe('LandingPage', () => {
     expect(card, 'a card holding the web call to action').not.toBeNull();
     if (card === null) throw new Error('no card');
     expect(card.textContent ?? '').toContain(
-      'Register, then connect the machine from the Runtimes page and start grading there.',
+      loggedIn
+        ? 'Connect the machine from the Runtimes page and start grading there.'
+        : 'Register, then connect the machine from the Runtimes page and start grading there.',
     );
     const links = within(card as HTMLElement)
       .queryAllByRole('link')
