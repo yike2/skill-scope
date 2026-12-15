@@ -43,9 +43,10 @@ function occurrence(o: Occurrence): Partial<Occurrence> {
   };
 }
 
-// Backticks (so no Grader text can close the fence) and invisible characters (so none can hide
-// instructions from the user) as JSON escapes; they only occur inside JSON strings, which stay valid.
-const ESCAPED = /[`\p{Cf}\p{Co}\u2028\u2029]/gu;
+// Backticks (so no Grader text can close the fence) and invisible characters: DEL and the C1
+// controls, format, private-use and variation-selector characters, U+2028 and U+2029 (so none can
+// hide instructions from the user) as JSON escapes; they only occur inside JSON strings, which stay valid.
+const ESCAPED = /[`\u007f-\u009f\p{Cf}\p{Co}\p{Variation_Selector}\u2028\u2029]/gu;
 
 function escape(json: string): string {
   return json.replace(ESCAPED, (c) =>
