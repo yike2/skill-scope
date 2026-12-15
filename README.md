@@ -4,6 +4,8 @@ Skill Scope shows how your **Skills**, **Subagents** and **Rule Files** (down to
 
 Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md](GLOSSARY.md); the product requirements are in [docs/prd.md](docs/prd.md).
 
+Demo video (8 min): [deliverables/README.md](deliverables/README.md).
+
 ## Status
 
 | Works today                                                                                                                                                                                            |
@@ -89,6 +91,7 @@ Only Evaluation Results and excerpts the user approved ever reach the server. Th
 | `packages/cli` | The `skill-scope` command |
 | `packages/benchmark` | Grader benchmark over an anonymized Session set |
 | `apps/web` | Web UI and server (Next.js) |
+| `deliverables` | Links to the course deliverables (demo video) |
 
 ## Development
 
