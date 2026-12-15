@@ -19,6 +19,13 @@ function objectRows(): HTMLElement[] {
   return screen.getAllByRole('row').filter((row) => within(row).queryByRole('link') !== null);
 }
 
+/** The buttons of a row other than its label badges (which are buttons for their tooltips). */
+function rowButtons(row: HTMLElement): HTMLElement[] {
+  return within(row)
+    .queryAllByRole('button')
+    .filter((button) => button.dataset.slot !== 'badge');
+}
+
 describe('ReportList rowAction', () => {
   it('LIST-D-01: each row holds its action in the Problems cell; without rowAction no row holds a button', () => {
     const rowAction = vi.fn((row: { kind: ObjectKind; name: string }) => (
@@ -28,7 +35,7 @@ describe('ReportList rowAction', () => {
     const rows = objectRows();
     expect(rows).toHaveLength(7);
     for (const row of rows) {
-      const buttons = within(row).getAllByRole('button');
+      const buttons = rowButtons(row);
       expect(buttons).toHaveLength(1);
       // The fourth cell is Problems.
       expect(row.children[3]?.contains(buttons[0] ?? null)).toBe(true);
@@ -46,6 +53,6 @@ describe('ReportList rowAction', () => {
     unmount();
 
     render(<ReportList report={MOCK_REPORT} />);
-    for (const row of objectRows()) expect(within(row).queryAllByRole('button')).toHaveLength(0);
+    for (const row of objectRows()) expect(rowButtons(row)).toHaveLength(0);
   });
 });

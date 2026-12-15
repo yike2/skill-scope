@@ -201,6 +201,17 @@ describe('ResultsPage details drawer', () => {
     expect(property('Kind')).toBe('Rule File');
   });
 
+  it('DRAW-07: opening focuses the drawer itself, so no label badge tooltip opens (#145)', async () => {
+    const container = await renderPage();
+    fireEvent.click(linkIn(container, '2026-12-10', CLAUDE_MD));
+    await screen.findByRole('dialog');
+    expect(within(drawer()).getAllByRole('button', { name: /^followed/ }).length).toBeGreaterThan(
+      0,
+    );
+    expect(document.activeElement).toBe(drawer());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it.each(['Escape', 'the close button', 'a click outside'] as const)(
     'DRAW-04: %s closes the drawer and focus goes back to the name',
     async (way) => {
