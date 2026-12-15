@@ -1,5 +1,6 @@
 'use client';
 
+import { PageSkeleton } from '../../../components/page-skeleton.tsx';
 import { ReportList } from '../../../components/report-list.tsx';
 import { useReport } from '../../../components/use-report.ts';
 
@@ -7,9 +8,9 @@ import { useReport } from '../../../components/use-report.ts';
 export default function ResultsPage() {
   const { report, failed } = useReport();
 
-  if (report === null && !failed) return null;
+  if (report === null && !failed) return <PageSkeleton />;
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4.5 p-4 md:px-8 md:py-6">
+    <div className="mx-auto flex w-full max-w-5xl animate-fade-in flex-col gap-4.5 p-4 md:px-8 md:py-6">
       <h1 className="text-lg font-semibold">Evaluation Results</h1>
       {report === null ? (
         <p>Could not load the Evaluation Results. Try again.</p>

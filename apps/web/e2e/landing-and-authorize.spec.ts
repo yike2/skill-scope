@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, request, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { NewAuthorization, TokenPoll } from '../src/api.ts';
+import { INSTALL_COMMAND } from '../src/install-command.ts';
 import { connectFakeDaemon } from './fake-daemon.ts';
 import type { FakeDaemon } from './fake-daemon.ts';
 
@@ -81,12 +82,22 @@ async function expectNoSidewaysScroll(page: Page, where: string): Promise<void> 
   expect(pageFits, `${where}: page scroll width`).toBe(true);
 }
 
-test('E2E-04: the landing page, logged out and logged in, and a refused next', async ({ page }) => {
+test('E2E-04: the landing page, logged out and logged in, and a refused next', async ({
+  page,
+  context,
+}) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: HERO })).toBeVisible();
   const header = page.locator('header');
   await expect(header.getByRole('link', { name: 'Log in', exact: true })).toBeVisible();
   await expect(header.getByRole('link', { name: 'Register', exact: true })).toBeVisible();
+
+  // Copy install command puts the install command on the clipboard.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+  await page.getByRole('button', { name: 'Copy install command' }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(INSTALL_COMMAND);
   const figure = page.locator('figure');
   const framedSkill = figure.getByText('example-plugin:grilling', { exact: true });
   await expect(framedSkill).toBeVisible();

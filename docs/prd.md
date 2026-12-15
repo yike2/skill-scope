@@ -19,7 +19,7 @@ So whether a skill or rule works is currently a matter of gut feeling. For detai
 
 | User | Who | Cares about |
 |---|---|---|
-| **Skill author** | Writes and maintains skills, rule files and subagents, and codes with Claude Code, Codex or other agents every day | Whether what they wrote is used correctly; low setup cost and no slowdown of the agent; their code and sessions must not leak |
+| **Skill author** | Writes and maintains skills, rule files and subagents, and codes with Claude Code every day | Whether what they wrote is used correctly; low setup cost and no slowdown of the agent; their code and sessions must not leak |
 
 Each Skill author has their own account and sees only their own results. There are no teams.
 
@@ -28,9 +28,9 @@ Each Skill author has their own account and sees only their own results. There a
 ### Must
 
 **US1 · Install once, grade when I choose**
-As a Skill author who codes with Claude Code or Codex every day, I want to connect my machine once and then start grading whenever I choose, from the command line or from the web page, so that I keep working as usual and still see how my skills and rules perform.
+As a Skill author who codes with Claude Code every day, I want to connect my machine once and then start grading whenever I choose, from the command line or from the web page, so that I keep working as usual and still see how my skills and rules perform.
 - [ ] I register on the web page with an email and a password, and one command installs Skill Scope and connects my machine: I authorize it on a web page the command opens, or create a token for it on the web page and give it that token.
-- [ ] It finds the agents installed on my machine and their session logs without manual configuration.
+- [ ] It finds my Claude Code session logs without manual configuration.
 - [ ] One command, or one button on the web page, grades my recent sessions, newest first: by default those from the last 7 days, at most 20 per run; I can change both limits.
 - [ ] A session whose log changed in the last 30 minutes is skipped in that run, because it may still be in use; I can change this time.
 - [ ] No session is graded twice.
@@ -62,7 +62,7 @@ As a Skill author, I want to choose the model used for grading and cap the spend
 | Accurate evaluation results: agree with human judgment | Compare against human-labeled results |
 | Setup cost: steps and time from install to the first result | Run the install flow in a clean environment |
 | Grading cost: estimated cost per Session | Estimated cost per Session in the local store (`skill-scope report`) |
-| Session Reader coverage: every first-batch Session Reader reads real logs correctly | Per-agent tests |
+| Session Reader coverage: the Claude Code Session Reader reads real logs correctly | Tests against real Claude Code logs |
 
 ## 5. Architecture and Technical Constraints
 
@@ -75,10 +75,10 @@ As a Skill author, I want to choose the model used for grading and cap the spend
 - Grading is started by hand, from the CLI or from the web page, and starting it is the user's consent to grade the selected sessions; the daemon never starts grading on its own. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
 - Each graded session's id is recorded so that it is never graded twice. That record and the evaluation results are kept through a storage interface (has this session been graded; save its evaluation results, which marks it graded).
 - The tech stack is TypeScript throughout.
-- Multiple agents: the Session Reader interface is open. The first batch supports Claude Code, Codex, Antigravity, DeepSeek Harness and WorkBuddy; other agents plug in later through the same interface.
-- External dependencies: each agent's local log format and log location. These are not committed public interfaces and can change at any time.
+- Agents: Skill Scope reads Claude Code Sessions only.
+- External dependencies: Claude Code's local log format and log location. These are not committed public interfaces and can change at any time.
 - Deployment: the server is self-hosted on a VPS with Docker Compose, behind the server's Caddy edge proxy; details in `docs/dev/deploy.md`.
-- Risks: the biggest risk is Session Readers whose log formats have not yet been verified on a real install.
+- Risks: the biggest risk is a change in Claude Code's log format that the Session Reader does not handle yet.
 
 ## 6. Scope
 

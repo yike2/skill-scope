@@ -4,8 +4,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { labelCounts } from '../src/report-view.ts';
 import type { Summary } from '../src/report-view.ts';
+import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 interface Row {
@@ -67,7 +67,10 @@ function ObjectRow({ row }: { row: Row }) {
       <TableCell className="col-start-2 row-start-1 p-0 text-right md:px-4">
         <span className="inline-flex items-center gap-2">
           <ProblemCount n={summary.problems.length} />
-          <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
+          <ChevronRightIcon
+            aria-hidden
+            className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-focus-within:translate-x-0.5"
+          />
         </span>
       </TableCell>
     </TableRow>
@@ -109,16 +112,9 @@ export function ReportList({ report }: { report: Report }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
   if (skills.length === 0 && subagents.length === 0 && ruleFiles.length === 0) {
     return (
-      <Empty className="rounded-lg border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <InboxIcon aria-hidden />
-          </EmptyMedia>
-          <EmptyDescription>
-            No Evaluation Results yet. They appear after the first grading run.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <EmptyState icon={<InboxIcon aria-hidden />}>
+        No Evaluation Results yet. They appear after the first grading run.
+      </EmptyState>
     );
   }
   return (
