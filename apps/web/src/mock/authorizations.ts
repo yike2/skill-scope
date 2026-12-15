@@ -10,8 +10,8 @@ import type {
   User,
 } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
-import { drawUserCode, EXPIRES_IN, INTERVAL } from '../server/authorizations.ts';
 import { requestOrigin } from '../server/http.ts';
+import { drawUserCode, EXPIRES_IN, INTERVAL } from '../user-code-draw.ts';
 import { normaliseUserCode } from '../user-code.ts';
 import { badRequest, inProduction, notFound, readObject, requireUser } from './auth.ts';
 

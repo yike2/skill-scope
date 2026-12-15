@@ -1,5 +1,5 @@
 // Browser authorization over Postgres (docs/tech/web.md 1.3).
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
 import type {
@@ -10,14 +10,16 @@ import type {
   User,
 } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
-import { USER_CODE_ALPHABET, normaliseUserCode } from '../user-code.ts';
+import { drawUserCode, EXPIRES_IN, INTERVAL } from '../user-code-draw.ts';
+import { normaliseUserCode } from '../user-code.ts';
 import { requireUser } from './auth.ts';
 import { query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, requestOrigin } from './http.ts';
 import { newToken, tokenHash } from './runtimes.ts';
 
-export const EXPIRES_IN = 600; // seconds
-export const INTERVAL = 5; // seconds
+// Also exported from here for the server's tests.
+export { drawUserCode };
+
 const MAX_DRAWS = 10;
 
 interface RequestRow {
@@ -30,15 +32,6 @@ interface RequestRow {
 }
 
 const ROW_COLUMNS = 'user_code, name, status, user_id, expires_at, expires_at <= now() AS expired';
-
-/** 8 letters of USER_CODE_ALPHABET drawn with randomInt, as XXXX-XXXX. Shared with the mock. */
-export function drawUserCode(): string {
-  let letters = '';
-  for (let i = 0; i < 8; i++) {
-    letters += USER_CODE_ALPHABET.charAt(randomInt(USER_CODE_ALPHABET.length));
-  }
-  return `${letters.slice(0, 4)}-${letters.slice(4)}`;
-}
 
 function notFound(): NextResponse {
   return error(404, 'not_found', 'No such authorization request');
