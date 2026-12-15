@@ -1,6 +1,6 @@
 ---
 name: web-design
-description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
+description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, motion, loading skeletons, empty states, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
 ---
 
 # Web design
@@ -9,7 +9,7 @@ description: UI design rules for Skill Scope's web app (apps/web): light and dar
 
 Applies to `apps/web/app/**` and `apps/web/components/**`. Where this skill differs from `CLAUDE.md`, `docs/dev/security.md` or `docs/tech/web.md`, those win. Sources and licenses are in [LICENSES.md](LICENSES.md).
 
-Lucian UX/UI (`.claude/skills/lucian-uxui/`, an unchanged copy of the upstream skill) is a source of ideas only. Search it for an element whose look or motion fits, then build that idea with the components in `components/ui/`, Tailwind and the tokens of section 3. Nothing of an element is copied: not its CSS, `.uNNN` selectors, `--ux-*` tokens, palette, Pretendard font, markup or script, so no Lucian license comment is added. Where its `SKILL.md` or `references/porting.md` says otherwise (porting CSS verbatim, preferring its elements, its tokens and fonts), this skill wins. Name the element ids that inspired a change in the PR summary.
+Lucian UX/UI (`.claude/skills/lucian-uxui/`, a copy of the upstream skill from commit `36f9a57`) is a source of ideas only. Search it for an element whose look or motion fits, then build that idea with the components in `components/ui/`, Tailwind and the tokens of section 3. Nothing of an element is copied: not its CSS, `.uNNN` selectors, `--ux-*` tokens, palette, Pretendard font, markup or script, so no Lucian license comment is added. Where its `SKILL.md` or `references/porting.md` says otherwise (porting CSS verbatim, preferring its elements, its tokens and fonts), this skill wins. Name the element ids that inspired a change in the PR summary.
 
 ## 2. Look
 
@@ -130,7 +130,7 @@ One shadcn `Table` in a `rounded-lg border bg-card` frame.
 - Header row: Name, Sessions, Labels, Problems. Uppercase small text (section 5), visible from `md`, `sr-only` below.
 - One `tbody` per kind, in the order Skills, Subagents, Rule Files. Its first row is the group header: `<th scope="rowgroup" colSpan={4}>` on `bg-muted`, holding the kind name in semibold and then its count in `text-muted-foreground`. A kind with no objects keeps its header and one row "None graded.".
 - Object rows are separated by `border-row-border`, with hover `bg-accent`. The whole row is the link: the name cell holds the only `Link`, stretched over the row with `after:absolute after:inset-0` on a `relative group` row. Keyboard focus shows on the stretched area, not on the `<tr>` (a box shadow does not render on table rows): the `Link` gets `focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring`.
-- The link text is just the name (`font-mono text-sm font-medium break-all`, `group-hover:underline underline-offset-4`). A `ChevronRight` icon (`aria-hidden`, `text-muted-foreground`) sits at the row's end, inside the Problems cell after the count, so the table keeps 4 columns and the row reads as a link.
+- The link text is just the name (`font-mono text-sm font-medium break-all`, `group-hover:underline underline-offset-4`). A `ChevronRight` icon (`aria-hidden`, `text-muted-foreground`, with `transition-transform group-hover:translate-x-0.5 group-focus-within:translate-x-0.5`) sits at the row's end, inside the Problems cell after the count, so the table keeps 4 columns and the row reads as a link.
 - Sessions cell: the number (`tabular-nums text-muted-foreground`).
 - Labels cell: one badge per label count, or a `text-faint` "—" when no label count is left, e.g. an object with only `cannot_judge` or only a Grader failure.
 - Problems cell: above zero, "1 problem" or "N problems" in `text-destructive font-semibold`. At zero, a `text-faint` "—" with an `sr-only` "No problems".
@@ -154,22 +154,23 @@ A `Card` (`rounded-lg border`, no ring or shadow).
 - Each Session follows, separated by `border-t border-row-border`: a line with "Session <full id>" (`font-mono text-xs text-muted-foreground break-all`) and its label badges without counts; then the reason (`leading-relaxed`); then a `dl` with terms 130 px wide (one column below `md`): "Likely cause" with the cause, and "Suggested change" with the change followed by a `text-muted-foreground` "Why: <reason>".
 - The full Session id is shown, never shortened, because it is how a result is traced back to a Session.
 
-## 12. Empty and not found
+## 12. Empty, loading and not found
 
-shadcn `Empty` (`rounded-lg`) with an icon (`EmptyMedia variant="icon"`) and one line of text, in the content area. The empty list keeps its sentence. The not-found page keeps the breadcrumb, which is its link back.
+- Empty states use `EmptyState` (`components/empty-state.tsx`): a shadcn `Empty` with `rounded-lg border`, an icon (`EmptyMedia variant="icon"`, the icon `aria-hidden`) and one line of text, in the content area, fading in (section 22). The empty list keeps its sentence. The not-found page keeps the breadcrumb, which is its link back.
+- Until a signed-in data page's first load answers it shows `PageSkeleton` (`components/page-skeleton.tsx`): `aria-hidden`, no `role="status"`, in the page wrapper a title bar and a `rounded-lg border bg-card` frame of 4 row placeholders (shadcn `Skeleton`), with no table, heading, `code` or text. When the data arrives the page's root wrapper fades in (section 22). After a failed first load the error shows and the skeleton never comes back.
 
 ## 13. Forms and the authorization page
 
 A centred `Card` `max-w-sm` with the product name above it (`font-mono`). `FieldGroup` + `Field` + `FieldLabel` + `Input`; the error message in a `role="alert"` paragraph in `text-destructive`; the email input has `spellCheck={false}` and `autoComplete`. The submit button is the default (green) `Button`, disabled while the request runs.
 
-`/authorize` uses the same centred card. The Runtime name and the code sit in a `dl` (`dt` in `text-xs text-muted-foreground`); the name has `break-all`, so a 100-character name with no spaces fits 390 px, and the code is in `font-mono`. The warning is a `text-muted-foreground` paragraph. Authorize is the default `Button` and Deny `variant="outline"`, both disabled while a request runs. State messages are plain paragraphs; errors are in `role="alert"`.
+`/authorize` uses the same centred card. The Runtime name and the code sit in a `dl` (`dt` in `text-xs text-muted-foreground`); the name has `break-all`, so a 100-character name with no spaces fits 390 px, and the code is in `font-mono`. The warning is a `text-muted-foreground` paragraph. Authorize is the default `Button` and Deny `variant="outline"`, both disabled while a request runs. State messages are plain paragraphs; errors are in `role="alert"`. While the request loads, the card holds three `Skeleton` lines in an `aria-hidden` element (no `role="status"`), and the card's content fades in when it shows anything but the skeleton lines (section 22).
 
 No theme switch on these pages or on the landing page (`/`).
 
 ## 14. Components
 
 - Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
-- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `Empty`; forms `Field`, `Input` and `Button`; dialogs `Dialog`; side panels `Sheet`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
+- Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; options `ToggleGroup`; empty states `EmptyState` (over `Empty`); loading `PageSkeleton` (over `Skeleton`); forms `Field`, `Input` and `Button`; dialogs `Dialog`; side panels `Sheet`; confirmations `AlertDialog`; a choice from a short fixed list `NativeSelect`.
 - Two generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`. If the CLI regenerates them, carry these edits over.
 - On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
 - Built-in variants come before custom classes.
@@ -191,12 +192,13 @@ Glossary terms (`GLOSSARY.md`) keep their capitals. Headings and buttons use sen
 Before a UI change is done:
 
 - Check the changed files against the Rules section of [web-interface-guidelines.md](web-interface-guidelines.md). Items skipped on purpose:
-  - images, media and animation (the app has none);
+  - images and media (the app has none);
   - language detection (English only);
   - font preloading (`@fontsource` serves the fonts from the app);
   - the skip link (three sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
 - Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open, and `/history` with the details panel open, and as `no-consent@example.com` a detail page and the `/history` panel with the section 21 note.
+- With `prefers-reduced-motion: reduce` emulated in DevTools, nothing moves and every page ends in its final state; check the loading skeleton in dark too.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
 
@@ -216,7 +218,7 @@ The public page at `/` (`components/landing-page.tsx`), outside the app shell.
 
 The signed-in page at `/runtimes` (`components/runtimes-page.tsx`). Table frame, header row, row borders and the mobile stacking rule are as in section 9, forms and `role="alert"` errors as in section 13, and every name, option and error is plain text (section 15). What is new:
 
-- Layout: the `h1` row as `flex items-center justify-between gap-4`, with "Create Runtime" (`Button size="sm"`, `PlusIcon` as `data-icon`) on the right; then two `section`s, "Runtimes" and "Grading requests", each with an `h2` in the uppercase header style (section 5). Nothing renders before the first load answers; when it fails, the `h1` row and the `role="alert"` message show, with no tables.
+- Layout: the `h1` row as `flex items-center justify-between gap-4`, with "Create Runtime" (`Button size="sm"`, `PlusIcon` as `data-icon`) on the right; then two `section`s, "Runtimes" and "Grading requests", each with an `h2` in the uppercase header style (section 5). Before the first load answers only the page skeleton (section 12) shows; when it fails, the `h1` row and the `role="alert"` message show, with no tables.
 - Tables: as section 9, but rows are not links (no hover, no chevron). Below `md` a Runtime row shows the name and status, then the times, each after a `text-muted-foreground` label ("Created", "Last upload") hidden from `md` up, then the buttons; a request row shows the status and time, then the Runtime and options, then the result. A request whose Runtime is gone shows "Revoked Runtime" in `text-muted-foreground`. From `md` up the request's Runtime cell has `min-w-36`, so a short name does not break inside a word, and its start time stays on one line (`whitespace-nowrap`).
 - Status badges: online `good`, offline `neutral`; request `done` `good`, `failed` `bad`, `waiting` and `running` `neutral`; the text is the status in lower case.
 - Times: `<time>` in `text-muted-foreground tabular-nums`; "Never" for no upload. A request with no result yet shows a `text-faint` "—" with an `sr-only` "None yet".
@@ -229,7 +231,7 @@ The signed-in page at `/runtimes` (`components/runtimes-page.tsx`). Table frame,
 
 The signed-in page at `/history` (`components/history-page.tsx`). Table frame, header row, row borders, the stretched row target, its focus ring, the chevron and the mobile stacking rule are as in section 9; cards, the quote `pre` and the cause and suggestion `dl` as in section 11; the empty state as in section 12; status badges, times and "Revoked Runtime" as in section 19; every value is plain text (section 15). What is new:
 
-- Layout: the `h1` "Upload history" with a `text-muted-foreground` note under it (each row holds everything uploaded for one Session; raw Sessions and code are never uploaded); when there is at least one upload, a paragraph under the note gives the total estimated cost ("Estimated cost of these Sessions: $0.78. It is the API price of the tokens; with a Claude subscription it is not money charged.", the amount in `tabular-nums`); then the table, the empty state or the `role="alert"` message. Nothing renders before the load answers.
+- Layout: the `h1` "Upload history" with a `text-muted-foreground` note under it (each row holds everything uploaded for one Session; raw Sessions and code are never uploaded); when there is at least one upload, a paragraph under the note gives the total estimated cost ("Estimated cost of these Sessions: $0.78. It is the API price of the tokens; with a Claude subscription it is not money charged.", the amount in `tabular-nums`); then the table, the empty state or the `role="alert"` message. Before the load answers only the page skeleton (section 12) shows.
 - Rows: the row target is a `button type="button"` in the Session cell, holding the full Session id (`font-mono text-xs break-all`), stretched over the row as in section 9 and wrapped in a `SheetTrigger`. Status `graded` `good`, `skipped` `neutral`. Below `md` a row is a grid: the Session id button and the status badge on the first line, then one line each for the Runtime, the time and the estimated cost (the chevron at the end of the last line), each after a `text-muted-foreground` label ("Runtime", "Uploaded", "Estimated cost") hidden from `md` up. The "Estimated cost" column comes after "Uploaded", right-aligned (`text-right`, its header too) in `tabular-nums`; a skipped Session shows `$0.00`.
 - Panel: `Sheet` with `side="right"`; `SheetContent` gets `className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"` (the width classes carry the shipped `data-[side=right]` variant, or the shipped ones win), so it is full width below `sm` and at most 576 px from `sm`. `SheetHeader` gets `pr-12`, so a long id never runs under the close button; `SheetTitle` is "Session" plus the id in `font-mono break-all`; `SheetDescription` names the Runtime ("a revoked Runtime" for `null`) and the upload time. `sheet.tsx` is used as shadcn ships it, including its shadow, like the sidebar's mobile sheet.
 - Panel body (`components/upload-details.tsx`): a skipped Session shows why in one sentence. A graded one starts with the section 21 note when any result or instruction has no uploaded text (an empty reason), then shows a 130 px `dl` with Grader model, Prompt version, Usage (one line per model) and Estimated cost; then per kind an `h3` in the uppercase header style (section 5), only for kinds with results; one section 11 card per object, its `h4` the name or path in `font-mono text-sm font-medium break-all`. Label rows (Invocation, Execution, Adherence) sit in a `dl` with 90 px terms; the Content hash (on a Rule File, `font-mono break-all`), Likely cause, Suggested change, Cannot judge because, Grader failure and Evidence (paths as text in `font-mono text-xs break-all`, or "none") rows in the section 11 130 px `dl`. Rule File instructions are separated by `border-t border-row-border`. `cannot_judge` shows as a neutral "cannot judge" badge. An object without a quote shows no quote line (unlike section 11); an empty reason and an empty quote are not rendered.
@@ -243,3 +245,12 @@ Shown in place of text that was not uploaded (`components/not-uploaded-note.tsx`
 - The prompt preview and button on one row (`flex min-w-0 items-center gap-3`): the prompt in a `code` as in section 19 but with `min-w-0 flex-1 truncate` instead of `break-all`, so it stays on one cut line at any width; then "Copy prompt" `variant="outline" size="sm"` (`shrink-0`) with `CopyIcon` as `data-icon`.
 - The copied note under it in `text-muted-foreground` with `aria-live="polite"`.
 - The prompt is fixed plain text with nothing from the upload in it (section 15).
+
+## 22. Motion
+
+- Motion only on interactive elements (buttons, links, row targets, sidebar entries) or to show that something is loading or has just arrived. Static cards and text do not move on hover.
+- No endless loop except the `Skeleton` pulse while loading.
+- Animate opacity, transform or colour only, and name the transition property (`transition-colors`, `transition-transform`); no `transition-all` in our own code (generated `components/ui/` files keep theirs).
+- In use: the row chevron (section 9); `animate-fade-in` (`app/globals.css`, 200 ms opacity) on `EmptyState`, on a page's content when its data arrives and on the `/authorize` card content when it shows anything but the skeleton lines; the `Skeleton` pulse.
+- Dialogs and sheets do not animate in or out: their `animate-in` classes have no effect, since `tw-animate-css` is not installed. Only the sheet's and the sidebar's own transitions run.
+- `app/globals.css` turns every animation and transition off under `prefers-reduced-motion: reduce`, so components add no `motion-reduce:` classes.

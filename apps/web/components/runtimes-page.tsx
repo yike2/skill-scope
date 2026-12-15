@@ -7,8 +7,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { GradingRequest, Runtime } from '../src/api.ts';
 import { CreateRuntimeDialog } from './create-runtime-dialog.tsx';
+import { EmptyState } from './empty-state.tsx';
 import { GradingDialog } from './grading-dialog.tsx';
 import { LocalTime } from './local-time.tsx';
+import { PageSkeleton } from './page-skeleton.tsx';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,7 +22,6 @@ import {
 } from './ui/alert-dialog.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 export const POLL_MS = 3000;
@@ -125,22 +126,13 @@ function RevokeButton({ runtime, onRevoked }: { runtime: Runtime; onRevoked: () 
   );
 }
 
-function EmptyLine({ text }: { text: string }) {
-  return (
-    <Empty className="rounded-lg border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <InboxIcon aria-hidden />
-        </EmptyMedia>
-        <EmptyDescription>{text}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
-
 function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: () => void }) {
   if (runtimes.length === 0) {
-    return <EmptyLine text="No Runtimes yet. Create one to connect a machine." />;
+    return (
+      <EmptyState icon={<InboxIcon aria-hidden />}>
+        No Runtimes yet. Create one to connect a machine.
+      </EmptyState>
+    );
   }
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
@@ -219,7 +211,8 @@ function Result({ request }: { request: GradingRequest }) {
 }
 
 function RequestsTable({ lists }: { lists: Lists }) {
-  if (lists.requests.length === 0) return <EmptyLine text="No grading requests yet." />;
+  if (lists.requests.length === 0)
+    return <EmptyState icon={<InboxIcon aria-hidden />}>No grading requests yet.</EmptyState>;
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
       <Table className="block md:table">
@@ -307,10 +300,10 @@ export function RuntimesPage(): ReactNode {
     };
   }, [load]);
 
-  if (lists === null && !failed) return null;
+  if (lists === null && !failed) return <PageSkeleton />;
   const reload = () => void load();
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4.5 p-4 md:px-8 md:py-6">
+    <div className="mx-auto flex w-full max-w-5xl animate-fade-in flex-col gap-4.5 p-4 md:px-8 md:py-6">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Runtimes</h1>
         <CreateRuntimeDialog onCreated={reload} />

@@ -108,6 +108,8 @@ Load the `feature` skill (`.claude/skills/feature/SKILL.md`) before building a f
 
 Load the `web-design` skill (`.claude/skills/web-design/SKILL.md`) before building, restyling or reviewing a page or component in `apps/web`. It holds the UI rules.
 
+Load `lucian-uxui` (`.claude/skills/lucian-uxui/`) only together with `web-design`, whose section 1 says how it may be used.
+
 ## Do's and don'ts
 
 Do:

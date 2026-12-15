@@ -6,10 +6,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Upload } from '../src/api.ts';
+import { EmptyState } from './empty-state.tsx';
 import { LocalTime } from './local-time.tsx';
+import { PageSkeleton } from './page-skeleton.tsx';
 import { UploadDetails } from './upload-details.tsx';
 import { Badge } from './ui/badge.tsx';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
 import {
   Sheet,
   SheetContent,
@@ -84,7 +85,10 @@ function UploadRow({ upload }: { upload: Upload }) {
             <span className={ROW_LABEL}>Estimated cost</span>{' '}
             <span className="tabular-nums">{formatUsd(estimatedCostUsd(output))}</span>
           </span>
-          <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <ChevronRightIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-focus-within:translate-x-0.5"
+          />
         </div>
       </TableCell>
     </TableRow>
@@ -118,9 +122,9 @@ export function HistoryPage(): ReactNode {
     })();
   }, [router]);
 
-  if (uploads === null && !failed) return null;
+  if (uploads === null && !failed) return <PageSkeleton />;
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4.5 p-4 md:px-8 md:py-6">
+    <div className="mx-auto flex w-full max-w-5xl animate-fade-in flex-col gap-4.5 p-4 md:px-8 md:py-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-lg font-semibold">Upload history</h1>
         <p className="text-muted-foreground">
@@ -143,16 +147,9 @@ export function HistoryPage(): ReactNode {
         </p>
       )}
       {uploads !== null && uploads.length === 0 && (
-        <Empty className="rounded-lg border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <InboxIcon aria-hidden />
-            </EmptyMedia>
-            <EmptyDescription>
-              No uploads yet. Uploads appear after the first grading run started from the web page.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyState icon={<InboxIcon aria-hidden />}>
+          No uploads yet. Uploads appear after the first grading run started from the web page.
+        </EmptyState>
       )}
       {uploads !== null && uploads.length > 0 && (
         <div className="overflow-hidden rounded-lg border bg-card">

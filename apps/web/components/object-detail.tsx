@@ -5,6 +5,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { labelCounts } from '../src/report-view.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
+import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
 import { NotUploadedNote } from './not-uploaded-note.tsx';
 import { ProblemCount } from './report-list.tsx';
@@ -17,7 +18,6 @@ import {
   BreadcrumbSeparator,
 } from './ui/breadcrumb.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from './ui/empty.tsx';
 
 const KIND_TITLES: Record<ObjectKind, string> = {
   skill: 'Skill',
@@ -174,17 +174,10 @@ export function ObjectDetail(props: {
         </BreadcrumbList>
       </Breadcrumb>
       {summary === undefined ? (
-        <Empty className="rounded-lg border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <SearchXIcon aria-hidden />
-            </EmptyMedia>
-            <EmptyDescription>
-              No Evaluation Result for this {kindTitle}.{' '}
-              <span className="font-mono break-all">{name}</span>
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyState icon={<SearchXIcon aria-hidden />}>
+          No Evaluation Result for this {kindTitle}.{' '}
+          <span className="font-mono break-all">{name}</span>
+        </EmptyState>
       ) : (
         <>
           <h1 className="text-lg font-semibold break-all">{name}</h1>
