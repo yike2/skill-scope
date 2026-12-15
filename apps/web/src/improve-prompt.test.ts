@@ -10,7 +10,7 @@ import type {
 import { buildReport } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
 import { describe, expect, it } from 'vitest';
-import { improvePrompt } from './improve-prompt.ts';
+import { hasProblems, improvePrompt } from './improve-prompt.ts';
 import type { MachineNode } from './report-tree.ts';
 
 // --- Made-up data (never Session content) ---
@@ -724,5 +724,29 @@ describe('improvePrompt: injected text stays data', () => {
     expect(parsed(text)[0]?.problems[0]?.occurrences[0]?.reason).toBe(reason);
     expect(text).toContain('the machine named "work\\u0060laptop"');
     expect(text).not.toContain('work`laptop');
+  });
+  it('PROMPT-28: hasProblems answers whether the prompt would be non-empty, without building it', () => {
+    const bad = report(graded('sess-0001', [badSkill('tdd'), skill('archify')]));
+    const good = report(graded('sess-0002', [skill('archify')]));
+    const empty = report();
+    const cases: [
+      Report[],
+      { kind: 'skill' | 'subagent' | 'rule_file'; key: string } | undefined,
+    ][] = [
+      [[bad], undefined],
+      [[good, bad], undefined],
+      [[good], undefined],
+      [[empty], undefined],
+      [[], undefined],
+      [[bad], { kind: 'skill', key: 'tdd' }],
+      [[bad], { kind: 'skill', key: 'archify' }],
+      [[bad], { kind: 'subagent', key: 'tdd' }],
+      [[bad], { kind: 'skill', key: 'unknown' }],
+    ];
+    for (const [reports, only] of cases) {
+      expect(hasProblems(reports, only)).toBe(improvePrompt(RT, reports, only) !== '');
+    }
+    expect(hasProblems([bad])).toBe(true);
+    expect(hasProblems([good])).toBe(false);
   });
 });

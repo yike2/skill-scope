@@ -116,3 +116,10 @@ export function improvePrompt(
     '```json\n' + json + '\n```\n',
   ].join('\n\n');
 }
+
+/** Whether improvePrompt would answer a prompt for these Reports, without building it. */
+export function hasProblems(reports: Report[], only?: { kind: ObjectKind; key: string }): boolean {
+  void reports;
+  void only;
+  throw new Error('not implemented');
+}

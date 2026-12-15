@@ -14,12 +14,14 @@ const NOTE_MS = 4000;
 /** A Copy prompt button and its note (web-design section 20); nothing when the prompt is ''. */
 export function CopyPromptButton({
   label,
-  prompt,
+  prompt = '',
+  getPrompt,
   iconOnly = false,
 }: {
   /** The accessible name, naming the scope, e.g. "Copy prompt for Skill x from work-laptop on 2026-12-10". */
   label: string;
-  prompt: string;
+  prompt?: string;
+  getPrompt?: () => string;
   iconOnly?: boolean;
 }): ReactNode {
   const [note, setNote] = useState('');
@@ -27,6 +29,7 @@ export function CopyPromptButton({
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  void getPrompt;
   if (prompt === '') return null;
 
   async function copy() {
