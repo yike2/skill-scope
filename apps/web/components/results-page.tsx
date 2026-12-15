@@ -5,8 +5,10 @@ import type { ReactNode } from 'react';
 import { dayParam, nameClashes, reportTree } from '../src/report-tree.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { ObjectKind } from '../src/report-view.ts';
+import { improvePrompt } from '../src/improve-prompt.ts';
+import { CopyPromptButton } from './copy-prompt-button.tsx';
 import { DeleteResultsDialog } from './delete-results-dialog.tsx';
-import { MachineName } from './machine-name.tsx';
+import { MachineName, machineText } from './machine-name.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
 import { ResultsNav } from './results-nav.tsx';
@@ -17,17 +19,6 @@ const KIND_WORDS: Record<ObjectKind, string> = {
   subagent: 'Subagent',
   rule_file: 'Rule File',
 };
-
-/** The machine as plain text for a dialog title: its created time added on a name clash. */
-function machineText(machine: MachineNode, clash: boolean): string {
-  if (machine.runtime === null) return 'Revoked Runtime';
-  if (!clash) return machine.runtime.name;
-  const created = new Date(machine.runtime.createdAt).toLocaleString('en', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-  return `${machine.runtime.name} (created ${created})`;
-}
 
 function targetOf(kind: ObjectKind, name: string) {
   return kind === 'rule_file' ? { kind: 'rule_file' as const, path: name } : { kind, name };
@@ -46,11 +37,16 @@ function Day({
 }) {
   return (
     <details open className="relative border-t first:border-t-0">
-      <summary className="cursor-pointer py-3 pr-10">
+      <summary className="cursor-pointer py-3 pr-18">
         <h3 className="inline font-mono text-sm">{day.day}</h3>
       </summary>
       {/* Outside the summary, over the end of its row (web-design 20). */}
-      <div className="absolute top-2 right-0">
+      <div className="absolute top-2 right-0 flex items-center gap-1">
+        <CopyPromptButton
+          iconOnly
+          label={`Copy prompt for ${machineName} on ${day.day}`}
+          prompt={improvePrompt(machine.runtime, [day.report])}
+        />
         <DeleteResultsDialog
           label={`Delete results of ${machineName} on ${day.day}`}
           title={`Delete the results of ${machineName} on ${day.day}?`}
@@ -62,6 +58,13 @@ function Day({
         <ReportList
           report={day.report}
           linkParam={dayParam(machine, day)}
+          rowPrompt={({ kind, name }) => (
+            <CopyPromptButton
+              iconOnly
+              label={`Copy prompt for ${KIND_WORDS[kind]} ${name} from ${machineName} on ${day.day}`}
+              prompt={improvePrompt(machine.runtime, [day.report], { kind, key: name })}
+            />
+          )}
           rowAction={({ kind, name }) => (
             <DeleteResultsDialog
               label={`Delete results of ${KIND_WORDS[kind]} ${name} on ${day.day}`}
@@ -86,16 +89,24 @@ function Machine({
   clash: boolean;
   onDeleted: () => void;
 }) {
-  const machineName = machineText(machine, clash);
+  const machineName = machineText(machine.runtime, clash);
   return (
     <section className="relative rounded-lg border bg-card">
       <details open>
-        <summary className="cursor-pointer py-3 pr-12 pl-4">
+        <summary className="cursor-pointer py-3 pr-20 pl-4">
           <h2 className="inline text-sm font-semibold">
             <MachineName runtime={machine.runtime} clash={clash} />
           </h2>
         </summary>
-        <div className="absolute top-2 right-4">
+        <div className="absolute top-2 right-4 flex items-center gap-1">
+          <CopyPromptButton
+            iconOnly
+            label={`Copy prompt for ${machineName}`}
+            prompt={improvePrompt(
+              machine.runtime,
+              machine.days.map((d) => d.report),
+            )}
+          />
           <DeleteResultsDialog
             label={`Delete all results of ${machineName}`}
             title={`Delete all results of ${machineName}?`}

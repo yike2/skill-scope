@@ -3,12 +3,14 @@ import { SearchXIcon } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
+import { improvePrompt } from '../src/improve-prompt.ts';
 import { labelCounts } from '../src/report-view.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
 import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
-import { MachineName } from './machine-name.tsx';
+import { CopyPromptButton } from './copy-prompt-button.tsx';
+import { MachineName, machineText } from './machine-name.tsx';
 import { NotUploadedNote } from './not-uploaded-note.tsx';
 import { ProblemCount } from './report-list.tsx';
 import {
@@ -186,6 +188,11 @@ export function ObjectDetail(props: {
 }): ReactNode {
   const { kind, name, summary, place } = props;
   const kindTitle = KIND_TITLES[kind];
+  // One machine's day only: "All Runtimes" has no one machine to name.
+  const prompt =
+    summary === undefined || place === undefined || place === 'all'
+      ? ''
+      : improvePrompt(place.machine.runtime, [place.day.report], { kind, key: name });
   return (
     <div className="flex flex-col gap-4.5">
       <Breadcrumb>
@@ -211,6 +218,14 @@ export function ObjectDetail(props: {
       ) : (
         <>
           <h1 className="text-lg font-semibold break-all">{name}</h1>
+          {prompt !== '' && place !== undefined && place !== 'all' && (
+            <div>
+              <CopyPromptButton
+                label={`Copy prompt for ${kindTitle} ${name} from ${machineText(place.machine.runtime, place.clash)} on ${place.day.day}`}
+                prompt={prompt}
+              />
+            </div>
+          )}
           <div className="flex flex-col gap-4.5 lg:flex-row lg:items-start">
             <Properties kindTitle={kindTitle} summary={summary} place={place} />
             <div className="flex min-w-0 flex-1 flex-col gap-4.5">
