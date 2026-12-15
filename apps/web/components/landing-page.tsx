@@ -382,8 +382,9 @@ export function LandingPage({
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   <p className="leading-relaxed">
-                    Register, then connect the machine from the Runtimes page and start grading
-                    there.
+                    {loggedIn
+                      ? 'Connect the machine from the Runtimes page and start grading there.'
+                      : 'Register, then connect the machine from the Runtimes page and start grading there.'}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild>
