@@ -25,7 +25,8 @@ export type DaemonMessage =
       requestId: string;
       counts: { graded: number; skipped: number; failed: number; estimatedCostUsd: number };
     }
-  | { type: 'failed'; requestId: string; error: FailedMessage };
+  | { type: 'failed'; requestId: string; error: FailedMessage }
+  | { type: 'progress'; requestId: string; done: number; total: number };
 
 /** Every `failed` error the daemon sends: fixed, 1 to 200 characters. */
 export const FAILED_MESSAGES = [

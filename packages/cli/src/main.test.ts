@@ -245,6 +245,7 @@ function fakes({
 function run(
   fake: Fakes,
   args: string[] = ['grade', '--model', 'haiku', '--db', dbPath],
+  stderrIsTTY?: boolean,
 ): { code: Promise<number>; stdout: () => string; stderr: () => string } {
   const out: string[] = [];
   const err: string[] = [];
@@ -252,6 +253,7 @@ function run(
     stdout: (text) => out.push(text),
     stderr: (text) => err.push(text),
     steps: fake.steps,
+    ...(stderrIsTTY === undefined ? {} : { stderrIsTTY }),
   };
   return {
     code: main(args, io),
@@ -436,5 +438,29 @@ describe('main: the default model and the update hint', () => {
       expect(stderr).not.toContain('releases/latest');
       expect(stderr).not.toContain('if this keeps failing');
     }
+  });
+});
+
+describe('main: progress lines', () => {
+  it('MAIN-13 stderrIsTTY reaches grade through main', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)] });
+
+    const result = run(fake, undefined, true);
+
+    await expect(result.code).resolves.toBe(0);
+    expect(result.stderr()).toBe('[----------] 0 of 1\n[##########] 1 of 1\n');
+  });
+
+  it('MAIN-14 a refused default model leaves only the first progress line before the fixed line', async () => {
+    const fake = fakes({ paths: [await log('a', 1 * HOUR)], pickCode: 'NO_DEFAULT_MODEL' });
+
+    const result = run(fake, ['grade', '--db', dbPath], true);
+
+    await expect(result.code).resolves.toBe(1);
+    expect(result.stderr()).toBe(
+      '[----------] 0 of 1\n' +
+        'skill-scope: neither haiku nor sonnet is available to your Claude Code; choose a model with --model\n',
+    );
+    expectLockFree();
   });
 });

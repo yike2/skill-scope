@@ -7,6 +7,12 @@ import { selectSessions } from './select-sessions.ts';
 import type { SelectOptions, SelectedSession, SelectionWarning } from './select-sessions.ts';
 import type { StorageAdapter } from './storage.ts';
 
+/** How far a run is: `done` of the `total` distinct selected Sessions are finished (docs/tech/core.md 1.4). */
+export interface GradingProgress {
+  done: number;
+  total: number;
+}
+
 /** `now`, `days`, `skipChangedWithinMinutes` and `limit` are passed to `selectSessions` as is. */
 export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   /** Passed to the Grader as `{ model, onNoCost }`. Absent: picked once per run by `pickModel`, right before the first `grade`. */
@@ -22,6 +28,8 @@ export interface RunGradingOptions extends Omit<SelectOptions, 'isGraded'> {
   gradeSession?: (session: Session, options: GradeOptions) => Promise<GradeOutput>;
   /** Default: `pickDefaultModel()`. Used only when `model` is absent. */
   pickModel?: () => Promise<string>;
+  /** Called before each Session is read and once after the last one; must not throw. */
+  onProgress?: (progress: GradingProgress) => void;
 }
 
 export interface SavedSession {
@@ -59,6 +67,7 @@ export interface GradingRun {
  * saves each one through the storage adapter.
  */
 export async function runGrading(options: RunGradingOptions): Promise<GradingRun> {
+  if (options.onProgress !== undefined) throw new Error('not implemented');
   const {
     model,
     storage,

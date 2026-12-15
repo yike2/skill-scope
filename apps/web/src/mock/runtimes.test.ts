@@ -316,6 +316,7 @@ describe('seed', () => {
         options: { model: 'opus', days: 3, skipChangedWithinMinutes: 0, limit: 5 },
         createdAt: '2026-12-11T09:55:00.000Z',
         finishedAt: null,
+        progress: { done: 2, total: 5 },
       },
       {
         id: expect.stringMatching(UUID_RE),
@@ -339,6 +340,7 @@ describe('seed', () => {
     for (const request of requests) {
       expect('counts' in request, request.status).toBe(request.status === 'done');
       expect('error' in request, request.status).toBe(request.status === 'failed');
+      expect('progress' in request, request.status).toBe(request.status === 'running');
       expect('userId' in request).toBe(false);
     }
   });
@@ -633,6 +635,21 @@ describe('revokeRuntime', () => {
       });
       expect(now !== undefined && 'counts' in now).toBe(false);
     }
+  });
+
+  it('REVOKE-10: the seeded running request with progress becomes failed with no progress', async () => {
+    const a = await logIn(A);
+    const home = await runtimeNamed(a.cookie, 'home-desktop');
+    const running = (await requestsOf(a.cookie)).find(
+      (r) => r.runtimeId === home.id && r.status === 'running',
+    );
+    expect(running?.progress).toEqual({ done: 2, total: 5 });
+    useClock(T);
+    expect(revoke(home.id, a.cookie).status).toBe(204);
+    const after = (await requestsOf(a.cookie)).find((r) => r.id === running?.id);
+    expect(after?.status).toBe('failed');
+    expect(after?.error).toBe('Runtime revoked');
+    expect(after !== undefined && 'progress' in after).toBe(false);
   });
 
   it('REVOKE-03: its done and failed requests keep everything but runtimeId', async () => {

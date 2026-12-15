@@ -213,9 +213,16 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // The daemon reports started, then done: running, then done with the counts and no cost.
+    // The daemon reports started, progress, then done: running with a bar, then done with the
+    // counts and no cost.
     daemon.send({ type: 'started', requestId: grade.requestId });
     await expect(newest.getByText('running', { exact: true })).toBeVisible();
+    daemon.send({ type: 'progress', requestId: grade.requestId, done: 1, total: 2 });
+    const bar = newest.getByRole('progressbar', { name: 'Grading progress' });
+    await expect(bar).toBeVisible();
+    await expect(bar).toHaveAttribute('aria-valuenow', '1');
+    await expect(bar).toHaveAttribute('aria-valuemax', '2');
+    await expect(newest.getByText('1 of 2 Sessions', { exact: true })).toBeVisible();
     daemon.send({
       type: 'done',
       requestId: grade.requestId,
@@ -224,6 +231,8 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(newest.getByText('done', { exact: true })).toBeVisible();
     await expect(newest).toContainText('2 graded, 1 skipped, 0 failed, 0 uploaded');
     await expect(newest).not.toContainText('estimated cost');
+    await expect(newest.getByRole('progressbar')).toHaveCount(0);
+    await expect(newest).not.toContainText('of 2 Sessions');
 
     // A start after done is waiting again.
     await created.getByRole('button', { name: 'Start grading' }).click();
@@ -367,6 +376,25 @@ test.describe('at 390 px with a dark system colour scheme', () => {
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(html).toHaveClass(DARK_CLASS);
       await expectNoSidewaysScroll(page, 'the grading dialog');
+
+      // A running request with a bar and long counts still fits.
+      await page.getByRole('dialog').getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const grade = await daemon.nextGrade();
+      daemon.send({ type: 'started', requestId: grade.requestId });
+      daemon.send({
+        type: 'progress',
+        requestId: grade.requestId,
+        done: 123456789012,
+        total: 999999999999,
+      });
+      const running = requestRows(page).first();
+      await expect(running.getByRole('progressbar', { name: 'Grading progress' })).toBeVisible();
+      await expect(
+        running.getByText('123456789012 of 999999999999 Sessions', { exact: true }),
+      ).toBeVisible();
+      await expect(html).toHaveClass(DARK_CLASS);
+      await expectNoSidewaysScroll(page, 'a running request with long progress counts');
     } finally {
       daemon?.close();
     }

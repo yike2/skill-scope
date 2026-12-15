@@ -1,5 +1,5 @@
 import { runGrading } from '@skill-scope/core';
-import type { GradingRun } from '@skill-scope/core';
+import type { GradingProgress, GradingRun } from '@skill-scope/core';
 import { formatUsd } from '@skill-scope/report';
 import type { SqliteStorage } from '@skill-scope/store';
 
@@ -43,6 +43,12 @@ function formatSummary(run: GradingRun, maxCostUsd: number): string {
     text += `${run.answersWithoutCost} model ${answers} gave no cost; counted as ${formatUsd(0)}.\n`;
   }
   return text;
+}
+
+/** One progress line without its newline: a 10-character bar of floor(done * 10 / total) `#`, then `-`, and `done of total`. */
+export function progressLine(progress: GradingProgress): string {
+  void progress;
+  throw new Error('not implemented');
 }
 
 /** The stderr warnings: a path when the warning has one, and its fixed reason. */

@@ -123,6 +123,7 @@ export function parseDaemonMessage(text: string): DaemonMessage | undefined {
 
 /** Applies one daemon message; one sent on another connection or in another status is ignored. */
 async function handle(runtimeId: string, entry: RuntimeSocket, message: DaemonMessage) {
+  if (message.type === 'progress') throw new Error('not implemented');
   let applied = false;
   if (entry.sent.has(message.requestId)) {
     if (message.type === 'started') {

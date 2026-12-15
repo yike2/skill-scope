@@ -13,6 +13,8 @@ import type { TerminalInput } from './terminal.ts';
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** Whether stderr is a terminal; `bin.ts` passes `process.stderr.isTTY === true`. `grade` prints progress lines only then. */
+  stderrIsTTY?: boolean;
   /** Tests only: replace the grading run's steps and clock; also used by the daemon's runs. */
   steps?: Pick<
     RunGradingOptions,

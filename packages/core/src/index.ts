@@ -1,5 +1,11 @@
 export { runGrading } from './run-grading.ts';
-export type { FailedSession, GradingRun, RunGradingOptions, SavedSession } from './run-grading.ts';
+export type {
+  FailedSession,
+  GradingProgress,
+  GradingRun,
+  RunGradingOptions,
+  SavedSession,
+} from './run-grading.ts';
 export { selectSessions } from './select-sessions.ts';
 export type {
   SelectOptions,

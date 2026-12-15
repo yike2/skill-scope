@@ -73,6 +73,12 @@ export interface CheckedGradingOptions {
   limit: number;
 }
 
+// How far a running request is: done of total selected Sessions (docs/tech/web.md 1.4).
+export interface GradingProgress {
+  done: number;
+  total: number;
+}
+
 export interface GradingRequest {
   id: string;
   runtimeId: string | null; // null once the Runtime is revoked
@@ -88,6 +94,7 @@ export interface GradingRequest {
     estimatedCostUsd?: number; // US dollars, the API price of the tokens
   }; // when done
   error?: string; // when failed
+  progress?: GradingProgress; // when running and reported
 }
 
 // Server to daemon (docs/tech/web.md 3.2)
@@ -105,4 +112,5 @@ export type DaemonMessage =
       requestId: string;
       counts: { graded: number; skipped: number; failed: number; estimatedCostUsd?: number };
     }
-  | { type: 'failed'; requestId: string; error: string };
+  | { type: 'failed'; requestId: string; error: string }
+  | { type: 'progress'; requestId: string; done: number; total: number };

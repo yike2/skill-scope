@@ -1054,4 +1054,89 @@ describe('RuntimesPage', () => {
     expect(hintsIn(row)).toHaveLength(1);
     expect(document.querySelector('img')).toBeNull();
   });
+  it('RTPAGE-42: a running request with progress shows a Grading progress bar and 1 of 2 Sessions', async () => {
+    const running = { ...RUNNING, progress: { done: 1, total: 2 } };
+    serve([WORK, HOME], [WAITING, running, DONE]);
+    await renderPage();
+    const row = requestRow(1);
+    const bar = within(row).getByRole('progressbar', { name: 'Grading progress' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.getAttribute('aria-valuemax')).toBe('2');
+    const text = within(row).getByText('1 of 2 Sessions', { exact: true });
+    expect(text.className).toContain('tabular-nums');
+    expect(within(row).queryByText('None yet')).toBeNull();
+  });
+
+  it('RTPAGE-43: progress of 0 of 1 is singular', async () => {
+    serve([WORK, HOME], [{ ...RUNNING, progress: { done: 0, total: 1 } }]);
+    await renderPage();
+    const row = requestRow(0);
+    const bar = within(row).getByRole('progressbar', { name: 'Grading progress' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('0');
+    expect(bar.getAttribute('aria-valuemax')).toBe('1');
+    expect(within(row).getByText('0 of 1 Session', { exact: true })).toBeDefined();
+  });
+
+  it('RTPAGE-44: a poll moves the bar, and a poll to done replaces it with the counts', async () => {
+    fakeInterval();
+    serve([WORK, HOME], [{ ...RUNNING, progress: { done: 1, total: 2 } }]);
+    await renderPage();
+    expect(within(requestRow(0)).getByText('1 of 2 Sessions', { exact: true })).toBeDefined();
+
+    serve([WORK, HOME], [{ ...RUNNING, progress: { done: 2, total: 2 } }]);
+    await advance(3000);
+    const bar = within(requestRow(0)).getByRole('progressbar', { name: 'Grading progress' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('2');
+    expect(within(requestRow(0)).getByText('2 of 2 Sessions', { exact: true })).toBeDefined();
+
+    const done = gradingRequest(RUNNING.id, 'done', HOME.id, {
+      options: RUNNING.options,
+      createdAt: RUNNING.createdAt,
+      finishedAt: '2026-12-11T10:05:00.000Z',
+      counts: { graded: 2, skipped: 0, failed: 0, uploaded: 2 },
+    });
+    serve([WORK, HOME], [done]);
+    await advance(3000);
+    expect(
+      within(requestRow(0)).getByText('2 graded, 0 skipped, 0 failed, 2 uploaded', {
+        exact: true,
+      }),
+    ).toBeDefined();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(document.body.textContent).not.toContain('of 2 Sessions');
+  });
+
+  it('RTPAGE-45: only a running request with progress shows the bar', async () => {
+    const progress = { done: 1, total: 2 };
+    serve(
+      [WORK, HOME],
+      [
+        { ...RUNNING, progress },
+        gradingRequest('gr-6', 'running', WORK.id),
+        { ...WAITING, progress },
+        { ...DONE, progress },
+        { ...FAILED, progress },
+      ],
+    );
+    await renderPage();
+    const bars = screen.getAllByRole('progressbar');
+    expect(bars).toHaveLength(1);
+    expect(requestRow(0).contains(bars[0] ?? null)).toBe(true);
+    expect(within(requestRow(1)).getByText('None yet')).toBeDefined();
+    for (const index of [1, 2, 3, 4]) {
+      expect(requestRow(index).textContent ?? '').not.toContain('of 2 Session');
+    }
+  });
+
+  it('RTPAGE-46: long counts wrap instead of overflowing', async () => {
+    serve([WORK, HOME], [{ ...RUNNING, progress: { done: 123456789012, total: 999999999999 } }]);
+    await renderPage();
+    const text = within(requestRow(0)).getByText('123456789012 of 999999999999 Sessions', {
+      exact: true,
+    });
+    for (const name of ['min-w-0', 'break-words', 'tabular-nums']) {
+      expect(text.classList.contains(name), name).toBe(true);
+    }
+    expect(text.closest('.flex-wrap')).not.toBeNull();
+  });
 });
