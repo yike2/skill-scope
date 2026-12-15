@@ -70,20 +70,20 @@ export function GettingStarted(): ReactNode {
             Evaluation Results stay on your machine and nothing runs in the background.
           </li>
           <li>
-            <strong className="font-medium">Runtime connected mode</strong>: you connect the
-            machine to this site and keep <Code>skill-scope daemon</Code> running. You start
-            grading on the web page; the machine grades and uploads the Evaluation Results, which
-            you then read here.
+            <strong className="font-medium">Runtime connected mode</strong>: you connect the machine
+            to this site and keep <Code>skill-scope daemon</Code> running. You start grading on the
+            web page; the machine grades and uploads the Evaluation Results, which you then read
+            here.
           </li>
         </Bullets>
       </DocsSection>
       <DocsSection title="What stays on your machine, and what is uploaded">
         <p>
-          Grading always runs on your machine. Raw Sessions, your code and your model keys are
-          never uploaded. Only in Runtime connected mode does the server receive the Evaluation
-          Results; the text the Grader wrote (quotes, reasons, causes and suggestions) goes with
-          them only if you said yes when you connected the machine. See{' '}
-          <DocLink href="/docs/privacy">Privacy and security</DocLink>.
+          Grading always runs on your machine, through your own Claude Code. Raw Sessions, your code
+          and your model keys are never sent to the Skill Scope server. Only in Runtime connected
+          mode does the server receive the Evaluation Results; the text the Grader wrote (quotes,
+          reasons, causes and suggestions) goes with them only if you said yes when you connected
+          the machine. See <DocLink href="/docs/privacy">Privacy and security</DocLink>.
         </p>
       </DocsSection>
       <DocsSection title="Next steps">
@@ -121,16 +121,17 @@ export function InstallCli(): ReactNode {
       <DocsSection title="Install">
         <CopyBlock text={INSTALL_COMMAND} copyLabel="Copy install command" />
         <p>
-          The Release holds one file with no dependencies and no install scripts, so npm fetches
-          nothing else and runs nothing. Nothing comes from the npm registry. Check it worked:
+          The tarball holds one bundled file with no dependencies and no install scripts, so npm
+          fetches nothing else and runs nothing. Nothing comes from the npm registry. Check it
+          worked:
         </p>
         <CopyBlock text="skill-scope --version" copyLabel="Copy version command" />
       </DocsSection>
       <DocsSection title="Check the download first">
         <p>
-          The <ExternalLink href={RELEASE_PAGE_URL}>Release</ExternalLink> also holds the SHA-256
-          of the tarball. To check it before installing, download both, check, then install the
-          local file:
+          The <ExternalLink href={RELEASE_PAGE_URL}>Release</ExternalLink> also holds the SHA-256 of
+          the tarball. To check it before installing, download both, check, then install the local
+          file:
         </p>
         <CopyBlock
           text={`curl -L -O ${RELEASE_TARBALL_URL} -O ${RELEASE_TARBALL_URL}.sha256`}
@@ -140,14 +141,17 @@ export function InstallCli(): ReactNode {
         <p className="text-muted-foreground">
           On macOS: <Code>shasum -a 256 -c {RELEASE_TARBALL}.sha256</Code>.
         </p>
-        <CopyBlock text={`npm install -g ./${RELEASE_TARBALL}`} copyLabel="Copy local install command" />
+        <CopyBlock
+          text={`npm install -g ./${RELEASE_TARBALL}`}
+          copyLabel="Copy local install command"
+        />
       </DocsSection>
       <DocsSection title="Upgrade">
         <p>
-          Run the install command of the new Release; the command above always names the latest
-          one, and so does the <ExternalLink href={LATEST_RELEASE_URL}>latest Release</ExternalLink>{' '}
-          page. Do not use <Code>npm update -g</Code>: the npm registry&apos;s{' '}
-          <Code>skill-scope</Code> package is not this one.
+          Run the install command of the new Release; the command above names the current Release,
+          and the <ExternalLink href={LATEST_RELEASE_URL}>latest Release</ExternalLink> page links
+          to the newest. Do not use <Code>npm update -g</Code>: the name <Code>skill-scope</Code> on
+          the npm registry is not ours.
         </p>
       </DocsSection>
     </DocsArticle>
@@ -170,16 +174,18 @@ export function ConnectMachine(): ReactNode {
         <ConnectCommand withToken={false} copyLabel="Copy connect command" />
         <Steps>
           <li>
-            The CLI prints a code and opens the authorization page of this site in your browser.
-            Log in if asked.
+            The CLI prints the address of the authorization page and a code, and opens the page in
+            your browser when it can; you can also open the address on another device. Log in if
+            asked.
           </li>
           <li>
-            Check that the page shows the same code as your terminal, and the Runtime name. The
-            name is this machine&apos;s host name unless you give one with <Code>--name</Code>.
+            Check that the page shows the same code as your terminal, and the Runtime name. The name
+            is this machine&apos;s host name unless you give one with <Code>--name</Code>.
           </li>
           <li>
-            Click Authorize. The terminal shows the email of the account the machine joined; if it
-            is not yours, revoke the Runtime there.
+            Click Authorize. The terminal shows the email of the account the machine joined. If it
+            is not yours, press Ctrl-C at the next question: nothing is saved on the machine, and it
+            never uploads to that account.
           </li>
         </Steps>
         <p className="text-muted-foreground">
@@ -187,35 +193,40 @@ export function ConnectMachine(): ReactNode {
         </p>
       </DocsSection>
       <DocsSection title="With a token">
-        <p>On a machine with no browser, use a token instead:</p>
+        <p>
+          To connect without the authorization page, or from a script (piped stdin), use a token
+          instead:
+        </p>
         <Steps>
           <li>
             On the Runtimes page, click Create Runtime and name the machine. The token is shown
             once; copy it.
           </li>
           <li>
-            On the machine, run the command below and paste the token when it asks for it. The
-            token is never typed on the command line.
+            On the machine, run the command below and paste the token when it asks for it. The token
+            is never typed on the command line.
           </li>
         </Steps>
         <ConnectCommand withToken copyLabel="Copy connect with token command" />
       </DocsSection>
       <DocsSection title="Upload consent">
         <p>
-          After the token, <Code>connect</Code> asks whether to upload the model-written text of
-          Evaluation Results (quote, reason, cause, suggestion), which can hold text from your
-          Sessions. The default is no. It covers every result the daemon uploads, including those
-          saved by earlier <Code>skill-scope grade</Code> runs.
+          After the token, on a terminal, <Code>connect</Code> asks whether to upload the
+          model-written text of Evaluation Results (quote, reason, cause, suggestion), which can
+          hold text from your Sessions. The default is no, and with piped stdin the answer is no. It
+          covers every result the daemon uploads, including those saved by earlier{' '}
+          <Code>skill-scope grade</Code> runs.
         </p>
         <p>
           Without it, the labels and counts are uploaded and the text is not: a detail page then
           shows a note with a prompt you can give your coding agent on that machine to print the
-          local report. To change your answer, run <Code>connect</Code> again; it applies only to
-          results not uploaded yet.
+          local report. To change your answer, run <Code>connect</Code> again; this connects the
+          machine as a new Runtime (revoke the old one on the Runtimes page), and the new answer
+          applies only to results not uploaded yet.
         </p>
         <p className="text-muted-foreground">
-          The connection is saved in <Code>~/.skill-scope/config.json</Code>, readable only by
-          you.
+          The connection is saved in <Code>~/.skill-scope/config.json</Code>, created readable only
+          by you.
         </p>
       </DocsSection>
       <DocsSection title="Start the daemon">
@@ -275,28 +286,29 @@ export function GradeSessions(): ReactNode {
           </li>
         </Steps>
         <p>
-          The grading request appears under Grading requests as waiting, then running with
-          &ldquo;N of M Sessions&rdquo;, then done with its counts and estimated cost, or failed
-          with a short error. When it is done, the machine has uploaded every result not uploaded
-          yet, and they show under Evaluation Results. A run started on the web page stops starting
-          Sessions at {CAP}.
+          The grading request appears under Grading requests as waiting, then running with &ldquo;N
+          of M Sessions&rdquo;, then done with its counts and estimated cost, or failed with a short
+          error. When it is done, the machine has uploaded every result not uploaded yet, and they
+          show under Evaluation Results. A run started on the web page stops starting Sessions at{' '}
+          {CAP}.
         </p>
       </DocsSection>
       <DocsSection title="From the CLI">
         <CopyBlock text="skill-scope grade" copyLabel="Copy grade command" />
         <p>
-          The same limits are options, as is the model and the spending cap; every option is in
-          the <DocLink href="/docs/cli-reference">CLI reference</DocLink>. For example, a run over
-          two weeks with a $2.50 cap:
+          The same limits are options, as is the model and the spending cap; every option is in the{' '}
+          <DocLink href="/docs/cli-reference">CLI reference</DocLink>. For example, a run over two
+          weeks with a $2.50 cap:
         </p>
         <CopyBlock
           text="skill-scope grade --days 14 --max-cost 2.50"
           copyLabel="Copy example grade command"
         />
         <p>
-          The Evaluation Results are saved in the local store, <Code>~/.skill-scope/skill-scope.db</Code>.
-          On a connected machine, the daemon uploads them at the next run started on the web page.
-          Results saved with another <Code>--db</Code> are never uploaded.
+          The Evaluation Results are saved in the local store,{' '}
+          <Code>~/.skill-scope/skill-scope.db</Code>. On a connected machine, the daemon uploads
+          them at the next run started on the web page. Results saved with another <Code>--db</Code>{' '}
+          are never uploaded.
         </p>
       </DocsSection>
       <DocsSection title="Spending cap">
@@ -314,9 +326,9 @@ export function GradeSessions(): ReactNode {
       <DocsSection title="Read the results">
         <CopyBlock text="skill-scope report" copyLabel="Copy report command" />
         <p>
-          Prints the Evaluation Results in the local store as Markdown: per Skill, Subagent and
-          Rule File, its counts per label and each problem with its quote, the Sessions behind it,
-          the likely cause and a suggested change. It also lists the estimated cost of each graded
+          Prints the Evaluation Results in the local store as Markdown: per Skill, Subagent and Rule
+          File, its counts per label and each problem with its quote, the Sessions behind it, the
+          likely cause and a suggested change. It also lists the estimated cost of each graded
           Session.
         </p>
       </DocsSection>
@@ -351,8 +363,8 @@ export function WebUi(): ReactNode {
           </li>
           <li>
             Delete removes a machine&apos;s, a day&apos;s or one row&apos;s results from the server
-            only, after a confirmation. The machine&apos;s local store keeps them and does not upload
-            them again, unless it never received the server&apos;s answer to that upload.
+            only, after a confirmation. The machine&apos;s local store keeps them and does not
+            upload them again, unless it never received the server&apos;s answer to that upload.
           </li>
         </Bullets>
       </DocsSection>
@@ -376,10 +388,10 @@ export function WebUi(): ReactNode {
       </DocsSection>
       <DocsSection title="Grading requests">
         <p>
-          The 20 latest runs started on the web page, with their Runtime, options, status
-          (waiting, running, done or failed) and result: the counts and estimated cost, or the
-          error. The lists refresh on their own while the page is open. If a run keeps failing,
-          update the CLI on that machine to the{' '}
+          The 20 latest runs started on the web page, with their Runtime, options, status (waiting,
+          running, done or failed) and result: the counts and estimated cost, or the error. The
+          lists refresh on their own while the page is open. If a run keeps failing, update the CLI
+          on that machine to the{' '}
           <ExternalLink href={LATEST_RELEASE_URL}>latest Release</ExternalLink>.
         </p>
       </DocsSection>
@@ -446,33 +458,38 @@ export function Labels(): ReactNode {
 
 export function Privacy(): ReactNode {
   return (
-    <DocsArticle
-      title="Privacy and security"
-      lede="The short version of what leaves your machine."
-    >
+    <DocsArticle title="Privacy and security" lede="The short version of what leaves your machine.">
       <DocsSection title="Stays on your machine">
         <Bullets>
-          <li>Raw Sessions and your code: Skill Scope reads them only on your machine.</li>
-          <li>Grading: it runs with your own Claude Code, and your model keys are never uploaded.</li>
+          <li>
+            Raw Sessions and your code: Skill Scope reads them on your machine and never sends them
+            to its server.
+          </li>
+          <li>
+            Grading: each selected Session goes to the model through your own Claude Code and its
+            account, as your agent&apos;s own requests do. Your model keys are never uploaded.
+          </li>
           <li>
             The local store, <Code>~/.skill-scope/skill-scope.db</Code>, with every Evaluation
             Result in full.
           </li>
         </Bullets>
-        <p>In local mode nothing is uploaded at all.</p>
+        <p>In Local mode nothing is sent to the Skill Scope server.</p>
       </DocsSection>
       <DocsSection title="Uploaded in Runtime connected mode">
         <Bullets>
           <li>
             The Evaluation Results: labels, counts, the names of Skills and Subagents, Rule File
-            paths (your home folder written as <Code>~</Code>), Session ids, the Grader model and
-            the estimated cost.
+            paths (your home folder written as <Code>~</Code> where a path starts with it), Session
+            ids, evidence pointers, the Grader model, the prompt version, token counts, a hash of
+            each Rule File&apos;s content and the estimated cost.
           </li>
           <li>
             The text the Grader wrote (quote, reason, cause, suggestion) only if you said yes at{' '}
             <DocLink href="/docs/connect">connect</DocLink>; the default is no. The Grader is asked
             to keep your code, paths, names and secrets out of it, and masks email addresses and
-            common key and token formats, but a quote can still hold text from your Sessions.
+            common key and token formats, but this text, quotes most of all, can still hold text
+            from your Sessions.
           </li>
         </Bullets>
       </DocsSection>
@@ -481,13 +498,13 @@ export function Privacy(): ReactNode {
           <li>Each account sees only the Evaluation Results of its own Runtimes.</li>
           <li>
             The server keeps only a hash of each Runtime token; the machine keeps the token in{' '}
-            <Code>~/.skill-scope/config.json</Code>, readable only by you. Revoke a Runtime to stop
-            its token.
+            <Code>~/.skill-scope/config.json</Code>, created readable only by you. Revoke a Runtime
+            to stop its token.
           </li>
           <li>
             The daemon talks to the server over TLS (plain HTTP only to a server on the same
-            machine) and acts only on a grading request with a model
-            and three limits; the server cannot send it a path, a command or a file.
+            machine) and acts only on a grading request with a model and three limits; the server
+            cannot send it a path, a command or a file.
           </li>
           <li>Delete removes results from the server; your local store keeps them.</li>
         </Bullets>

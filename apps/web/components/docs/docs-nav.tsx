@@ -40,10 +40,12 @@ function TocLinks(): ReactNode {
 // The left table of contents (web-design skill section 23): a sticky list from md up, a
 // collapsed native details menu below md. Only one of the two is displayed at a time.
 export function DocsToc(): ReactNode {
-  const page = DOCS_PAGES[currentIndex(usePathname())];
+  const pathname = usePathname();
+  const page = DOCS_PAGES[currentIndex(pathname)];
   return (
     <>
-      <details className="rounded-lg border bg-card md:hidden">
+      {/* Keyed by the path, so the menu is closed again after a page is picked. */}
+      <details key={pathname} className="rounded-lg border bg-card md:hidden">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
           Docs pages{page === undefined ? '' : `: ${page.title}`}
         </summary>
@@ -85,7 +87,10 @@ export function DocsPager(): ReactNode {
   const previous = DOCS_PAGES[current - 1];
   const next = DOCS_PAGES[current + 1];
   return (
-    <nav aria-label="Previous and next page" className="flex flex-col gap-3 border-t pt-6 sm:flex-row">
+    <nav
+      aria-label="Previous and next page"
+      className="flex flex-col gap-3 border-t pt-6 sm:flex-row"
+    >
       {previous !== undefined && <PagerLink page={previous} direction="Previous" />}
       {next !== undefined && <PagerLink page={next} direction="Next" />}
     </nav>

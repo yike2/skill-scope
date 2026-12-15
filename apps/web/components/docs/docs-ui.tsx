@@ -57,13 +57,7 @@ export function DocLink({ href, children }: { href: string; children: ReactNode 
   );
 }
 
-export function ExternalLink({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}): ReactNode {
+export function ExternalLink({ href, children }: { href: string; children: ReactNode }): ReactNode {
   return (
     <a href={href} rel="noreferrer" className="underline underline-offset-4 hover:text-primary">
       {children}

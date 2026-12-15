@@ -29,7 +29,10 @@ const COMMANDS: Command[] = [
         'Grader model, such as haiku or sonnet (default: haiku, or sonnet when haiku is not available; a given model never falls back)',
       ],
       ['--days <n>', 'Skip Sessions older than n days (default 7)'],
-      ['--skip-changed-within <minutes>', 'Skip Sessions changed in the last n minutes (default 30)'],
+      [
+        '--skip-changed-within <minutes>',
+        'Skip Sessions changed in the last n minutes (default 30)',
+      ],
       ['--limit <n>', 'Grade at most n Sessions (default 20)'],
       [
         '--max-cost <usd>',
@@ -38,7 +41,7 @@ const COMMANDS: Command[] = [
       ['--db <path>', 'Local store (default ~/.skill-scope/skill-scope.db)'],
     ],
     notes: [
-      'The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session\'s cost. Without --model, each run first makes one small check call (two if haiku is refused), not counted in the estimated cost.',
+      "The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost. Without --model, each run first makes one small check call (two if haiku is refused), not counted in the estimated cost.",
     ],
   },
   {
@@ -77,8 +80,8 @@ const COMMANDS: Command[] = [
     synopsis: 'skill-scope daemon',
     summary: (
       <>
-        Stays connected to the server and grades when you start grading on the web page. It takes
-        no options; run <Code>skill-scope connect</Code> first.
+        Stays connected to the server and grades when you start grading on the web page. It takes no
+        options other than <Code>--help</Code>; run <Code>skill-scope connect</Code> first.
       </>
     ),
     options: [],
