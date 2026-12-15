@@ -21,7 +21,7 @@ Needs Node 22.22.2 or later and the [Claude Code](https://docs.claude.com/en/doc
 
 ```sh
 npm install -g https://github.com/yike2/skill-scope/releases/download/v0.1.0/skill-scope-0.1.0.tgz
-skill-scope grade                  # grades recent Sessions into ~/.skill-scope/skill-scope.db; haiku by default; calls the model
+skill-scope grade                  # grades recent Sessions into ~/.skill-scope/skill-scope.db; haiku by default; calls the model. Without --model, each run first makes one small check call (two if haiku is refused), not counted in the estimated cost.
 skill-scope report                 # prints the Evaluation Results as Markdown
 ```
 

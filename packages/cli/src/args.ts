@@ -62,7 +62,7 @@ Options for grade:
   --max-cost <usd>                 Stop starting Sessions once the run's estimated cost reaches this many US dollars (default ${DEFAULT_MAX_COST_USD})
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
 
-The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost.
+The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost. Without --model, each run first makes one small check call (two if haiku is refused), not counted in the estimated cost.
 
 Options for report:
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)

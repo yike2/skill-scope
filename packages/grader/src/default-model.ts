@@ -28,6 +28,8 @@ export async function pickDefaultModel(
       schema: CHECK_SCHEMA,
     };
     try {
+      // The answer's output, usage and cost are ignored on purpose: any answer means available,
+      // and the check's cost is not counted (docs/tech/grader.md 1.10).
       await callModel(request);
       return model;
     } catch (error) {
