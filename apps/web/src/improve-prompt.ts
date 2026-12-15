@@ -43,6 +43,18 @@ function occurrence(o: Occurrence): Partial<Occurrence> {
   };
 }
 
+// Backticks (so no Grader text can close the fence) and invisible characters (so none can hide
+// instructions from the user) as JSON escapes; they only occur inside JSON strings, which stay valid.
+const ESCAPED = /[`\p{Cf}\p{Co}\u2028\u2029]/gu;
+
+function escape(json: string): string {
+  return json.replace(ESCAPED, (c) =>
+    Array.from({ length: c.length }, (_, i) => {
+      return `\\u${c.charCodeAt(i).toString(16).padStart(4, '0')}`;
+    }).join(''),
+  );
+}
+
 /**
  * The prompt that asks the coding agent to fix the Skills, Subagents and Rule Files with problems
  * in these Reports (docs/tech/web.md 1.6); '' when none in scope has a problem.
@@ -90,12 +102,11 @@ export function improvePrompt(
       occurrences: p.occurrences.map(occurrence),
     })),
   }));
-  // No backtick in the block, so no Grader text can close the fence; the JSON stays valid.
-  const json = JSON.stringify(data, null, 2).replaceAll('`', '\\u0060');
+  const json = escape(JSON.stringify(data, null, 2));
   const machine =
     runtime === null
       ? 'the machine that uploaded these results'
-      : `the machine named ${JSON.stringify(runtime.name)}`;
+      : `the machine named ${escape(JSON.stringify(runtime.name))}`;
   return [
     'Please improve my Skills, Subagents and Rule Files. Skill Scope graded my coding-agent Sessions and found the problems listed in the JSON below.',
     "For each object in the JSON, find its file (a Skill's SKILL.md, a Subagent's definition file, or the Rule File at its path) and change it so these problems stop happening. Use each problem's quote, what the agent did (reason), the likely cause (cause) and the suggested change (suggestion). Change only those files, and tell me what you changed and why.",
