@@ -92,5 +92,9 @@ export type ServerMessage = {
 // Daemon to server (docs/tech/web.md 3.2)
 export type DaemonMessage =
   | { type: 'started'; requestId: string }
-  | { type: 'done'; requestId: string; counts: { graded: number; skipped: number; failed: number } }
+  | {
+      type: 'done';
+      requestId: string;
+      counts: { graded: number; skipped: number; failed: number; estimatedCostUsd?: number };
+    }
   | { type: 'failed'; requestId: string; error: string };

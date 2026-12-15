@@ -327,6 +327,58 @@ describe('unit (no DB)', () => {
     }
   });
 
+  it('SOCK-U-14: done with an estimatedCostUsd of 0, 0.31, 1e6 and 5e-7 is accepted with the cost', () => {
+    for (const counts of [
+      { graded: 0, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      { graded: 2, skipped: 1, failed: 0, estimatedCostUsd: 0.31 },
+      { graded: 3, skipped: 0, failed: 12, estimatedCostUsd: 1e6 },
+      { graded: 1, skipped: 4, failed: 2, estimatedCostUsd: 5e-7 },
+    ]) {
+      const message = { type: 'done', requestId: randomUUID(), counts };
+      expect(parseDaemonMessage(JSON.stringify(message)), inspect(counts)).toEqual(message);
+    }
+    const id = randomUUID();
+    const answer = parseDaemonMessage(
+      `{"type":"done","requestId":"${id}","counts":{"graded":1,"skipped":0,"failed":0,"estimatedCostUsd":-0}}`,
+    );
+    expect(answer).toBeDefined();
+    expect(answer?.type === 'done' && answer.counts.estimatedCostUsd).toBeGreaterThanOrEqual(0);
+  });
+
+  it('SOCK-U-15: done without estimatedCostUsd (CLI v0.1.0) is accepted with no such key', () => {
+    const message = {
+      type: 'done',
+      requestId: randomUUID(),
+      counts: { graded: 2, skipped: 1, failed: 0 },
+    };
+    const answer = parseDaemonMessage(JSON.stringify(message));
+    expect(answer).toEqual(message);
+    expect(answer?.type === 'done' && Object.keys(answer.counts)).toEqual([
+      'graded',
+      'skipped',
+      'failed',
+    ]);
+  });
+
+  it('SOCK-U-16: a bad estimatedCostUsd, or one with a bad key or count, is refused', () => {
+    const id = randomUUID();
+    const done = (counts: string): string =>
+      `{"type":"done","requestId":"${id}","counts":{${counts}}}`;
+    const texts = [
+      ...['-1', '-0.01', '"0.5"', '"0"', 'null', 'true', '[]', '[0.31]', '{}', '1e400'].map(
+        (value) => done(`"graded":1,"skipped":0,"failed":0,"estimatedCostUsd":${value}`),
+      ),
+      done('"graded":1,"skipped":0,"failed":0,"estimatedCostUsd":0.31,"uploaded":1'),
+      done('"graded":1,"skipped":0,"failed":0,"estimatedCostUsd":0.31,"extra":1'),
+      done('"graded":1,"skipped":0,"failed":0,"estimatedCostUsd":0.31,"__proto__":{}'),
+      done('"graded":1,"skipped":0,"estimatedCostUsd":0.31'),
+      `{"type":"done","requestId":"${id}","counts":{"graded":1,"skipped":0,"failed":0},"estimatedCostUsd":0.31}`,
+      done('"graded":-1,"skipped":0,"failed":0,"estimatedCostUsd":0.31'),
+      done('"graded":1,"skipped":0,"failed":1.5,"estimatedCostUsd":0.31'),
+    ];
+    for (const text of texts) expect(parseDaemonMessage(text), text).toBeUndefined();
+  });
+
   // Upgrade
 
   it('SOCK-U-10: no, an empty or an all-space Authorization answers a raw 401, no warning, no query', async () => {
@@ -1062,6 +1114,75 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
           ['socket: bad message', { runtimeId: runtime.id }],
         ]);
       }
+      await waitForRow(request.id, { status: 'failed', error: 'Runtime disconnected' });
+    }
+    expect(await requestRow(done)).toEqual(doneBefore);
+  });
+
+  it('SOCK-I-28: done with estimatedCostUsd stores the cost in the row counts', async () => {
+    const { cookie } = await account('sock-i-28');
+    const { runtime, token } = await created(cookie);
+    const client = await connect(token, runtime.id);
+
+    const first = await started(cookie, runtime.id);
+    send(client, { type: 'started', requestId: first.id });
+    await raceClose(client, waitForRow(first.id, { status: 'running' }));
+    send(client, {
+      type: 'done',
+      requestId: first.id,
+      counts: { graded: 2, skipped: 1, failed: 0, estimatedCostUsd: 0.31 },
+    });
+    await raceClose(client, waitForRow(first.id, { status: 'done' }));
+    expect((await requestRow(first.id))?.counts).toEqual({
+      graded: 2,
+      skipped: 1,
+      failed: 0,
+      uploaded: 0,
+      estimatedCostUsd: 0.31,
+    });
+
+    const second = await started(cookie, runtime.id);
+    send(client, { type: 'started', requestId: second.id });
+    await raceClose(client, waitForRow(second.id, { status: 'running' }));
+    send(client, {
+      type: 'done',
+      requestId: second.id,
+      counts: { graded: 0, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+    });
+    await raceClose(client, waitForRow(second.id, { status: 'done' }));
+    expect((await requestRow(second.id))?.counts).toEqual({
+      graded: 0,
+      skipped: 0,
+      failed: 0,
+      uploaded: 0,
+      estimatedCostUsd: 0,
+    });
+
+    await barrier(client);
+    expect(client.ws.readyState).toBe(WebSocket.OPEN);
+    expect(callsOf(warn, 'socket: bad message')).toEqual([]);
+  });
+
+  it('SOCK-I-29: a bad estimatedCostUsd closes with 4400 and fails the request sent on it', async () => {
+    const { user, cookie } = await account('sock-i-29');
+    const { runtime, token } = await created(cookie);
+    const done = await insertRequest(user.id, runtime.id, 'done');
+    const doneBefore = await requestRow(done);
+    const counts = { graded: 1, skipped: 0, failed: 0 };
+    const cases: [name: string, counts: Record<string, unknown>][] = [
+      ['a cost of -1', { ...counts, estimatedCostUsd: -1 }],
+      ['a string cost', { ...counts, estimatedCostUsd: '0.31' }],
+      ['a cost with an uploaded count', { ...counts, estimatedCostUsd: 0.31, uploaded: 1 }],
+    ];
+    for (const [name, badCounts] of cases) {
+      const client = await connect(token, runtime.id);
+      const request = await started(cookie, runtime.id);
+      warn.mockClear();
+      send(client, { type: 'done', requestId: request.id, counts: badCounts });
+      expect((await client.closed).code, name).toBe(4400);
+      expect(callsOf(warn, 'socket: bad message'), name).toEqual([
+        ['socket: bad message', { runtimeId: runtime.id }],
+      ]);
       await waitForRow(request.id, { status: 'failed', error: 'Runtime disconnected' });
     }
     expect(await requestRow(done)).toEqual(doneBefore);

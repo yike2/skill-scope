@@ -300,6 +300,58 @@ describe('toUploadOutput: model-written text', () => {
   });
 });
 
+describe('toUploadOutput: estimated cost', () => {
+  it.each([
+    [0.31, false],
+    [0.31, true],
+    [0, false],
+    [0, true],
+  ])('ALLOW-15 a graded output keeps its estimatedCostUsd %s (consent %s)', (cost, consent) => {
+    const input: GradedSession = { ...minimalOutput(), estimatedCostUsd: cost };
+
+    const result = toUploadOutput(input, consent, HOME) as GradedSession;
+
+    expect(Object.keys(result)).toContain('estimatedCostUsd');
+    expect(result.estimatedCostUsd).toBe(cost);
+    if (consent) {
+      expect(result).toStrictEqual(input);
+    } else {
+      const expected: GradedSession = { ...minimalOutput(), estimatedCostUsd: cost };
+      const skill = expected.results[0] as SkillResult;
+      const rule = expected.results[1] as RuleFileResult;
+      const instruction = rule.instructions[0] as InstructionResult;
+      skill.reason = '';
+      rule.reason = '';
+      instruction.quote = '';
+      instruction.reason = '';
+      expect(result).toStrictEqual(expected);
+    }
+    expect(checkUploadShape(result)).toEqual([]);
+  });
+
+  it.each([false, true])('ALLOW-16 what must not carry a cost (consent %s)', (consent) => {
+    const noCost = toUploadOutput(minimalOutput(), consent, HOME);
+    expect(Object.keys(noCost)).not.toContain('estimatedCostUsd');
+    expect(Object.values(noCost)).not.toContain(undefined);
+
+    const undefinedCost = toUploadOutput(
+      { ...minimalOutput(), estimatedCostUsd: undefined },
+      consent,
+      HOME,
+    );
+    expect(Object.keys(undefinedCost)).not.toContain('estimatedCostUsd');
+    expect(Object.values(undefinedCost)).not.toContain(undefined);
+
+    const skippedWithCost = {
+      ...skippedOutput(),
+      estimatedCostUsd: 0.31,
+    } as unknown as GradeOutput;
+    const skipped = toUploadOutput(skippedWithCost, consent, HOME);
+    expect(skipped).toStrictEqual(skippedOutput());
+    expect(Object.keys(skipped)).not.toContain('estimatedCostUsd');
+  });
+});
+
 describe('toUploadOutput: home paths', () => {
   const TABLE: [string, string][] = [
     ['/home/u/x', '~/x'],

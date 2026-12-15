@@ -154,7 +154,7 @@ const SUBAGENT_EXECUTIONS = ['done_well', 'done_poorly', 'cannot_judge'];
 const ADHERENCES = ['followed', 'violated', 'not_applicable', 'cannot_judge'];
 const CANNOT_JUDGE_CAUSES = ['grader_failed', 'insufficient_evidence'];
 
-const GRADED_KEYS = ['status', 'sessionId', 'grader', 'usage', 'results'];
+const GRADED_KEYS = ['status', 'sessionId', 'grader', 'usage', 'estimatedCostUsd', 'results'];
 const SKIPPED_KEYS = ['status', 'sessionId', 'reason', 'chars', 'limit'];
 const GRADER_KEYS = ['model', 'promptVersion'];
 const USAGE_KEYS = ['model', 'input', 'output', 'cacheRead', 'cacheWrite'];
@@ -331,6 +331,11 @@ function shapeChecker() {
       string(grader.promptVersion, `${path}.grader.promptVersion`);
     }
     each(fields.usage, `${path}.usage`, usage);
+    optional(fields, 'estimatedCostUsd', path, (v, p) => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+        fail(p, 'must be a number of at least 0');
+      }
+    });
     each(fields.results, `${path}.results`, result);
   };
   const body = (value: unknown): void => {

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import type { GradeOptions, GradeOutput, SkippedSession } from '@skill-scope/grader';
+import type { GradedSession, GradeOptions, GradeOutput, SkippedSession } from '@skill-scope/grader';
 import type { Session } from '@skill-scope/session-reader';
 import type * as StoreModule from '@skill-scope/store';
 import type { SqliteStorage } from '@skill-scope/store';
@@ -182,7 +182,30 @@ function skipped(sessionId: string): SkippedSession {
   };
 }
 
-type Behaviour = 'graded' | 'skipped' | 'grade_rejects' | 'read_rejects' | 'planted';
+/** A graded output whose only result is a grader_failed Skill result, with a made-up cost. */
+function graderFailed(sessionId: string): GradedSession {
+  return {
+    status: 'graded',
+    sessionId,
+    grader: { model: 'made-up-model', promptVersion: 'v-test' },
+    usage: [],
+    estimatedCostUsd: 0.125,
+    results: [
+      {
+        target: { kind: 'skill', name: 'tdd' },
+        reason: '',
+        invocation: 'cannot_judge',
+        execution: 'cannot_judge',
+        evidence: [],
+        cannotJudgeCause: 'grader_failed',
+        failure: 'invalid output',
+      },
+    ],
+  };
+}
+
+type Behaviour =
+  'graded' | 'skipped' | 'grade_rejects' | 'read_rejects' | 'planted' | 'costly' | 'grader_failed';
 
 interface Fakes {
   steps: NonNullable<CliIo['steps']>;
@@ -194,7 +217,7 @@ interface Fakes {
 function fakes(
   paths: string[],
   behaviour: Record<string, Behaviour> = {},
-  options: { listing?: unknown; wait?: Deferred<void> } = {},
+  options: { listing?: unknown; wait?: Deferred<void>; costs?: Record<string, number> } = {},
 ): Fakes {
   const fake: Fakes = {
     listCalls: 0,
@@ -226,6 +249,10 @@ function fakes(
             throw new Error(ERROR_MARKER);
           case 'planted':
             return plantedOutput(s.sessionId, join(home, 'proj', 'CLAUDE.md'));
+          case 'costly':
+            return { ...plainOutput(s.sessionId), estimatedCostUsd: options.costs?.[s.sessionId] };
+          case 'grader_failed':
+            return graderFailed(s.sessionId);
           default:
             return plainOutput(s.sessionId);
         }
@@ -419,7 +446,11 @@ describe('runGradeRequest: a full run', () => {
 
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
-      { type: 'done', requestId: 'r1', counts: { graded: 1, skipped: 1, failed: 1 } },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 1, skipped: 1, failed: 1, estimatedCostUsd: 0 },
+      },
     ]);
     expect(server.timeline).toEqual(['started', 'upload', 'done']);
     expect(uploadedIds(server).flat().sort()).toEqual(['g1', 'long']);
@@ -453,7 +484,7 @@ describe('runGradeRequest: a full run', () => {
     expect(result.sent.at(-1)).toEqual({
       type: 'done',
       requestId: 'r1',
-      counts: { graded: 2, skipped: 0, failed: 0 },
+      counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 0 },
     });
     expectStoresClosed();
   });
@@ -486,6 +517,76 @@ describe('runGradeRequest: a full run', () => {
     await request(VALID, fake);
 
     expect(uploadedIds(server)).toEqual([['new-1']]);
+    expectStoresClosed();
+  });
+
+  it('REQ-25 done carries the estimated cost of this run, not that of the uploaded outputs', async () => {
+    const seed = openReal();
+    await seed.save({ ...plainOutput('prev'), estimatedCostUsd: 0.125 });
+    seed.close();
+    const paths = [
+      await log('c1', 1 * HOUR),
+      await log('c2', 2 * HOUR),
+      await log('prev', 3 * HOUR),
+      await log('long', 4 * HOUR),
+      await log('bad', 5 * HOUR),
+      await log('unread', 6 * HOUR),
+      await log('old', 8 * DAY),
+      await log('fresh', 10 * MINUTE),
+    ];
+    const fake = fakes(
+      paths,
+      { c1: 'costly', c2: 'costly', long: 'skipped', bad: 'grade_rejects', unread: 'read_rejects' },
+      { costs: { c1: 0.25, c2: 0.5 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 2, skipped: 1, failed: 2, estimatedCostUsd: 0.75 },
+      },
+    ]);
+    expect(fake.gradeCalls.map(([id]) => id)).not.toContain('prev');
+    expect(uploadedIds(server).flat().sort()).toEqual(['c1', 'c2', 'long', 'prev']);
+    const uploaded = new Map<string, Record<string, unknown>>();
+    for (const upload of server.uploads) {
+      for (const output of (upload.body as { outputs: Record<string, unknown>[] }).outputs) {
+        uploaded.set(String(output.sessionId), output);
+      }
+    }
+    expect(uploaded.get('c1')?.estimatedCostUsd).toBe(0.25);
+    expect(uploaded.get('c2')?.estimatedCostUsd).toBe(0.5);
+    expect(uploaded.get('prev')?.estimatedCostUsd).toBe(0.125);
+    expect(Object.keys(uploaded.get('long') ?? {})).not.toContain('estimatedCostUsd');
+    expect(server.violations).toEqual([]);
+    expect(result.stdout).toBe(
+      'Grading request r1: done (2 graded, 1 skipped, 2 failed, 4 uploaded).\n',
+    );
+    expectStoresClosed();
+  });
+
+  it('REQ-26 a Session whose results are all grader_failed adds its cost but is never uploaded', async () => {
+    const fake = fakes(
+      [await log('c1', 1 * HOUR), await log('gf', 2 * HOUR)],
+      { c1: 'costly', gf: 'grader_failed' },
+      { costs: { c1: 0.25 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 1, skipped: 0, failed: 1, estimatedCostUsd: 0.375 },
+    });
+    expect(uploadedIds(server).flat()).toEqual(['c1']);
+    expect(await openReal().isGraded('gf')).toBe(false);
+    expect(result.stderr).not.toContain('could not upload');
+    expect(JSON.stringify(result.sent)).not.toContain('gf');
     expectStoresClosed();
   });
 });
@@ -646,7 +747,7 @@ describe('runGradeRequest: failures after started', () => {
     expect(result.sent.at(-1)).toEqual({
       type: 'done',
       requestId: 'r1',
-      counts: { graded: 1, skipped: 0, failed: 0 },
+      counts: { graded: 1, skipped: 0, failed: 0, estimatedCostUsd: 0 },
     });
     expect(result.stderr).toBe(
       'skill-scope: could not upload the output of Session big; it stays local\n' +
