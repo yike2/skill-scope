@@ -20,7 +20,7 @@ Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md]
 Needs Node 22.22.2 or later and the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI. Linux and macOS only; Windows and Alpine (BusyBox `env`) are not supported.
 
 ```sh
-npm install -g https://github.com/yike2/skill-scope/releases/download/v0.1.0/skill-scope-0.1.0.tgz
+npm install -g https://github.com/yike2/skill-scope/releases/download/v0.2.0/skill-scope-0.2.0.tgz
 skill-scope grade                  # grades recent Sessions into ~/.skill-scope/skill-scope.db; haiku by default; calls the model. Without --model, each run first makes one small check call (two if haiku is refused), not counted in the estimated cost.
 skill-scope report                 # prints the Evaluation Results as Markdown
 ```
@@ -34,11 +34,11 @@ skill-scope daemon
 
 On a machine with no browser, create a token on the Runtimes page and run `skill-scope connect --server <url> --with-token`, pasting the token when it asks for it.
 
-To check the download first, get the `.tgz` and its `.sha256` from the [Release](https://github.com/yike2/skill-scope/releases/tag/v0.1.0), then:
+To check the download first, get the `.tgz` and its `.sha256` from the [Release](https://github.com/yike2/skill-scope/releases/tag/v0.2.0), then:
 
 ```sh
-sha256sum -c skill-scope-0.1.0.tgz.sha256   # on macOS: shasum -a 256 -c skill-scope-0.1.0.tgz.sha256
-npm install -g ./skill-scope-0.1.0.tgz
+sha256sum -c skill-scope-0.2.0.tgz.sha256   # on macOS: shasum -a 256 -c skill-scope-0.2.0.tgz.sha256
+npm install -g ./skill-scope-0.2.0.tgz
 ```
 
 To upgrade, run the install command of the new Release; do not use `npm update -g` (the npm registry's `skill-scope` package is not this one).
