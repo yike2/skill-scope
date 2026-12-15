@@ -157,7 +157,7 @@ Warnings (2):
 
 ### 1.5 Output of `report`
 
-- A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, with control characters stripped (1.6). It holds each graded Session's estimated cost and the total (`docs/tech/report.md` 1.6). `renderMarkdown` escapes only Markdown (`docs/tech/report.md` 1.7).
+- A store with at least one output: `renderMarkdown(buildReport(await storage.list()))` to stdout, with control characters stripped (1.6). It holds each graded Session's estimated cost and the total, and ends with a short legend of each label it shows and its description (`docs/tech/report.md` 1.6, 1.8). `renderMarkdown` escapes only Markdown (`docs/tech/report.md` 1.7).
 - The CLI calls `renderMarkdown` without options, so it prints the default text: no `cannot_judge` in any counts line, no "Grader failed: N." and no "Grader Failures" section (`docs/tech/report.md` 1.6). The CLI has no option for `{ dev: true }`.
 - An empty store: `No graded Sessions yet. Run "skill-scope grade" first.` to stdout, exit 0, instead of an empty report.
 - A missing database file is opened (and so created) like any other path, and gives the empty-store message.

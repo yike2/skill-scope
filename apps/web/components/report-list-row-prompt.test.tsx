@@ -77,6 +77,13 @@ function noneGradedSpan(): number {
   return cell.colSpan;
 }
 
+/** The buttons of a row other than its label badges (which are buttons for their tooltips). */
+function rowButtons(row: HTMLElement): HTMLElement[] {
+  return within(row)
+    .queryAllByRole('button')
+    .filter((button) => button.dataset.slot !== 'badge');
+}
+
 describe('ReportList rowPrompt', () => {
   it('LIST-P-01: with rowPrompt the header has Name, Sessions, Labels, Prompt, Problems', () => {
     const { container } = render(<ReportList report={MOCK_REPORT} rowPrompt={promptControl()} />);
@@ -92,7 +99,7 @@ describe('ReportList rowPrompt', () => {
     expect(rows).toHaveLength(7);
     for (const row of rows) {
       expect(row.children).toHaveLength(5);
-      const buttons = within(row).getAllByRole('button');
+      const buttons = rowButtons(row);
       expect(buttons).toHaveLength(1);
       expect(row.children[3]?.contains(buttons[0] ?? null)).toBe(true);
     }
@@ -142,7 +149,7 @@ describe('ReportList rowPrompt', () => {
     if (archify === undefined) throw new Error('no archify row');
     expect(archify.children).toHaveLength(5);
     expect(archify.children[3]?.childNodes).toHaveLength(0);
-    expect(within(archify).queryAllByRole('button')).toHaveLength(0);
+    expect(rowButtons(archify)).toHaveLength(0);
   });
 
   it('LIST-P-06: without rowPrompt the table keeps four columns (unlike with it)', () => {

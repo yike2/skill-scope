@@ -1,5 +1,7 @@
 import type { Occurrence, Problem, Report } from './build.ts';
 import { formatUsd } from './cost.ts';
+import { LABEL_DESCRIPTIONS } from './labels.ts';
+import type { LabelField } from './labels.ts';
 
 export interface MarkdownOptions {
   /** Show cannot_judge counts, Grader failed and failure details (docs/tech/report.md 1.6). */
@@ -133,6 +135,38 @@ function kindBlocks(title: string, entries: Entry[]): string[] {
   ];
 }
 
+/**
+ * The "## Labels" legend: each label the text shows, in a counts line (cannot_judge only with dev)
+ * or an occurrence, with its field and description; in field order, then label order (1.6, 1.8).
+ * None when the text shows no label.
+ */
+function legendBlocks(report: Report, dev: boolean): string[] {
+  const shown = new Set<string>();
+  const show = (field: LabelField, labels: string[]): void => {
+    for (const label of labels) shown.add(`${field} ${label}`);
+  };
+  const counted = (counts: Partial<Record<string, number>>): string[] =>
+    Object.keys(counts).filter((label) => dev || label !== 'cannot_judge');
+  for (const o of [...report.skills, ...report.subagents]) {
+    show('invocation', counted(o.invocation));
+    show('execution', counted(o.execution));
+    for (const { labels } of o.problems.flatMap((p) => p.occurrences)) {
+      show('invocation', labels.slice(0, 1));
+      show('execution', labels.slice(1));
+    }
+  }
+  for (const r of report.ruleFiles) {
+    show('adherence', counted(r.adherence));
+    for (const { labels } of r.problems.flatMap((p) => p.occurrences)) show('adherence', labels);
+  }
+  const lines = (Object.keys(LABEL_DESCRIPTIONS) as LabelField[]).flatMap((field) =>
+    Object.entries(LABEL_DESCRIPTIONS[field])
+      .filter(([label]) => shown.has(`${field} ${label}`))
+      .map(([label, text]) => `- ${label} (${field}): ${text}`),
+  );
+  return lines.length === 0 ? [] : ['## Labels', lines.join('\n')];
+}
+
 /** The Report as Markdown, ending with one newline. */
 export function renderMarkdown(report: Report, { dev = false }: MarkdownOptions = {}): string {
   const objects = (list: Report['skills']): Entry[] =>
@@ -161,6 +195,7 @@ export function renderMarkdown(report: Report, { dev = false }: MarkdownOptions 
     ...kindBlocks('Skills', objects(report.skills)),
     ...kindBlocks('Subagents', objects(report.subagents)),
     ...kindBlocks('Rule Files', ruleFiles),
+    ...legendBlocks(report, dev),
   ];
   if (dev) {
     // Skills, then Subagents, then Rule Files, in object order (1.6).

@@ -39,6 +39,12 @@ export function DetailsDrawer({
       {open !== null && (
         <SheetContent
           side="right"
+          // The drawer itself takes focus: Radix would focus its first button, which can be a label
+          // badge, whose tooltip would then open.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+          }}
           // There is no SheetTrigger, so Radix would focus nothing; the name gets focus back.
           onCloseAutoFocus={(event) => {
             event.preventDefault();

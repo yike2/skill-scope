@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { LABEL_DESCRIPTIONS } from '@skill-scope/report';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-// The details drawer on /results (#137).
+// The details drawer on /results (#137) and the label badge tooltips (#145).
 
 interface TestAccount {
   email: string;
@@ -117,4 +118,40 @@ test.describe('at 390 px', () => {
       expect(wide).toBe(false);
     });
   }
+});
+
+// Label badge tooltips on /results (#145): above the stretched row link, and opened by a tap.
+test.describe('label badge tooltips', () => {
+  test.use({ viewport: { width: 1280, height: 600 } });
+
+  test('E2E-33: hovering a row badge shows its description and a click on it opens no drawer', async ({
+    page,
+  }) => {
+    await logIn(page);
+    const row = machine(page, 'work-laptop')
+      .getByRole('row')
+      .filter({ has: page.getByRole('link', { name: NAME, exact: true }) })
+      .first();
+    const badge = row.getByRole('button', { name: /^unwarranted/ });
+    await badge.hover();
+    await expect(page.getByRole('tooltip')).toHaveText(LABEL_DESCRIPTIONS.invocation.unwarranted);
+    await badge.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/results$/);
+  });
+});
+
+test.describe('label badge tooltips on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('E2E-34: a tap on a row badge shows its description', async ({ page }) => {
+    await logIn(page);
+    const row = machine(page, 'work-laptop')
+      .getByRole('row')
+      .filter({ has: page.getByRole('link', { name: NAME, exact: true }) })
+      .first();
+    await row.getByRole('button', { name: /^unwarranted/ }).tap();
+    await expect(page.getByRole('tooltip')).toHaveText(LABEL_DESCRIPTIONS.invocation.unwarranted);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
 });
