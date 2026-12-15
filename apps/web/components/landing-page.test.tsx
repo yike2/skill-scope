@@ -591,10 +591,7 @@ describe('LandingPage', () => {
         'Is it a test runner for Skills?',
         'No. It grades the Sessions you already had with your coding agent. You cannot write test tasks or run experiments in Skill Scope.',
       ],
-      [
-        'Which agents does it read?',
-        'Claude Code. Other agents can plug in later through the same Session Reader interface.',
-      ],
+      ['Which agents does it read?', 'Claude Code.'],
       [
         'Does it slow my agent down?',
         'No. Skill Scope adds nothing to the agent. It reads the Session logs only when you start grading, never on its own.',
