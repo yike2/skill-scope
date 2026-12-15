@@ -55,15 +55,10 @@ function escape(json: string): string {
   );
 }
 
-/**
- * The prompt that asks the coding agent to fix the Skills, Subagents and Rule Files with problems
- * in these Reports (docs/tech/web.md 1.6); '' when none in scope has a problem.
- */
-export function improvePrompt(
-  runtime: MachineNode['runtime'],
-  reports: Report[],
-  only?: { kind: ObjectKind; key: string },
-): string {
+type Only = { kind: ObjectKind; key: string };
+
+/** The objects in scope with problems, in kind order, merged by key across the Reports. */
+function objectsOf(reports: Report[], only: Only | undefined): PromptObject[] {
   const keyOf = (kind: ObjectKind) => (only === undefined || only.kind === kind ? only?.key : null);
   const objects: PromptObject[] = [];
   const add = (
@@ -90,6 +85,25 @@ export function improvePrompt(
     reports.map((r) => r.ruleFiles.map((f) => ({ key: f.path, problems: f.problems }))),
     (path, problems) => ({ kind: 'Rule File', path, problems }),
   );
+  return objects;
+}
+
+/** Whether improvePrompt would answer a prompt for these Reports, without building it. */
+export function hasProblems(reports: Report[], only?: Only): boolean {
+  return objectsOf(reports, only).length > 0;
+}
+
+/**
+ * The prompt that asks the coding agent to fix the Skills, Subagents and Rule Files with problems
+ * in these Reports (docs/tech/web.md 1.6); '' when none in scope has a problem. Built only when a
+ * Copy prompt button is clicked.
+ */
+export function improvePrompt(
+  runtime: MachineNode['runtime'],
+  reports: Report[],
+  only?: Only,
+): string {
+  const objects = objectsOf(reports, only);
   if (objects.length === 0) return '';
 
   const noText = objects.some((o) =>
@@ -115,11 +129,4 @@ export function improvePrompt(
     ...(noText ? [NO_TEXT] : []),
     '```json\n' + json + '\n```\n',
   ].join('\n\n');
-}
-
-/** Whether improvePrompt would answer a prompt for these Reports, without building it. */
-export function hasProblems(reports: Report[], only?: { kind: ObjectKind; key: string }): boolean {
-  void reports;
-  void only;
-  throw new Error('not implemented');
 }

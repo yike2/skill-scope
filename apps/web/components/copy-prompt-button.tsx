@@ -11,17 +11,17 @@ const FAIL = 'Could not copy. Run skill-scope report on that machine.';
 // and goes after a while.
 const NOTE_MS = 4000;
 
-/** A Copy prompt button and its note (web-design section 20); nothing when the prompt is ''. */
+/** A Copy prompt button and its note (web-design section 20). The caller shows it only when its
+ *  scope has problems (hasProblems). */
 export function CopyPromptButton({
   label,
-  prompt = '',
   getPrompt,
   iconOnly = false,
 }: {
   /** The accessible name, naming the scope, e.g. "Copy prompt for Skill x from work-laptop on 2026-12-10". */
   label: string;
-  prompt?: string;
-  getPrompt?: () => string;
+  /** Builds the prompt; called only on a click. */
+  getPrompt: () => string;
   iconOnly?: boolean;
 }): ReactNode {
   const [note, setNote] = useState('');
@@ -29,11 +29,8 @@ export function CopyPromptButton({
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  void getPrompt;
-  if (prompt === '') return null;
-
   async function copy() {
-    const copied = await copyToClipboard(prompt);
+    const copied = await copyToClipboard(getPrompt());
     setNote(copied ? 'Copied.' : FAIL);
     if (iconOnly) {
       // Each click restarts the time the note stays.

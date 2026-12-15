@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { dayParam, nameClashes, reportTree } from '../src/report-tree.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { ObjectKind } from '../src/report-view.ts';
-import { improvePrompt } from '../src/improve-prompt.ts';
+import { hasProblems, improvePrompt } from '../src/improve-prompt.ts';
 import { CopyPromptButton } from './copy-prompt-button.tsx';
 import { DeleteResultsDialog } from './delete-results-dialog.tsx';
 import { DetailsDrawer } from './details-drawer.tsx';
@@ -46,11 +46,13 @@ function Day({
       </summary>
       {/* Outside the summary, over the end of its row (web-design 20). */}
       <div className="absolute top-2 right-0 flex items-center gap-1">
-        <CopyPromptButton
-          iconOnly
-          label={`Copy prompt for ${machineName} on ${day.day}`}
-          prompt={improvePrompt(machine.runtime, [day.report])}
-        />
+        {hasProblems([day.report]) && (
+          <CopyPromptButton
+            iconOnly
+            label={`Copy prompt for ${machineName} on ${day.day}`}
+            getPrompt={() => improvePrompt(machine.runtime, [day.report])}
+          />
+        )}
         <DeleteResultsDialog
           label={`Delete results of ${machineName} on ${day.day}`}
           title={`Delete the results of ${machineName} on ${day.day}?`}
@@ -63,13 +65,15 @@ function Day({
           report={day.report}
           linkParam={dayParam(machine, day)}
           onRowOpen={(row, link) => onOpen({ ...row, machine, day, clash }, link)}
-          rowPrompt={({ kind, name }) => (
-            <CopyPromptButton
-              iconOnly
-              label={`Copy prompt for ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}`}
-              prompt={improvePrompt(machine.runtime, [day.report], { kind, key: name })}
-            />
-          )}
+          rowPrompt={({ kind, name }) =>
+            hasProblems([day.report], { kind, key: name }) && (
+              <CopyPromptButton
+                iconOnly
+                label={`Copy prompt for ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}`}
+                getPrompt={() => improvePrompt(machine.runtime, [day.report], { kind, key: name })}
+              />
+            )
+          }
           rowAction={({ kind, name }) => (
             <DeleteResultsDialog
               label={`Delete results of ${KIND_TITLES[kind]} ${name} on ${day.day}`}
@@ -106,14 +110,18 @@ function Machine({
           </h2>
         </summary>
         <div className="absolute top-2 right-4 flex items-center gap-1">
-          <CopyPromptButton
-            iconOnly
-            label={`Copy prompt for ${machineName}`}
-            prompt={improvePrompt(
-              machine.runtime,
-              machine.days.map((d) => d.report),
-            )}
-          />
+          {hasProblems(machine.days.map((d) => d.report)) && (
+            <CopyPromptButton
+              iconOnly
+              label={`Copy prompt for ${machineName}`}
+              getPrompt={() =>
+                improvePrompt(
+                  machine.runtime,
+                  machine.days.map((d) => d.report),
+                )
+              }
+            />
+          )}
           <DeleteResultsDialog
             label={`Delete all results of ${machineName}`}
             title={`Delete all results of ${machineName}?`}

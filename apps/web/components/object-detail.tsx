@@ -3,7 +3,7 @@ import { SearchXIcon } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { improvePrompt } from '../src/improve-prompt.ts';
+import { hasProblems, improvePrompt } from '../src/improve-prompt.ts';
 import { labelCounts } from '../src/report-view.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
@@ -196,19 +196,17 @@ export function ObjectDetailBody({
   const kindTitle = KIND_TITLES[kind];
   // One machine's day only: "All Runtimes" has no one machine to name.
   const day = place === undefined || place === 'all' ? undefined : place;
-  const prompt =
-    day === undefined
-      ? ''
-      : improvePrompt(day.machine.runtime, [day.day.report], { kind, key: name });
   return (
     // Two columns by its own width, not the viewport's: 46rem (736 px) of content is today's lg
     // switch on a page beside the sidebar, and the drawer is narrower, so it always stacks.
     <div className="@container flex flex-col gap-4.5">
-      {day !== undefined && prompt !== '' && (
+      {day !== undefined && hasProblems([day.day.report], { kind, key: name }) && (
         <div>
           <CopyPromptButton
             label={`Copy prompt for ${kindTitle} ${name} from ${machineText(day.machine.runtime, day.clash)} on ${day.day.day}`}
-            prompt={prompt}
+            getPrompt={() =>
+              improvePrompt(day.machine.runtime, [day.day.report], { kind, key: name })
+            }
           />
         </div>
       )}
