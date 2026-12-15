@@ -137,7 +137,10 @@ test.describe('at 390 px', () => {
       (els) => els.filter((el) => el.scrollWidth > el.clientWidth).length,
     );
     expect(wideTables, '/results: table containers wider than their box').toBe(0);
-    const row = page.locator('tr').filter({ has: nameLink });
+    // The row inside the machine: a has locator is matched inside the row, which holds no section.
+    const row = machine(page, 'work-laptop')
+      .locator('tr')
+      .filter({ has: page.getByRole('link', { name: 'example-plugin:grilling', exact: true }) });
     const name = await boxOf(nameLink, 'name link');
     const count = await boxOf(row.getByText('1 problem', { exact: true }), 'problem count');
     expect(name.y < count.y + count.height && count.y < name.y + name.height, 'one line').toBe(
