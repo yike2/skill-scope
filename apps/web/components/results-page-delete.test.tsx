@@ -406,4 +406,66 @@ describe('ResultsPage deletes', () => {
       error.compareDocumentPosition(firstSection as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
   });
+
+  it('RES-D-07: machine and day Delete buttons are icon-only, titled by what they delete', async () => {
+    current = ALL;
+    const container = await renderPage();
+    const [work, none] = Array.from(container.querySelectorAll('section'));
+    if (work === undefined || none === undefined) throw new Error('machines');
+    const levels: [HTMLElement, string, string | null][] = [
+      [work, 'Delete all results of work-laptop', null],
+      [none, 'Delete all results of Revoked Runtime', null],
+      [work, 'Delete results of work-laptop on 2026-12-10', '2026-12-10'],
+      [work, 'Delete results of work-laptop on 2026-12-08', '2026-12-08'],
+      [none, 'Delete results of Revoked Runtime on 2026-12-01', '2026-12-01'],
+    ];
+    for (const [section, name, day] of levels) {
+      const button = within(section).getByRole('button', { name });
+      expect(seen(button), name).toBe('');
+      const icons = Array.from(button.querySelectorAll('svg'));
+      expect(icons, name).toHaveLength(1);
+      expect(icons[0]?.getAttribute('aria-hidden'), name).toBe('true');
+      expect(button.getAttribute('title'), name).toBe(button.getAttribute('aria-label'));
+      expect(button.getAttribute('title'), name).toBe(name);
+      // Inside its level's details, outside its summary.
+      const machineDetails = section.querySelector('details');
+      const days = Array.from(machineDetails?.querySelectorAll('details') ?? []);
+      const level =
+        day === null ? machineDetails : days.find((d) => seen(d.querySelector('h3') ?? d) === day);
+      expect(button.closest('details'), name).toBe(level);
+      expect(button.closest('summary'), name).toBeNull();
+      // The machine's button is not inside the days container.
+      if (day === null) expect(days[0]?.parentElement?.contains(button), name).toBe(false);
+    }
+    for (const name of [
+      `Delete results of Skill ${GRILLING} on 2026-12-10`,
+      'Delete results of Subagent Explore on 2026-12-10',
+      'Delete results of Skill archify on 2026-12-08',
+      `Delete results of Rule File ${CLAUDE_MD} on 2026-12-08`,
+      `Delete results of Rule File ${CLAUDE_MD} on 2026-12-01`,
+    ]) {
+      const button = screen.getByRole('button', { name });
+      expect(button.getAttribute('title'), name).toBe(button.getAttribute('aria-label'));
+    }
+  });
+
+  it('RES-D-08: the same day on two machines gives two differently named day buttons', async () => {
+    const t1 = { id: 'rt-t1', name: 'twin', createdAt: '2026-11-01T09:00:00.000Z', revoked: false };
+    const t2 = { id: 'rt-t2', name: 'twin', createdAt: '2026-11-02T09:00:00.000Z', revoked: false };
+    current = [
+      upload(t1, '2026-11-25T10:00:00.000Z', graded('t1', 0.1, [skill('twin-skill')])),
+      upload(t2, '2026-11-25T09:00:00.000Z', graded('t2', 0.2, [skill('twin-skill')])),
+    ];
+    await renderPage();
+    const created = (iso: string) =>
+      new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    for (const rt of [t1, t2]) {
+      const name = `Delete results of twin (created ${created(rt.createdAt)}) on 2026-11-25`;
+      expect(screen.getAllByRole('button', { name: named(name) }), name).toHaveLength(1);
+    }
+    // Filtered out: no day button is named without the created time.
+    expect(
+      screen.queryAllByRole('button', { name: 'Delete results of twin on 2026-11-25' }),
+    ).toHaveLength(0);
+  });
 });

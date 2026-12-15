@@ -199,6 +199,15 @@ describe('DeleteResultsDialog', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
+  it('DEL-09: the trigger is icon-only, named and titled by its label', () => {
+    renderDialog();
+    const trigger = screen.getByRole('button', { name: 'Delete day results' });
+    expect(trigger.getAttribute('title')).toBe('Delete day results');
+    expect((trigger.textContent ?? '').trim()).toBe('');
+    const icon = trigger.querySelector('svg');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('DEL-08: Cancel and Escape give focus back to the trigger', async () => {
     renderDialog();
     for (const close of [

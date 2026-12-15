@@ -1175,4 +1175,84 @@ describe('RuntimesPage', () => {
     }
     expect(text.closest('.flex-wrap')).not.toBeNull();
   });
+
+  it('RTPAGE-47: the request header is Started, Runtime, Status, Result, Cost; no row shows options, also without a model', async () => {
+    const noModel = gradingRequest('gr-default', 'waiting', HOME.id, {
+      options: { days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+    });
+    serve([WORK, HOME], [noModel]);
+    await renderPage();
+    const table = requestRow(0).closest('table');
+    if (table === null) throw new Error('no request table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Started', 'Runtime', 'Status', 'Result', 'Cost']);
+    // Filtered out: a request without a model shows no options and no default.
+    for (const option of ['default', '7 days', 'skip changed within', 'limit 20']) {
+      expect(requestRow(0).textContent ?? '', option).not.toContain(option);
+    }
+  });
+
+  it('RTPAGE-48: a done request with a cost shows it in the Cost cell; a cost of 0 shows $0.00', async () => {
+    const free = gradingRequest('gr-free', 'done', WORK.id, {
+      finishedAt: '2026-12-11T10:05:00.000Z',
+      counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1, estimatedCostUsd: 0 },
+    });
+    serve([WORK, HOME], [DONE, free]);
+    await renderPage();
+    for (const [index, cost] of [
+      [0, '$1.84'],
+      [1, '$0.00'],
+    ] as const) {
+      const row = requestRow(index);
+      const shown = within(costCell(row)).getByText(cost, { exact: true });
+      expect(shown.className, cost).toContain('tabular-nums');
+      const result = cellUnder(row, 'Result').textContent ?? '';
+      expect(result, cost).not.toContain('$');
+      expect(result, cost).not.toContain('estimated cost');
+    }
+  });
+
+  it('RTPAGE-49: every request without a cost shows the dash with No cost', async () => {
+    const requests = [
+      WAITING,
+      RUNNING,
+      { ...RUNNING, id: 'gr-progress', progress: { done: 1, total: 2 } },
+      FAILED,
+      gradingRequest('gr-no-cost', 'done', WORK.id, {
+        counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+      }),
+      gradingRequest('gr-no-counts', 'done', WORK.id),
+      // Filtered out: a failed request carrying a cost still has none to show.
+      gradingRequest('gr-failed-cost', 'failed', WORK.id, {
+        error: 'Runtime disconnected',
+        counts: { graded: 1, skipped: 0, failed: 0, uploaded: 0, estimatedCostUsd: 0.5 },
+      }),
+    ];
+    serve([WORK, HOME], requests);
+    await renderPage();
+    expect(requestRows()).toHaveLength(requests.length);
+    for (const row of requestRows()) {
+      expectNoCost(costCell(row));
+      expect(row.textContent ?? '').not.toContain('$0.50');
+    }
+    expect(within(requestRow(0)).getByText('None yet')).toBeDefined();
+    expect(within(requestRow(0)).getByText('No cost')).toBeDefined();
+  });
+
+  it('RTPAGE-50: each Cost cell has the mobile label Cost and is right-aligned from md', async () => {
+    serve([WORK, HOME], [WAITING, DONE]);
+    await renderPage();
+    const table = requestRow(0).closest('table');
+    if (table === null) throw new Error('no request table');
+    const header = within(table).getByRole('columnheader', { name: 'Cost' });
+    expect(header.className).toContain('md:text-right');
+    for (const row of requestRows()) {
+      const cell = costCell(row);
+      expect(within(cell).getByText('Cost').className).toContain('md:hidden');
+      expect(cell.className).toContain('md:text-right');
+    }
+  });
 });

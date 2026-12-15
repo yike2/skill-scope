@@ -335,4 +335,49 @@ describe('ResultsPage', () => {
       view.unmount();
     }
   });
+
+  it('RES-10: the page shows no cost although the outputs carry costs', async () => {
+    // Filtered out: the outputs carry estimatedCostUsd ($0.47 on work-laptop's 2026-12-10, $0.05
+    // on the machine without a Runtime), and none of it shows.
+    const { container, unmount } = await renderWith(UPLOADS);
+    expect(machines(container)).toHaveLength(5);
+    expect(seen(container)).not.toContain('Estimated cost');
+    expect(seen(container)).not.toContain('Costs are');
+    expect(seen(container)).not.toContain('$');
+    unmount();
+
+    const empty = await renderWith([]);
+    expect(seen(empty.container)).not.toContain('Estimated cost');
+    expect(seen(empty.container)).not.toContain('Costs are');
+  });
+
+  it("RES-11: each machine's days sit in one indented container with a left guide line; the machine level is not indented", async () => {
+    const { container } = await renderWith(UPLOADS);
+    const sections = machines(container);
+    expect(sections).toHaveLength(5);
+    const indent = ['border-l', 'ml-4', 'pl-2'];
+    for (const [i, section] of sections.entries()) {
+      const details = machineDetails(section);
+      const days = dayDetails(section);
+      expect(days.length, `machine ${i} days`).toBeGreaterThan(0);
+      const parents = new Set(days.map((day) => day.parentElement));
+      expect(parents.size, `machine ${i}: one parent for its days`).toBe(1);
+      const [box] = parents;
+      if (box === undefined || box === null) throw new Error(`machine ${i}: no days container`);
+      expect(box.parentElement, `machine ${i}: the container is a child of its details`).toBe(
+        details,
+      );
+      for (const name of indent) expect(box.classList.contains(name), `${i} ${name}`).toBe(true);
+      const tables = Array.from(section.querySelectorAll('table'));
+      // A day with only skipped Sessions shows the empty sentence instead of a table.
+      expect(tables.length, `machine ${i} tables`).toBeGreaterThan(0);
+      for (const table of tables) expect(box.contains(table), `machine ${i} table`).toBe(true);
+      // Filtered out: the machine level itself is not indented.
+      for (const name of indent) {
+        expect(section.classList.contains(name), `section ${i} ${name}`).toBe(false);
+        expect(details.classList.contains(name), `details ${i} ${name}`).toBe(false);
+      }
+      expect(headingOf(details, 'h2').closest('.border-l'), `machine ${i} h2`).toBeNull();
+    }
+  });
 });

@@ -253,6 +253,27 @@ test.describe('the results tree', () => {
     await expect(panel.getByText('2026-12-03', { exact: true })).toBeVisible();
   });
 
+  test('E2E-26: /results indents each day and its table under the machine', async ({ page }) => {
+    await logIn(page);
+    const work = machine(page, 'work-laptop');
+    const h2 = work.getByRole('heading', { level: 2 });
+    const day = work.locator('details').filter({
+      has: page.getByRole('heading', { level: 3, name: '2026-12-10' }),
+    });
+    const h3 = day.getByRole('heading', { level: 3, name: '2026-12-10' });
+    await expect(h3).toBeVisible();
+    const machineBox = await h2.boundingBox();
+    const dayBox = await h3.boundingBox();
+    const summaryBox = await day.locator('summary').boundingBox();
+    const tableBox = await day.locator('table').boundingBox();
+    if (machineBox === null || dayBox === null || summaryBox === null || tableBox === null) {
+      throw new Error('a heading, the day summary or the table has no box');
+    }
+    // Both headings follow their summary's disclosure marker, so the markers cancel out.
+    expect(dayBox.x - machineBox.x).toBeGreaterThanOrEqual(16);
+    expect(tableBox.x).toBeGreaterThanOrEqual(summaryBox.x);
+  });
+
   test('E2E-23: a revoked machine stays in the results, marked revoked, and leaves /runtimes', async ({
     page,
   }) => {
