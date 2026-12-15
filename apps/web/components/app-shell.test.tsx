@@ -110,6 +110,14 @@ function sidebar(): HTMLElement {
   return el;
 }
 
+function menu(): HTMLElement {
+  const found = Array.from(sidebar().querySelectorAll<HTMLElement>('[data-sidebar="menu"]'));
+  expect(found, 'one sidebar menu').toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error('no sidebar menu');
+  return el;
+}
+
 function resultsLink(): HTMLElement {
   const links = within(sidebar()).queryAllByRole('link', { name: 'Evaluation Results' });
   expect(links, 'the Evaluation Results link').toHaveLength(1);
@@ -146,10 +154,10 @@ describe('AppShell', () => {
     expect(side.contains(content)).toBe(false);
   });
 
-  it('SHELL-02: the sidebar links are Evaluation Results and Runtimes, Evaluation Results current on /results', async () => {
+  it('SHELL-02: the sidebar menu links are Evaluation Results and Runtimes, Evaluation Results current on /results', async () => {
     renderShell();
     await settle();
-    expect(within(sidebar()).queryAllByRole('link')).toHaveLength(2);
+    expect(within(menu()).queryAllByRole('link')).toHaveLength(2);
     const results = resultsLink();
     expect(results.getAttribute('href')).toBe('/results');
     expect(results.getAttribute('aria-current')).toBe('page');
