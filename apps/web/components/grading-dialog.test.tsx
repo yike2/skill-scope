@@ -194,7 +194,7 @@ describe('GradingDialog', () => {
     open();
     submit();
     await flush();
-    expect(within(dialog()).queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(startCalls()).toHaveLength(1);
     expect(sentBody()).toStrictEqual({ days: 7, skipChangedWithinMinutes: 30, limit: 20 });
   });

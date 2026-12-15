@@ -988,7 +988,7 @@ describe('startGrading', () => {
     (['B on work-laptop', 'an unknown uuid'] as const).flatMap((target) =>
       (
         [
-          ['an empty object', '{}'],
+          ['a null model', JSON.stringify({ model: null })],
           ['a body that is not JSON', 'not json'],
           ['a model starting with -', JSON.stringify({ model: '-x' })],
         ] as const
