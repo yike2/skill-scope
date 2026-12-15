@@ -10,7 +10,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "mkdir -p .playwright-mcp && cd .playwright-mcp && exec npx -y @playwright/mcp@0.0.87 --headless --isolated --browser chromium --ignore-roots --output-dir . --allowed-origins 'http://localhost:3000;http://127.0.0.1:3000'"
+        "mkdir -p .playwright-mcp && cd .playwright-mcp && exec npx -y @playwright/mcp@0.0.87 --headless --isolated --browser chromium --ignore-roots --output-dir . --allowed-origins 'http://localhost:*;http://127.0.0.1:*'"
       ]
     }
   }
