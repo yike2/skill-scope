@@ -3,7 +3,7 @@
 // Node 18+, no dependencies. Reads the static API at lucianlabs.dev/uxui-prompt/api/v1/,
 // falls back to the GitHub mirror, and caches on disk so repeat runs barely touch the network.
 //
-//   search <words...>       best matches for a UI part ("pricing toggle", "로그인")
+//   search <words...>       best matches for a UI part ("pricing toggle", "login")
 //   list [--category slug]  categories, or every element in one category
 //   get <id> [<id>...]      full element code (license line, info, <style>, markup, <script>)
 //   tokens                  the --ux-* theme tokens and .ux base every element needs
@@ -23,7 +23,6 @@ const SOURCES = process.env.LUCIAN_UXUI_BASE
      'https://raw.githubusercontent.com/Seokwoooo/lucian-uxui-prompt/main/api/v1'];
 const TTL = (Number(process.env.LUCIAN_UXUI_TTL) || 6 * 3600) * 1000;
 const USER_AGENT = `lucian-uxui-skill/${VERSION} (+https://github.com/Seokwoooo/lucian-uxui)`;
-const HANGUL = /[ㄱ-ㆎ가-힣]/;
 
 class UsageError extends Error {}
 
@@ -224,27 +223,6 @@ const SYNONYMS = {
   dark: ['night', 'theme'], light: ['day', 'theme'], mode: ['theme'], hero: ['button', 'card'], landing: ['button', 'card'],
   newsletter: ['subscribe', 'email'], subscribe: ['newsletter'], testimonial: ['card', 'quote'], profile: ['card', 'avatar']
 };
-// Tags are English in both catalogs, so Korean UI words are mapped onto them as well.
-const KO_SYNONYMS = [
-  ['회원가입', ['signup', 'sign-up', 'register', 'onboarding']], ['가입', ['signup', 'sign-up']], ['로그인', ['login', 'sign-in', 'auth']],
-  ['비밀번호', ['password']], ['인증', ['otp', 'verification', 'auth']], ['버튼', ['button']], ['토글', ['toggle', 'switch']],
-  ['스위치', ['switch', 'toggle']], ['체크박스', ['checkbox']], ['요금', ['pricing', 'price', 'plan']], ['가격', ['pricing', 'price']],
-  ['결제', ['checkout', 'payment', 'billing']], ['장바구니', ['cart']], ['메뉴', ['menu', 'nav']], ['탭', ['tabs', 'tab']],
-  ['드롭다운', ['dropdown', 'select', 'menu']], ['검색', ['search']], ['입력', ['input', 'field']], ['태그', ['tags', 'chips']],
-  ['슬라이더', ['slider', 'range']], ['별점', ['rating', 'star']], ['카드', ['card']], ['모달', ['dialog', 'modal']],
-  ['팝업', ['dialog', 'popover']], ['툴팁', ['tooltip']], ['알림', ['toast', 'notification', 'alert']], ['토스트', ['toast']],
-  ['로딩', ['loading', 'spinner', 'skeleton']], ['진행', ['progress', 'loading']], ['빈 화면', ['empty-state', 'empty']],
-  ['오류', ['error', '404']], ['에러', ['error', '404']], ['차트', ['chart', 'graph']], ['그래프', ['chart', 'graph']],
-  ['대시보드', ['dashboard', 'kpi', 'chart', 'widget']], ['위젯', ['widget']], ['칸반', ['kanban', 'board', 'task']],
-  ['할 일', ['todo', 'task', 'checklist']], ['할일', ['todo', 'task', 'checklist']], ['투두', ['todo', 'checklist']],
-  ['달력', ['calendar', 'date']], ['캘린더', ['calendar', 'date']], ['일정', ['calendar', 'schedule', 'gantt']], ['날짜', ['date', 'calendar']],
-  ['다크', ['dark', 'theme', 'night']], ['테마', ['theme', 'dark']], ['설정', ['settings', 'toggle']], ['업로드', ['upload', 'file']],
-  ['파일', ['file', 'upload']], ['복사', ['copy', 'clipboard']], ['공유', ['share']], ['좋아요', ['like', 'heart']],
-  ['뉴스레터', ['newsletter', 'subscribe', 'email']], ['구독', ['subscribe', 'newsletter']], ['자주 묻는', ['faq', 'accordion']],
-  ['아코디언', ['accordion']], ['단계', ['stepper', 'wizard', 'steps']], ['온보딩', ['onboarding']], ['에디터', ['editor']],
-  ['편집', ['editor', 'edit']], ['테이블', ['table']], ['채팅', ['chat', 'message']], ['메시지', ['message', 'chat']],
-  ['프로필', ['profile', 'avatar']], ['지도', ['map']], ['타임라인', ['timeline']]
-];
 // Hyphenated words also count as their parts ("read-state" matches "state").
 function terms(text) {
   const out = [];
@@ -254,11 +232,9 @@ function terms(text) {
   }
   return out;
 }
-// English matches whole words or prefixes ("switch" → "switches", but not "board" → "clipboard");
-// Korean also matches inside compounds ("가입" in "회원가입"), from two syllables up.
+// Words match whole words or prefixes ("switch" → "switches", but not "board" → "clipboard").
 function hit(t, word) {
   if (t === word) return 1;
-  if (HANGUL.test(word)) return word.length >= 2 && t.includes(word) ? 0.8 : 0;
   return word.length >= 3 && t.startsWith(word) ? 0.6 : 0;
 }
 function scoreItem(item, words, extra) {
@@ -285,8 +261,6 @@ async function search(opts) {
   const base = terms(query);
   const words = base.map(word => ({ word, weight: 1 }));
   const add = (word, weight) => { if (!words.some(w => w.word === word)) words.push({ word, weight }); };
-  const lower = query.toLowerCase();
-  for (const [ko, en] of KO_SYNONYMS) if (lower.includes(ko)) en.forEach(word => add(word, 0.8));
   for (const word of base) for (const alt of SYNONYMS[word] || []) add(alt, 0.5);
   const results = catalog.items
     .filter(item => !opts.category || item.cat === opts.category)

@@ -1,6 +1,6 @@
 ---
 name: lucian-uxui
-description: Builds sites, pages and components from Lucian UX/UI Prompt (lucianlabs.dev/uxui-prompt), a growing library of polished, dependency-free interactive UI elements with light and dark themes, keyboard and touch support and reduced motion. It covers buttons, toggles, inputs, menus and tabs, cards, sign-in and sign-up, toasts, loaders, empty and error states, charts, app-level tools like editors, dashboards, schedulers and kanban boards, and website sections and motion such as heroes, pricing, testimonials, sign-up forms, text and scroll animations, product showcases and animated charts. Searches the library, fetches only the chosen elements and ports them into the project's framework and theme. Use when the user names lucian-uxui, Lucian UX/UI or lucianlabs elements, or asks to build UI that should use them, e.g. "build a landing page with lucian-uxui", "lucian-uxui 스킬로 사이트 만들어줘", "루샨 UX/UI 요소로 로그인 화면 만들어줘". Not for backend work or for editing the library itself.
+description: Builds sites, pages and components from Lucian UX/UI Prompt (lucianlabs.dev/uxui-prompt), a growing library of polished, dependency-free interactive UI elements with light and dark themes, keyboard and touch support and reduced motion. It covers buttons, toggles, inputs, menus and tabs, cards, sign-in and sign-up, toasts, loaders, empty and error states, charts, app-level tools like editors, dashboards, schedulers and kanban boards, and website sections and motion such as heroes, pricing, testimonials, sign-up forms, text and scroll animations, product showcases and animated charts. Searches the library, fetches only the chosen elements and ports them into the project's framework and theme. Use when the user names lucian-uxui, Lucian UX/UI or lucianlabs elements, or asks to build UI that should use them, e.g. "build a landing page with lucian-uxui", "make a site with the lucian-uxui skill", "build a login screen from Lucian UX/UI elements". Not for backend work or for editing the library itself.
 ---
 
 # Lucian UX/UI
@@ -15,7 +15,7 @@ node <skill-dir>/scripts/lucian-uxui.mjs <command>
 
 | Command | Use |
 |---|---|
-| `search <words...>` | Best matches for one UI part, such as `search pricing toggle` or `search 로그인`. Add `--category <slug>` or `--limit 20` to narrow or widen. |
+| `search <words...>` | Best matches for one UI part, such as `search pricing toggle` or `search login`. Add `--category <slug>` or `--limit 20` to narrow or widen. |
 | `list` | Categories with counts. `list --category <slug>` lists every element in one category. |
 | `get <id> [<id>...]` | Full code for up to 8 elements. Fetch only the ones you will port. |
 | `tokens` | The `--ux-*` light and dark tokens plus the `.ux` base rules that every element needs. |
@@ -27,7 +27,7 @@ Add `--lang ko` for Korean copy. The default is `--lang en`. Use `--out <path>` 
 
 1. **Read the project.** Find the framework (React, Next, Vue, Svelte, Astro, plain HTML), the styling approach (CSS modules, Tailwind, global CSS), the theming approach (`data-theme`, a `.dark` class, CSS variables) and the language of the site's copy. If there is no project yet, use what the user asked for. If they named nothing, use plain HTML, CSS and JS.
 2. **Break the request into UI parts**, for example: header nav, hero call-to-action button, monthly/yearly pricing toggle, sign-up form, FAQ, success toast, empty state. You build the page layout and sections (hero, pricing grid, footer) yourself. Lucian supplies the interactive parts inside them.
-3. **Search once per part.** If the user names specific elements by number or gallery link (`#055`, `55`, `lucianlabs.dev/uxui-prompt/#055`), skip the search for them and `get` those exact elements. English keywords match best, and Korean also works. Read the one-line summaries and pick the element whose behavior fits the part. **Prefer a Lucian element whenever a reasonable match exists**, rather than writing your own. Build from scratch only when nothing fits, and match the Lucian look with the same tokens.
+3. **Search once per part.** If the user names specific elements by number or gallery link (`#055`, `55`, `lucianlabs.dev/uxui-prompt/#055`), skip the search for them and `get` those exact elements. Search with English keywords. Read the one-line summaries and pick the element whose behavior fits the part. **Prefer a Lucian element whenever a reasonable match exists**, rather than writing your own. Build from scratch only when nothing fits, and match the Lucian look with the same tokens.
 4. **Fetch what you picked**: `get <ids>`, at most a few at a time. Also run `tokens` once per project.
 5. **Port each element** following [references/porting.md](references/porting.md). Read it before your first port.
 6. **Check** both themes, a narrow mobile width (375px), keyboard use and `prefers-reduced-motion`.
