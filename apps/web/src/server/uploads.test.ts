@@ -1195,6 +1195,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       );
     }
     expect(await rows(user.id)).toEqual([]);
+    // The token is refused while the row stays (SELECT *: a missing column is a missing value).
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      runtime.id,
+    ]);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
   });
 
   it('UP-I-10: a body not sent as JSON, or not a JSON object, answers 400 naming body', async () => {
@@ -1269,9 +1275,10 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
 
   it('UP-I-14: a Runtime revoked after the token check answers the token 401 and stores nothing', async () => {
     const { user, cookie } = await account('up-i-14');
-    const { token } = await created(cookie);
-    afterTokenCheck(async (runtime) => {
-      await query('DELETE FROM runtimes WHERE id = $1', [runtime.id]);
+    const { runtime, token } = await created(cookie);
+    // The real revoke, so the row stays (soft delete) and only active_runtimes leaves it out.
+    afterTokenCheck(async (checked) => {
+      await revoke(cookie, checked.id);
     });
     warn.mockClear();
     await expectInvalidToken(await upload(token, [graded(sessionId('up-i-14'))]));
@@ -1280,6 +1287,11 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     expect(allLogs()).not.toContain(token);
     expect(allLogs()).not.toContain(sha256(token));
     expect(await rows(user.id)).toEqual([]);
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      runtime.id,
+    ]);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
   });
 
   it('UP-I-15: any other error of the upload statement answers 500 and logs no detail, token or body', async () => {
@@ -1545,6 +1557,51 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     expect(items.map((item) => item.output)).toEqual([output]);
     const answered = (await reportOf(cookie)) as ReturnType<typeof buildReport>;
     expect(answered.conditions.gradedSessionCostsUsd).toEqual([0.31]);
+  });
+
+  it('UP-I-23: a live Runtime sending only Session ids already stored gets them all in alreadyStored, not 401 (regression guard)', async () => {
+    const { user, cookie } = await account('up-i-23');
+    const first = await created(cookie, 'made-up first');
+    const second = await created(cookie, 'made-up second');
+    const a = graded(sessionId('up-i-23-a'));
+    const b = skipped(sessionId('up-i-23-b'));
+    await stored(first.token, [a, b]);
+    const before = await rows(user.id);
+    warn.mockClear();
+
+    for (const token of [first.token, second.token]) {
+      const response = await upload(token, [a, b]);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        stored: [],
+        alreadyStored: [a.sessionId, b.sessionId],
+      });
+    }
+    expect(
+      warn.mock.calls.filter((call) => call[0] === 'uploads: Runtime revoked during upload'),
+    ).toEqual([]);
+    expect(await rows(user.id)).toEqual(before);
+  });
+
+  // The lock window is short, so one run may not hit it; several rounds make a deadlock likely.
+  it('UP-I-24: concurrent uploads from one Runtime with different Session ids all answer 200 and store every output', async () => {
+    const { user, cookie } = await account('up-i-24');
+    const runtime = await created(cookie);
+    const ids: string[] = [];
+    for (let round = 0; round < 5; round += 1) {
+      const outputs = [0, 1, 2, 3].map((i) => graded(sessionId(`up-i-24-${round}-${i}`)));
+      const responses = await Promise.all(outputs.map((o) => upload(runtime.token, [o])));
+      for (const [i, response] of responses.entries()) {
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          stored: [outputs[i]?.sessionId],
+          alreadyStored: [],
+        });
+      }
+      ids.push(...outputs.map((o) => o.sessionId));
+    }
+    expect((await rows(user.id)).map((row) => row.session_id).sort()).toEqual(ids.sort());
+    expect(error).not.toHaveBeenCalled();
   });
 
   // --- On #127's soft-delete revoke (revoked_at, active_runtimes) ---

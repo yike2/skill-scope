@@ -5,7 +5,7 @@ import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
 import type { Upload, UploadResult } from '../api.ts';
 import { requireUser } from './auth.ts';
-import { isForeignKeyViolation, query } from './db.ts';
+import { query } from './db.ts';
 import {
   badRequest,
   internalError,
@@ -242,32 +242,34 @@ export async function storeUploads(request: NextRequest): Promise<NextResponse> 
     for (const output of outputs) {
       if (!firsts.has(output.sessionId)) firsts.set(output.sessionId, output);
     }
-    let rows: { session_id: string }[];
-    try {
-      // One statement, so storing and lastUploadAt commit together with one now().
-      rows = await query<{ session_id: string }>(
-        'WITH stored AS (' +
-          'INSERT INTO grade_outputs (user_id, session_id, runtime_id, output, uploaded_at) ' +
-          "SELECT $1, value->>'sessionId', $2, value, now() FROM jsonb_array_elements($3::jsonb) " +
-          'ON CONFLICT (user_id, session_id) DO NOTHING RETURNING session_id' +
-          '), touched AS (' +
-          'UPDATE runtimes SET last_upload_at = now() ' +
-          'WHERE id = $2 AND user_id = $1 AND EXISTS (SELECT 1 FROM stored)' +
-          ') SELECT session_id FROM stored',
-        [runtime.userId, runtime.id, JSON.stringify([...firsts.values()])],
-      );
-    } catch (cause) {
+    // One statement, so the Runtime check, storing and lastUploadAt commit together with one now().
+    // The lock on the active Runtime makes a revoke wait until this commits. It is FOR NO KEY UPDATE,
+    // the lock the lastUploadAt update takes, so two uploads from one Runtime queue instead of each
+    // holding FOR SHARE and deadlocking on that update.
+    const [row] = await query<{ live: boolean; stored: string[] }>(
+      'WITH live AS (' +
+        'SELECT id FROM active_runtimes WHERE id = $2 AND user_id = $1 FOR NO KEY UPDATE' +
+        '), stored AS (' +
+        'INSERT INTO grade_outputs (user_id, session_id, runtime_id, output, uploaded_at) ' +
+        "SELECT $1, value->>'sessionId', $2, value, now() FROM jsonb_array_elements($3::jsonb) " +
+        'WHERE EXISTS (SELECT 1 FROM live) ' +
+        'ON CONFLICT (user_id, session_id) DO NOTHING RETURNING session_id' +
+        '), touched AS (' +
+        'UPDATE runtimes SET last_upload_at = now() ' +
+        'WHERE id = $2 AND user_id = $1 AND EXISTS (SELECT 1 FROM stored)' +
+        ') SELECT EXISTS (SELECT 1 FROM live) AS live, ARRAY(SELECT session_id FROM stored) AS stored',
+      [runtime.userId, runtime.id, JSON.stringify([...firsts.values()])],
+    );
+    if (row === undefined) throw new Error('SELECT answered no row');
+    if (!row.live) {
       // The Runtime was revoked after the token check: the same 401 as a revoked token.
-      if (isForeignKeyViolation(cause)) {
-        console.warn('uploads: Runtime revoked during upload', {
-          userId: runtime.userId,
-          runtimeId: runtime.id,
-        });
-        return unauthorized(INVALID_TOKEN);
-      }
-      throw cause;
+      console.warn('uploads: Runtime revoked during upload', {
+        userId: runtime.userId,
+        runtimeId: runtime.id,
+      });
+      return unauthorized(INVALID_TOKEN);
     }
-    const storedNow = new Set(rows.map((row) => row.session_id));
+    const storedNow = new Set(row.stored);
     const answer: UploadResult = { stored: [], alreadyStored: [] };
     for (const output of outputs) {
       const isStored = firsts.get(output.sessionId) === output && storedNow.has(output.sessionId);
@@ -297,7 +299,7 @@ export async function listUploads(request: NextRequest): Promise<NextResponse> {
       output: GradeOutput;
     }>(
       'SELECT g.session_id, r.name AS runtime_name, g.uploaded_at, g.output FROM grade_outputs g ' +
-        'LEFT JOIN runtimes r ON r.id = g.runtime_id AND r.user_id = g.user_id ' +
+        'LEFT JOIN active_runtimes r ON r.id = g.runtime_id AND r.user_id = g.user_id ' +
         'WHERE g.user_id = $1 ORDER BY g.uploaded_at DESC, g.session_id DESC',
       [user.id],
     );
