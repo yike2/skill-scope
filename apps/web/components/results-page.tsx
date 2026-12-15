@@ -9,6 +9,7 @@ import { DeleteResultsDialog } from './delete-results-dialog.tsx';
 import { MachineName } from './machine-name.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
+import { ResultsNav } from './results-nav.tsx';
 import { useUploads } from './use-uploads.ts';
 
 const KIND_WORDS: Record<ObjectKind, string> = {
@@ -134,14 +135,17 @@ export function ResultsPage(): ReactNode {
       {uploads === null ? null : tree.length === 0 ? (
         <ReportList report={buildReport([])} />
       ) : (
-        tree.map((machine) => (
-          <Machine
-            key={machine.runtime?.id ?? 'none'}
-            machine={machine}
-            clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
-            onDeleted={reload}
-          />
-        ))
+        <>
+          {tree.map((machine) => (
+            <Machine
+              key={machine.runtime?.id ?? 'none'}
+              machine={machine}
+              clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
+              onDeleted={reload}
+            />
+          ))}
+          <ResultsNav />
+        </>
       )}
     </div>
   );
