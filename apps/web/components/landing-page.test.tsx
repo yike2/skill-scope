@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildReport } from '@skill-scope/report';
+import { buildReport, renderMarkdown } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -684,5 +684,55 @@ describe('LandingPage', () => {
     const web = screen.getByRole('heading', { level: 3, name: 'Or grade from the web page' });
     expect(sectionOf('Quick start').contains(web)).toBe(true);
     expect(follows(steps, web), 'the web call to action follows the steps').toBe(true);
+  });
+
+  it.each([
+    [
+      'logged out',
+      false,
+      [
+        ['Register', '/register'],
+        ['Read how to connect', '/docs/connect'],
+      ],
+    ],
+    [
+      'logged in',
+      true,
+      [
+        ['Open Runtimes', '/runtimes'],
+        ['Read how to connect', '/docs/connect'],
+      ],
+    ],
+  ])('LAND-22: Quick start offers the web flow as buttons: %s', (_what, loggedIn, expected) => {
+    renderPage(loggedIn as boolean);
+    const web = screen.getByRole('heading', { level: 3, name: 'Or grade from the web page' });
+    const card = web.closest('[data-slot="card"]');
+    expect(card, 'a card holding the web call to action').not.toBeNull();
+    if (card === null) throw new Error('no card');
+    expect(card.textContent ?? '').toContain(
+      'Register, then connect the machine from the Runtimes page and start grading there.',
+    );
+    const links = within(card as HTMLElement)
+      .queryAllByRole('link')
+      .map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+    expect(links).toEqual(expected);
+    for (const a of within(card as HTMLElement).queryAllByRole('link')) {
+      expect(a.getAttribute('data-slot'), 'a button link').toBe('button');
+    }
+  });
+
+  it('LAND-23: Quick start shows a sample of what report prints, from the same Markdown', () => {
+    const container = renderPage(false);
+    const section = sectionOf('Quick start');
+    const sample = one(Array.from(section.querySelectorAll('pre')), 'the sample output');
+    expect(sample.closest('figure'), 'outside the product figure').toBeNull();
+    const markdown = renderMarkdown(MOCK_REPORT).split('\n');
+    const heading = markdown.find((line) => line.startsWith('### `'));
+    expect(heading, 'an object heading in the Markdown').toBeDefined();
+    const text = sample.textContent ?? '';
+    expect(text).toContain('$ skill-scope report');
+    expect(text).toContain(markdown[0] ?? 'no title');
+    expect(text).toContain(heading ?? 'no heading');
+    expect(follows(stepItems(container).at(-1) ?? section, sample)).toBe(true);
   });
 });
