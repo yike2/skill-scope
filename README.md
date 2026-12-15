@@ -17,6 +17,8 @@ Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md]
 
 ## Quick start
 
+The full user docs (install, connect, grade, the web UI, the CLI reference, labels, privacy) are at https://skill-scope.94.72.126.118.sslip.io/docs.
+
 Needs Node 22.22.2 or later and the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI. Linux and macOS only; Windows and Alpine (BusyBox `env`) are not supported.
 
 ```sh
