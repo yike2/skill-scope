@@ -15,11 +15,11 @@ import type {
 } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { register } from './auth.ts';
+import { drawUserCode } from '../user-code-draw.ts';
 import {
   authorize,
   createAuthorization,
   deny,
-  drawUserCode,
   pollToken,
   readAuthorization,
 } from './authorizations.ts';
