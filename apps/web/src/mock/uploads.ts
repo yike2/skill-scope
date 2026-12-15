@@ -10,3 +10,9 @@ export function listUploads(request: NextRequest): NextResponse {
   if (user instanceof NextResponse) return user;
   return NextResponse.json({ uploads: mockUploadsOf(user.email) });
 }
+
+/** Mock of DELETE /api/outputs (docs/tech/web.md 1.6, 1.10) over the per-user outputs state. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- stub (#126)
+export async function deleteOutputs(_request: NextRequest): Promise<NextResponse> {
+  throw new Error('not implemented');
+}
