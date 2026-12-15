@@ -66,6 +66,14 @@ function failing(status: number): Handler {
 
 const networkError: Handler = () => Promise.reject(new TypeError('Failed to fetch'));
 
+function deferred(): { handler: Handler; resolve: (response: Response) => void } {
+  let resolve: (response: Response) => void = () => {};
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
+  return { handler: () => promise, resolve };
+}
+
 beforeEach(() => {
   replace = vi.fn<(url: string) => void>();
   navigation.router = { replace };
@@ -109,6 +117,11 @@ async function renderPending(name?: string): Promise<void> {
   if (name !== undefined) routes[`GET ${READ_URL}`] = withStatus('pending', name);
   render(<AuthorizeCard code={CODE} />);
   await screen.findByRole('button', { name: 'Authorize' });
+}
+
+/** The skeleton's placeholders (shadcn Skeleton), hidden ones included. */
+function placeholders(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="skeleton"]'));
 }
 
 describe('AuthorizeCard', () => {
@@ -307,6 +320,52 @@ describe('AuthorizeCard', () => {
       routes[`GET ${READ_URL}`] = handler;
       render(<AuthorizeCard code={CODE} />);
       expect(await screen.findByText(ERROR), what).toBeDefined();
+      expectNoActions();
+      cleanup();
+    }
+  });
+
+  it('AUTHZ-PAGE-20: while the request loads, its card shows only skeleton lines; they are gone once it is pending', async () => {
+    const pending = deferred();
+    routes[`GET ${READ_URL}`] = pending.handler;
+    render(<AuthorizeCard code={CODE} />);
+    await flush();
+    const card = document.querySelector<HTMLElement>('[data-slot="card"]');
+    expect(card, 'the card').not.toBeNull();
+    const shown = placeholders();
+    expect(shown.length, 'placeholders').toBeGreaterThan(0);
+    for (const placeholder of shown) {
+      const hidden = placeholder.closest('[aria-hidden="true"]');
+      expect(hidden, 'inside an aria-hidden element').not.toBeNull();
+      expect(card !== null && hidden !== null && card.contains(hidden), 'inside the card').toBe(
+        true,
+      );
+    }
+    expect(screen.queryAllByRole('status', { hidden: true })).toHaveLength(0);
+    expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(0);
+    expectNoActions();
+    expect(screen.queryByLabelText('Code')).toBeNull();
+    expect(document.querySelectorAll('input')).toHaveLength(0);
+    pending.resolve(answer(200, { authorization: authorization('pending') }));
+    await screen.findByRole('button', { name: 'Authorize' });
+    expect(placeholders()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeDefined();
+  });
+
+  it('AUTHZ-PAGE-21: a failed load replaces the skeleton lines with its message', async () => {
+    for (const [status, message] of [
+      [404, UNKNOWN],
+      [500, ERROR],
+    ] as const) {
+      const pending = deferred();
+      routes[`GET ${READ_URL}`] = pending.handler;
+      render(<AuthorizeCard code={CODE} />);
+      await flush();
+      expect(placeholders().length, `placeholders before the ${status}`).toBeGreaterThan(0);
+      pending.resolve(answer(status, { error: { code: 'x', message: `answered ${status}` } }));
+      expect(await screen.findByText(message), String(status)).toBeDefined();
+      if (status === 404) expect(codeField()).toBeDefined();
+      expect(placeholders(), `placeholders after the ${status}`).toHaveLength(0);
       expectNoActions();
       cleanup();
     }

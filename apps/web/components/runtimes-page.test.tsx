@@ -254,8 +254,26 @@ function confirmButton(): HTMLButtonElement {
   });
 }
 
+/** The skeleton's placeholders (shadcn Skeleton), hidden ones included. */
+function placeholders(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="skeleton"]'));
+}
+
+/** Placeholders show, each inside an aria-hidden skeleton, and there is no status role. */
+function expectSkeleton(): void {
+  const shown = placeholders();
+  expect(shown.length, 'placeholders').toBeGreaterThan(0);
+  for (const placeholder of shown) {
+    expect(
+      placeholder.closest('[aria-hidden="true"]'),
+      'inside an aria-hidden skeleton',
+    ).not.toBeNull();
+  }
+  expect(screen.queryAllByRole('status', { hidden: true })).toHaveLength(0);
+}
+
 describe('RuntimesPage', () => {
-  it('RTPAGE-01: both lists load on mount and nothing shows before they answer', async () => {
+  it('RTPAGE-01: both lists load on mount and only the skeleton shows before they answer', async () => {
     fakeInterval();
     const runtimes = deferred();
     const requests = deferred();
@@ -266,12 +284,14 @@ describe('RuntimesPage', () => {
     expectGets(1);
     expect(screen.queryAllByRole('heading')).toHaveLength(0);
     expect(screen.queryAllByRole('table')).toHaveLength(0);
+    expectSkeleton();
     runtimes.resolve(answer(200, { runtimes: [WORK, HOME] }));
     requests.resolve(answer(200, { requests: CLOSED }));
     await settle();
     expect(screen.getByRole('heading', { level: 1, name: 'Runtimes' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 2, name: 'Runtimes' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 2, name: 'Grading requests' })).toBeDefined();
+    expect(placeholders()).toHaveLength(0);
     expectGets(1);
   });
 
@@ -757,5 +777,29 @@ describe('RuntimesPage', () => {
     expect(gets(REQUESTS_URL)).toBe(n);
     await advance(3000);
     expectGets(n + 1);
+  });
+
+  it('RTPAGE-32: a failed first load replaces the skeleton with the alert, and a later poll does not bring it back', async () => {
+    fakeInterval();
+    let runtimes = deferred();
+    let requests = deferred();
+    runtimesHandler = runtimes.handler;
+    requestsHandler = requests.handler;
+    render(<RuntimesPage />);
+    await settle();
+    expectSkeleton();
+    runtimes.resolve(answer(500, { error: { code: 'x', message: 'answered 500' } }));
+    requests.resolve(answer(200, { requests: CLOSED }));
+    await settle();
+    expect(placeholders()).toHaveLength(0);
+    expect(screen.getByRole('alert').textContent).toBe(LOAD_ERROR);
+    expect(screen.queryAllByRole('table')).toHaveLength(0);
+    runtimes = deferred();
+    requests = deferred();
+    runtimesHandler = runtimes.handler;
+    requestsHandler = requests.handler;
+    await advance(3000);
+    expectGets(2);
+    expect(placeholders()).toHaveLength(0);
   });
 });

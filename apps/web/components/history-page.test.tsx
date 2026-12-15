@@ -213,12 +213,30 @@ function expectHeading(): void {
   expect(screen.getByRole('heading', { level: 1, name: 'Upload history' })).toBeDefined();
 }
 
+/** The skeleton's placeholders (shadcn Skeleton), hidden ones included. */
+function placeholders(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="skeleton"]'));
+}
+
+/** Placeholders show, each inside an aria-hidden skeleton, and there is no status role. */
+function expectSkeleton(): void {
+  const shown = placeholders();
+  expect(shown.length, 'placeholders').toBeGreaterThan(0);
+  for (const placeholder of shown) {
+    expect(
+      placeholder.closest('[aria-hidden="true"]'),
+      'inside an aria-hidden skeleton',
+    ).not.toBeNull();
+  }
+  expect(screen.queryAllByRole('status', { hidden: true })).toHaveLength(0);
+}
+
 function count(text: string, part: string): number {
   return text.split(part).length - 1;
 }
 
 describe('HistoryPage', () => {
-  it('HIST-01: one GET /api/uploads on mount and nothing shows before it answers', async () => {
+  it('HIST-01: one GET /api/uploads on mount and only the skeleton shows before it answers', async () => {
     const pending = deferred();
     uploadsHandler = pending.handler;
     render(<HistoryPage />);
@@ -228,9 +246,11 @@ describe('HistoryPage', () => {
     expectNoTable();
     expect(screen.queryByText(EMPTY_NOTE)).toBeNull();
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expectSkeleton();
     pending.resolve(answer(200, { uploads: [UA] }));
     await settle();
     expectHeading();
+    expect(placeholders()).toHaveLength(0);
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(urlOf(fetchMock.mock.calls[0]?.[0] ?? '')).toBe(UPLOADS_URL);
@@ -424,5 +444,18 @@ describe('HistoryPage', () => {
     await renderPage();
     expect(screen.getByRole('alert').textContent).toBe(LOAD_ERROR);
     expect(document.body.textContent ?? '').not.toContain('Estimated cost of these Sessions');
+  });
+
+  it('HIST-17: a failed first load replaces the skeleton with the load error', async () => {
+    const pending = deferred();
+    uploadsHandler = pending.handler;
+    render(<HistoryPage />);
+    await settle();
+    expectSkeleton();
+    pending.resolve(answer(500, { error: { code: 'x', message: 'answered 500' } }));
+    await settle();
+    expect(placeholders()).toHaveLength(0);
+    expect(screen.getByRole('alert').textContent).toBe(LOAD_ERROR);
+    expectNoTable();
   });
 });
