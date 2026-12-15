@@ -151,7 +151,7 @@ async function grade(
           graded: run.saved.filter((s) => s.status === 'graded').length,
           skipped: run.saved.filter((s) => s.status === 'skipped').length,
           failed: run.failed.length,
-          estimatedCostUsd: 0,
+          estimatedCostUsd: run.estimatedCostUsd,
         },
         uploaded: upload.uploaded,
       };

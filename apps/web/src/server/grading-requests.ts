@@ -152,8 +152,17 @@ export async function markDone(
       "'graded', $3::bigint, 'skipped', $4::bigint, 'failed', $5::bigint, 'uploaded', " +
       '(SELECT count(*) FROM grade_outputs WHERE runtime_id = $2 ' +
       'AND uploaded_at >= grading_requests.created_at AND uploaded_at <= now())) ' +
+      // The cost only when sent: jsonb_strip_nulls gives {} for a NULL $6 (1.4).
+      "|| jsonb_strip_nulls(jsonb_build_object('estimatedCostUsd', $6::numeric)) " +
       "WHERE id = $1 AND runtime_id = $2 AND status = 'running' RETURNING id",
-    [requestId, runtimeId, counts.graded, counts.skipped, counts.failed],
+    [
+      requestId,
+      runtimeId,
+      counts.graded,
+      counts.skipped,
+      counts.failed,
+      counts.estimatedCostUsd ?? null,
+    ],
   );
   return rows.length > 0;
 }

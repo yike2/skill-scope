@@ -9,6 +9,7 @@ import { isForeignKeyViolation, query } from './db.ts';
 import {
   badRequest,
   internalError,
+  isCostUsd,
   MAX_UPLOAD_BYTES,
   readJsonObject,
   unauthorized,
@@ -101,9 +102,7 @@ function number(value: unknown, path: string): void {
 }
 
 function costUsd(value: unknown, path: string): void {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    fail(path, 'must be a number of at least 0');
-  }
+  if (!isCostUsd(value)) fail(path, 'must be a number of at least 0');
 }
 
 function label(value: unknown, path: string, allowed: readonly string[]): string {

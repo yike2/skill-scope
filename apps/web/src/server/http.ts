@@ -11,6 +11,11 @@ export const MAX_BODY_BYTES = MB;
 export const MAX_UPLOAD_BYTES = 5 * MB;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A finite number of at least 0: an estimated cost in US dollars (1.4, 1.5). */
+export function isCostUsd(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
 export function error(status: number, code: string, message: string): NextResponse {
   const body: ErrorBody = { error: { code, message } };
   return NextResponse.json(body, { status });

@@ -32,6 +32,7 @@ export function toUploadOutput(
       cacheRead,
       cacheWrite,
     })),
+    ...(output.estimatedCostUsd !== undefined && { estimatedCostUsd: output.estimatedCostUsd }),
     results: output.results.map((result) =>
       'instructions' in result
         ? ruleFileResult(result, uploadModelText, home)
