@@ -9,3 +9,4 @@ packages/benchmark/results/
 .next/
 next-env.d.ts
 test-results/
+.playwright-mcp/
