@@ -84,7 +84,7 @@ Only the Grader's output is stored: `save` writes exactly the `GradeOutput` it i
 - the `failure` of a `grader_failed` result, built only from fixed phrases and field names (`docs/tech/grader.md` 1.6);
 - Session ids, Skill and Subagent names, Rule File paths and `contentHash`, the Grader model, the prompt version, token usage and the estimated cost.
 
-Storing this locally still satisfies the rule that raw Sessions never leave the machine: the file stays on the user's machine, with mode `0600` in a `0700` folder. The Runtime daemon uploads stored outputs only through the upload allowlist (`docs/dev/security.md` A06).
+Storing this locally still satisfies the rule that raw Sessions never reach the server: the file stays on the user's machine, with mode `0600` in a `0700` folder. The Runtime daemon uploads stored outputs only through the upload allowlist (`docs/dev/security.md` A06).
 
 ### 1.6 Errors
 
