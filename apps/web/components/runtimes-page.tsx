@@ -43,10 +43,6 @@ interface Lists {
   requests: GradingRequest[];
 }
 
-function isOpen(request: GradingRequest): boolean {
-  return request.status === 'waiting' || request.status === 'running';
-}
-
 // Both lists, 'login' for a 401 on either, or 'failed'.
 async function fetchLists(): Promise<Lists | 'login' | 'failed'> {
   try {
@@ -268,7 +264,7 @@ function RequestsTable({ lists }: { lists: Lists }) {
 }
 
 // The /runtimes page (docs/tech/web.md 1.7): the Runtimes and the latest grading requests, polled
-// every 3 seconds while a request is waiting or running. Every value is React text.
+// every 3 seconds while the page is open. Every value is React text.
 export function RuntimesPage(): ReactNode {
   const router = useRouter();
   const [lists, setLists] = useState<Lists | null>(null);
@@ -288,23 +284,28 @@ export function RuntimesPage(): ReactNode {
     }
   }, [router]);
 
+  // A tick while the last poll is still in flight is skipped. The flag is local to the effect, so
+  // Strict Mode's second mount starts with its own.
   useEffect(() => {
     const counter = latest;
-    void (async () => {
-      await load();
-    })();
+    let busy = false;
+    const poll = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await load();
+      } finally {
+        busy = false;
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), POLL_MS);
     // On leaving the page, drop any answer still in flight, so a late 401 cannot redirect.
     return () => {
+      clearInterval(timer);
       counter.current++;
     };
   }, [load]);
-
-  const open = lists?.requests.some(isOpen) ?? false;
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [open, load]);
 
   if (lists === null && !failed) return null;
   const reload = () => void load();
