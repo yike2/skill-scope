@@ -636,7 +636,7 @@ describe('layout', () => {
       '- Session `s-2`: Name the test command. Why: The agent ran no command.',
     ].join('\n');
 
-    expect(text.endsWith(`\n## Rule Files\n\n${block}\n`)).toBe(true);
+    expect(between(text, '\n## Rule Files\n', '\n## Labels')).toBe(`\n## Rule Files\n\n${block}\n`);
   });
 
   it('T8.15 writes "None graded." for a kind with no objects', () => {
@@ -933,6 +933,7 @@ describe('cannot_judge and the dev option', () => {
       '## Skills',
       '## Subagents',
       '## Rule Files',
+      '## Labels',
       '## Grader Failures',
     ]);
     expect(text.endsWith('`instructions[0].quote: whitespace only`\n')).toBe(true);
