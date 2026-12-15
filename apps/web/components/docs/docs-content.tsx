@@ -107,7 +107,7 @@ export function InstallCli(): ReactNode {
   return (
     <DocsArticle
       title="Install the CLI"
-      lede="One command installs the skill-scope command from the latest GitHub Release."
+      lede="One command installs the skill-scope command from the current GitHub Release."
     >
       <DocsSection title="Requirements">
         <Bullets>
