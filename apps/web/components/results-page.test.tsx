@@ -5,7 +5,7 @@ import type {
   GradeOutput,
   SkippedSession,
 } from '@skill-scope/grader';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import type { Upload } from '../src/api.ts';
@@ -379,5 +379,53 @@ describe('ResultsPage', () => {
       }
       expect(headingOf(details, 'h2').closest('.border-l'), `machine ${i} h2`).toBeNull();
     }
+  });
+});
+
+describe('ResultsPage controls', () => {
+  const CONTROLS = { name: 'Results controls' };
+
+  it('NAV-10: with results, one controls group after the last machine; Collapse all and Expand all act on every details', async () => {
+    const { container } = await renderWith(UPLOADS);
+    const groups = screen.getAllByRole('group', CONTROLS);
+    expect(groups).toHaveLength(1);
+    const [group] = groups;
+    const last = machines(container).at(-1);
+    if (group === undefined || last === undefined) throw new Error('no group or machine');
+    expect(last.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(last.contains(group)).toBe(false);
+
+    const all = Array.from(container.querySelectorAll<HTMLDetailsElement>('details'));
+    expect(all.length).toBeGreaterThan(machines(container).length);
+    fireEvent.click(within(group).getByRole('button', { name: 'Collapse all' }));
+    expect(all.map((d) => d.open)).toEqual(all.map(() => false));
+    fireEvent.click(within(group).getByRole('button', { name: 'Expand all' }));
+    expect(all.map((d) => d.open)).toEqual(all.map(() => true));
+  });
+
+  it('NAV-11: no controls group while loading, with no results or after a failed first load', async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const loading = render(<ResultsPage />);
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('group', CONTROLS)).toBeNull();
+    loading.unmount();
+
+    const empty = await renderWith([]);
+    expect(screen.getByText(EMPTY_NOTE)).toBeDefined();
+    expect(screen.queryByRole('group', CONTROLS)).toBeNull();
+    empty.unmount();
+
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(answer(500, { error: { code: 'internal', message: 'x' } })),
+    );
+    const failed = render(<ResultsPage />);
+    await waitFor(() => {
+      expect(screen.getByText(LOAD_ERROR)).toBeDefined();
+    });
+    expect(machines(failed.container)).toHaveLength(0);
+    expect(screen.queryByRole('group', CONTROLS)).toBeNull();
   });
 });
