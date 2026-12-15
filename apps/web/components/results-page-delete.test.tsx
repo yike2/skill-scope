@@ -187,18 +187,27 @@ async function confirm(button: HTMLElement): Promise<string> {
   return title;
 }
 
+/** A button name matcher with the same whitespace normalisation as `seen`. */
+function named(expected: string): (name: string) => boolean {
+  const want = seen(document.createTextNode(expected));
+  return (name) => seen(document.createTextNode(name)) === want;
+}
+
 function sorted(body: unknown): unknown {
   const { sessionIds, ...rest } = body as { sessionIds: string[] };
   return { sessionIds: [...sessionIds].sort(), ...rest };
 }
 
 describe('ResultsPage deletes', () => {
-  it('RES-D-01: one Delete button per machine and day, one icon button per object row, with their titles', async () => {
+  it('RES-D-01: one Delete button per machine, day and object row, with their dialog titles', async () => {
     current = ALL;
     const container = await renderPage();
-    expect(screen.getAllByRole('button', { name: 'Delete machine results' })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'Delete day results' })).toHaveLength(3);
     for (const name of [
+      'Delete all results of work-laptop',
+      'Delete all results of Revoked Runtime',
+      'Delete results of work-laptop on 2026-12-10',
+      'Delete results of work-laptop on 2026-12-08',
+      'Delete results of Revoked Runtime on 2026-12-01',
       `Delete results of Skill ${GRILLING} on 2026-12-10`,
       'Delete results of Subagent Explore on 2026-12-10',
       'Delete results of Skill archify on 2026-12-08',
@@ -207,6 +216,8 @@ describe('ResultsPage deletes', () => {
     ]) {
       expect(screen.getAllByRole('button', { name }), name).toHaveLength(1);
     }
+    // 2 machines, 3 days and 5 object rows.
+    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(10);
 
     const [work, none] = Array.from(container.querySelectorAll('section'));
     if (work === undefined || none === undefined) throw new Error('machines');
@@ -217,15 +228,15 @@ describe('ResultsPage deletes', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       return title;
     };
-    expect(titleOf(within(work).getByRole('button', { name: 'Delete machine results' }))).toBe(
-      'Delete all results of work-laptop?',
-    );
-    expect(titleOf(within(none).getByRole('button', { name: 'Delete machine results' }))).toBe(
-      'Delete all results of Revoked Runtime?',
-    );
+    expect(
+      titleOf(within(work).getByRole('button', { name: 'Delete all results of work-laptop' })),
+    ).toBe('Delete all results of work-laptop?');
+    expect(
+      titleOf(within(none).getByRole('button', { name: 'Delete all results of Revoked Runtime' })),
+    ).toBe('Delete all results of Revoked Runtime?');
     expect(
       titleOf(
-        within(work).getAllByRole('button', { name: 'Delete day results' })[0] as HTMLElement,
+        within(work).getByRole('button', { name: 'Delete results of work-laptop on 2026-12-10' }),
       ),
     ).toBe('Delete the results of work-laptop on 2026-12-10?');
     expect(
@@ -241,7 +252,7 @@ describe('ResultsPage deletes', () => {
       ).toBeNull();
     }
     // Opening and cancelling a machine's dialog leaves the machine and its days open.
-    titleOf(within(work).getByRole('button', { name: 'Delete machine results' }));
+    titleOf(within(work).getByRole('button', { name: 'Delete all results of work-laptop' }));
     for (const details of Array.from(work.querySelectorAll('details'))) {
       expect(details.open).toBe(true);
     }
@@ -253,9 +264,9 @@ describe('ResultsPage deletes', () => {
     const container = await renderPage();
     const [work] = Array.from(container.querySelectorAll('section'));
     if (work === undefined) throw new Error('machines');
-    await confirm(within(work).getByRole('button', { name: 'Delete machine results' }));
+    await confirm(within(work).getByRole('button', { name: 'Delete all results of work-laptop' }));
     await confirm(
-      within(work).getAllByRole('button', { name: 'Delete day results' })[1] as HTMLElement,
+      within(work).getByRole('button', { name: 'Delete results of work-laptop on 2026-12-08' }),
     );
     await confirm(
       screen.getByRole('button', { name: `Delete results of Skill ${GRILLING} on 2026-12-10` }),
@@ -285,7 +296,7 @@ describe('ResultsPage deletes', () => {
     if (work === undefined) throw new Error('machines');
     current = [U4, U5];
     await confirm(
-      within(work).getAllByRole('button', { name: 'Delete day results' })[0] as HTMLElement,
+      within(work).getByRole('button', { name: 'Delete results of work-laptop on 2026-12-10' }),
     );
     await waitFor(() => {
       expect(uploadsGets()).toBe(2);
@@ -303,7 +314,9 @@ describe('ResultsPage deletes', () => {
     current = [U4];
     const none = Array.from(container.querySelectorAll('section'))[1];
     if (none === undefined) throw new Error('the machine without a Runtime');
-    await confirm(within(none).getByRole('button', { name: 'Delete machine results' }));
+    await confirm(
+      within(none).getByRole('button', { name: 'Delete all results of Revoked Runtime' }),
+    );
     await waitFor(() => {
       expect(container.querySelectorAll('section')).toHaveLength(1);
     });
@@ -323,7 +336,7 @@ describe('ResultsPage deletes', () => {
     expect(screen.getByRole('alertdialog')).toBeDefined();
   });
 
-  it('RES-D-05: when two Runtimes share a name, the machine and day titles add the created time', async () => {
+  it('RES-D-05: when two Runtimes share a name, the machine and day buttons and titles add the created time', async () => {
     const t1 = { id: 'rt-t1', name: 'twin', createdAt: '2026-11-01T09:00:00.000Z', revoked: false };
     const t2 = { id: 'rt-t2', name: 'twin', createdAt: '2026-11-02T09:00:00.000Z', revoked: false };
     current = [
@@ -347,18 +360,28 @@ describe('ResultsPage deletes', () => {
     if (work === undefined || first === undefined || second === undefined) {
       throw new Error('machines');
     }
-    expect(titleOf(within(first).getByRole('button', { name: 'Delete machine results' }))).toBe(
-      seen(textNode(`Delete all results of twin (created ${created(t1.createdAt)})?`)),
-    );
-    expect(titleOf(within(second).getByRole('button', { name: 'Delete day results' }))).toBe(
+    expect(
+      titleOf(
+        within(first).getByRole('button', {
+          name: named(`Delete all results of twin (created ${created(t1.createdAt)})`),
+        }),
+      ),
+    ).toBe(seen(textNode(`Delete all results of twin (created ${created(t1.createdAt)})?`)));
+    expect(
+      titleOf(
+        within(second).getByRole('button', {
+          name: named(`Delete results of twin (created ${created(t2.createdAt)}) on 2026-11-24`),
+        }),
+      ),
+    ).toBe(
       seen(
         textNode(`Delete the results of twin (created ${created(t2.createdAt)}) on 2026-11-24?`),
       ),
     );
     // Filtered out: a name held by one Runtime gets no created time.
-    expect(titleOf(within(work).getByRole('button', { name: 'Delete machine results' }))).toBe(
-      'Delete all results of work-laptop?',
-    );
+    expect(
+      titleOf(within(work).getByRole('button', { name: 'Delete all results of work-laptop' })),
+    ).toBe('Delete all results of work-laptop?');
   });
 
   it('RES-D-06: when the reload after a delete fails, the load error shows above the tree', async () => {
@@ -373,7 +396,7 @@ describe('ResultsPage deletes', () => {
       return Promise.resolve(answer(500, { error: { code: 'internal', message: 'x' } }));
     });
     await confirm(
-      within(work).getAllByRole('button', { name: 'Delete day results' })[1] as HTMLElement,
+      within(work).getByRole('button', { name: 'Delete results of work-laptop on 2026-12-08' }),
     );
     await waitFor(() => {
       expect(screen.getByText('Could not load the Evaluation Results. Try again.')).toBeDefined();

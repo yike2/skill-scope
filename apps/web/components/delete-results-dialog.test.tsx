@@ -48,14 +48,12 @@ function renderDialog(
   props: Partial<{
     title: string;
     target: DeleteOutputs['target'];
-    iconOnly: boolean;
     label: string;
   }> = {},
 ): void {
   render(
     <DeleteResultsDialog
       label={props.label ?? 'Delete day results'}
-      iconOnly={props.iconOnly}
       title={props.title ?? 'Delete the results of work-laptop on 2026-12-10?'}
       sessionIds={IDS}
       target={props.target}
@@ -186,10 +184,9 @@ describe('DeleteResultsDialog', () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it('DEL-07: a title holding HTML stays text; an icon-only trigger is named by its label', () => {
+  it('DEL-07: a title holding HTML stays text; the trigger is named by its label', () => {
     renderDialog({
       title: `Delete all results of ${HTML}?`,
-      iconOnly: true,
       label: `Delete results of ${HTML} on 2026-12-10`,
     });
     expect(

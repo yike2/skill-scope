@@ -122,7 +122,7 @@ test('E2E-24: delete one Skill in a day, then the day; other users keep their re
   // The outputs stay, so their costs stay.
   await expect(mine.getByText('Estimated cost $0.30', { exact: true }).first()).toBeVisible();
 
-  await mine.getByRole('button', { name: 'Delete day results' }).click();
+  await mine.getByRole('button', { name: `Delete results of e2e-deleter on ${today}` }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.locator('section')).toHaveCount(0);
@@ -143,8 +143,8 @@ test.describe('at 390 px with a dark system colour scheme', () => {
 
     const today = await dayShown(page);
     for (const name of [
-      'Delete machine results',
-      'Delete day results',
+      'Delete all results of e2e-deleter',
+      `Delete results of e2e-deleter on ${today}`,
       `Delete results of Skill made-up-drop on ${today}`,
     ]) {
       await page.getByRole('button', { name, exact: true }).click();
