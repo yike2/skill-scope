@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseCliArgs, USAGE } from './args.ts';
+import { DEFAULT_MAX_COST_USD, parseCliArgs, USAGE } from './args.ts';
 import { fakeInput, TOKEN } from './daemon-test-helpers.ts';
 import type { FakeInput } from './daemon-test-helpers.ts';
 import { main } from './main.ts';
@@ -399,6 +399,14 @@ describe('--max-cost', () => {
       );
     },
   );
+
+  it('ARGS-48 the default spending cap is one exported constant of 5', () => {
+    expect(DEFAULT_MAX_COST_USD).toBe(5);
+    expect(parseCliArgs(['grade', '--model', 'haiku'])).toMatchObject({
+      kind: 'grade',
+      options: { maxCostUsd: DEFAULT_MAX_COST_USD },
+    });
+  });
 
   it('ARGS-37 USAGE names --max-cost, its default and the estimate note', () => {
     for (const text of [
