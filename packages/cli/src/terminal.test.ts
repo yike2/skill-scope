@@ -122,7 +122,9 @@ describe('terminalInput', () => {
       const out: string[] = [];
       const err: string[] = [];
 
-      const code = await main(['connect', '--server', 'http://127.0.0.1:3000'], {
+      // On a TTY, --with-token keeps the token prompt; without it connect runs the browser flow.
+      const args = ['connect', '--server', 'http://127.0.0.1:3000'];
+      const code = await main(isTTY ? [...args, '--with-token'] : args, {
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
         input: terminalInput(stream),

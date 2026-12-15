@@ -19,12 +19,18 @@ export interface ReportArgs {
   db: string;
 }
 
+export interface ConnectArgs {
+  server: string; // the origin from checkServerUrl
+  withToken: boolean;
+  name?: string; // --name as given; the server's rule decides
+}
+
 export type ParsedArgs =
   | { kind: 'help' }
   | { kind: 'version' }
   | { kind: 'grade'; options: GradeArgs }
   | { kind: 'report'; options: ReportArgs }
-  | { kind: 'connect'; options: { server: string } } // server = the origin from checkServerUrl
+  | { kind: 'connect'; options: ConnectArgs }
   | { kind: 'daemon' }
   | { kind: 'usage_error'; problem: string };
 
@@ -38,7 +44,7 @@ export const DEFAULT_MAX_COST_USD = 5;
 export const USAGE = `Usage:
   skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
   skill-scope report [--db <path>]
-  skill-scope connect --server <url>
+  skill-scope connect --server <url> [--name <name>] [--with-token]
   skill-scope daemon
   skill-scope <command> --help
   skill-scope --version
@@ -58,7 +64,9 @@ Options for report:
 
 Options for connect:
   --server <url>                   Server: https, or http for localhost, 127.0.0.1 or [::1] (required)
-  The Runtime token is read from a prompt, or from stdin when piped; never from an argument.
+  --name <name>                    Runtime name for the browser authorization (default: this machine's host name)
+  --with-token                     Read a token from the Runtimes page instead, from a prompt or from piped stdin
+  On a terminal without --with-token, connect opens the browser to authorize this machine. Piped stdin is read as a token. The token is never an argument.
 `;
 
 const GRADE_OPTIONS = {
@@ -73,6 +81,8 @@ const GRADE_OPTIONS = {
 
 const CONNECT_OPTIONS = {
   server: { type: 'string' },
+  name: { type: 'string' },
+  'with-token': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const;
 
@@ -198,7 +208,7 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   };
 }
 
-/** `connect --server <url>`: the token is never an argument, so any other option or positional is refused. */
+/** `connect --server <url> [--name <name>] [--with-token]`: the token is never an argument, so any other option or positional is refused. */
 function parseConnect(args: string[]): ParsedArgs {
   let values;
   try {
@@ -220,5 +230,8 @@ function parseConnect(args: string[]): ParsedArgs {
       '--server must be an https URL with no path (http only for localhost, 127.0.0.1 or [::1])',
     );
   }
-  return { kind: 'connect', options: { server } };
+  const options: ConnectArgs = { server, withToken: values['with-token'] === true };
+  // The mode check is connect's (docs/tech/daemon.md 1.2).
+  if (values.name !== undefined) options.name = values.name;
+  return { kind: 'connect', options };
 }

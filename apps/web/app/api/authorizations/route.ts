@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { createAuthorization } from '../../../src/mock/authorizations.ts';
+import { backend } from '../../../src/backend.ts';
 
 export async function POST(request: NextRequest) {
-  return createAuthorization(request);
+  return backend().createAuthorization(request);
 }

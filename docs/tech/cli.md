@@ -1,6 +1,6 @@
 # CLI
 
-`@skill-scope/cli` is the `skill-scope` command. `skill-scope grade` starts a grading run over the user's recent Sessions and saves the Grader's output in the local store. `skill-scope report` prints the Evaluation Results from the local store as Markdown. Both run on the user's machine and send nothing over the network; the Grader's model call is the Grader's own (`docs/tech/grader.md`). For Runtime connected mode, `skill-scope connect` saves the server and a Runtime token, and `skill-scope daemon` talks to the server (`docs/tech/daemon.md`).
+`@skill-scope/cli` is the `skill-scope` command. `skill-scope grade` starts a grading run over the user's recent Sessions and saves the Grader's output in the local store. `skill-scope report` prints the Evaluation Results from the local store as Markdown. Both run on the user's machine and send nothing over the network; the Grader's model call is the Grader's own (`docs/tech/grader.md`). For Runtime connected mode, `skill-scope connect` saves the server and a Runtime token, got by authorizing the machine in the browser or read from a prompt or stdin, and `skill-scope daemon` talks to the server (`docs/tech/daemon.md`).
 
 ## 1. Functional Definition
 
@@ -11,7 +11,7 @@
 | Parse and check the command and its options (`node:util` `parseArgs`) | Select, read, grade or store Sessions itself (`@skill-scope/core`, `@skill-scope/store`) |
 | `grade`: open the SQLite store, take the grading lock, call `runGrading` once with the spending cap, release the lock, print a summary with the estimated cost | Let the user pick Sessions, retry, run Sessions in parallel or show progress |
 | `report`: open the SQLite store (without the grading lock), call `buildReport` and `renderMarkdown` from `@skill-scope/report`, print the Markdown | Compare versions or filter the report |
-| `connect`: check the server URL, read a Runtime token and the upload consent, save them (`docs/tech/daemon.md` 1.2) | Run as a system service, or upload from `grade` (1.7) |
+| `connect`: check the server URL, get a Runtime token by browser authorization or read one, read the upload consent, save them (`docs/tech/daemon.md` 1.2) | Run as a system service, or upload from `grade` (1.7) |
 | `daemon`: stay connected to the server, grade and upload on request (`docs/tech/daemon.md`) | |
 | Print the version (`--version`) | |
 | Return an exit code (1.6) | |
@@ -55,7 +55,7 @@ Starting `grade` is the user's consent to grade the selected Sessions (PRD §5).
 ```text
 skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
 skill-scope report [--db <path>]
-skill-scope connect --server <url>
+skill-scope connect --server <url> [--name <name>] [--with-token]
 skill-scope daemon
 skill-scope <command> --help
 skill-scope --version
@@ -92,9 +92,11 @@ The first argument is the command. The rest goes to `parseArgs` with `strict: tr
 | Option | Default | Passed as | Valid values |
 | ------ | ------- | --------- | ------------ |
 | `--server <url>` | none: **required** | the URL's origin, to `runConnectCommand` | `https` with no user info, path, query or fragment; `http` only for `localhost`, `127.0.0.1` or `[::1]` |
+| `--name <name>` | `defaultRuntimeName()`: this machine's host name, made to fit the Runtime name rule | `{ name }` of `POST /api/authorizations`, browser mode only | Any string, passed as given; the server's rule decides (1 to 100 characters after trimming, no control or format character) |
+| `--with-token` | off | `withToken` | A flag with no value: `--with-token=…` is a usage error |
 | `-h`, `--help` | | Prints the usage to stdout, exit 0 | |
 
-The Runtime token is never an argument: it is read from a prompt on a TTY, or from piped stdin, so `--token` and any positional are usage errors. What `connect` reads, checks and saves is in `docs/tech/daemon.md` 1.2.
+The mode: on a TTY without `--with-token`, `connect` authorizes the machine in the browser; with `--with-token` on a TTY it reads a token from a hidden prompt; with piped stdin it reads the token from stdin, with or without `--with-token`. The Runtime token is never an argument, so `--token`, `--with-token=<value>` and any positional are usage errors. `--name` outside browser mode (with `--with-token`, or with piped stdin) is a usage error, before anything is read or sent. What `connect` sends, reads, checks and saves is in `docs/tech/daemon.md` 1.2.
 
 **`daemon`**
 
@@ -150,8 +152,8 @@ Warnings (2):
 | Code | When |
 | ---- | ---- |
 | `0` | `grade` finished with no failed Session (also when nothing was selected or the run stopped at the cap); `report` printed the report or the empty-store message; `connect` saved the config; `--help`; `--version`. `daemon` never returns 0: it runs until stopped |
-| `1` | `grade` finished with at least one failed Session; or the store could not be opened, or `acquireGradingLock` (including `SQLITE_BUSY`), `runGrading`, `list` or the report threw. `connect`: the config could not be written, or the prompt was interrupted with Ctrl-C (`connect failed (ABORT_ERR)`). `daemon`: stopped because the token was refused, the Runtime was revoked or replaced, the config is missing or invalid, or a fatal error |
-| `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number, an invalid `--max-cost` or an empty path; for `connect`, a missing or bad `--server`, a token in argv, or an input that is not a Runtime token. Nothing is opened, listed or graded |
+| `1` | `grade` finished with at least one failed Session; or the store could not be opened, or `acquireGradingLock` (including `SQLITE_BUSY`), `runGrading`, `list` or the report threw. `connect`: the server could not be reached, the request was denied, expired or already collected, the server gave an unexpected answer, the config could not be written, or the prompt was interrupted with Ctrl-C (`connect failed (ABORT_ERR)`). `daemon`: stopped because the token was refused, the Runtime was revoked or replaced, the config is missing or invalid, or a fatal error |
+| `2` | Usage error: no command, an unknown command, an unknown option, a positional, a missing option value, a missing `--model`, an invalid number, an invalid `--max-cost` or an empty path; for `connect`, a missing or bad `--server`, a token in argv, `--name` with `--with-token` or piped stdin, a Runtime name the server refused, or an input that is not a Runtime token. Nothing is opened, listed or graded |
 | `3` | `grade` refused: another grading run holds the grading lock of this database (1.4). Nothing is listed, read or graded |
 
 - A usage error prints one line `skill-scope: <problem>` (for example `skill-scope: --limit must be an integer ≥ 1`) and then the usage, to stderr. The problem text is fixed per check plus the option name; it never echoes the given value.
@@ -160,7 +162,7 @@ Warnings (2):
 - The store is always closed before `main` returns, also after an error.
 - `bin.ts` sets `process.exitCode`; it does not call `process.exit`, so stdout is flushed.
 
-**Never printed**: Session content (events, user or assistant text, tool input or output), prompts, raw model output, error messages from reading, grading or the store, environment values, model keys and the Runtime token. The only model-written text the CLI prints is the Evaluation Results in the `report` Markdown.
+**Never printed**: Session content (events, user or assistant text, tool input or output), prompts, raw model output, error messages from reading, grading or the store, environment values, model keys, the Runtime token and the device code of a browser authorization. The only model-written text the CLI prints is the Evaluation Results in the `report` Markdown.
 
 **Control characters**: `main` wraps `io.stdout` and `io.stderr`, so everything the CLI prints keeps `\n` and `\t` and has every other C0 control character (`\x00-\x08`, `\x0b-\x1f`, including `\r` and ESC), DEL `\x7f` and every C1 control character (`\x80-\x9f`) removed, and also the bidi controls U+061C, U+200E, U+200F, U+202A–U+202E and U+2066–U+2069. Other Unicode format characters, such as ZWJ and ZWNJ in emoji sequences and some scripts, are kept, so `report` output is unchanged. This keeps text from a Session, the Grader or the server from running escape sequences in the terminal or reordering what it shows.
 
@@ -201,7 +203,11 @@ flowchart LR
   B -->|grade / report| C[parseArgs strict]
   B -->|connect| CO[parseArgs strict, checkServerUrl]
   CO -->|invalid| U
-  CO --> CC[runConnectCommand: token, consent, write config]
+  CO --> CC{runConnectCommand}
+  CC -->|TTY, no --with-token| BA[browser authorization: create, open, poll]
+  CC -->|--with-token or piped| TR[read the token]
+  BA --> CW[consent, write config]
+  TR --> CW
   B -->|daemon| DA[runDaemonCommand]
   C -->|invalid| U
   C --> D[Check values]
@@ -225,7 +231,7 @@ flowchart LR
 3. `grade`: take the grading lock, or print the refusal and return 3 (1.4). Call `runGrading` with the model, the three limits, the spending cap and the store, print the summary (1.4), release the lock in a `finally`, and return 1 if any Session failed, else 0.
 4. `report`: `list()` the store and print the empty-store message or the Markdown (1.5), and return 0.
 5. On an error in steps 2–4, print the fixed message (1.6) and return 1. Release the lock if `grade` took it, and close the store, in every case.
-6. `connect` and `daemon` open no store at start: `connect` reads the token and the consent and writes the config (`docs/tech/daemon.md` 1.2); `daemon` reads the config and connects (`docs/tech/daemon.md` 1.4). A thrown error gives `skill-scope: <command> failed (<code>)` and 1, as in step 5.
+6. `connect` and `daemon` open no store at start: `connect` gets the token by browser authorization or reads it, reads the consent and writes the config (`docs/tech/daemon.md` 1.2); `daemon` reads the config and connects (`docs/tech/daemon.md` 1.4). A thrown error gives `skill-scope: <command> failed (<code>)` and 1, as in step 5.
 
 ## 3. External Interface
 
@@ -242,8 +248,12 @@ interface CliIo {
   steps?: Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession' | 'now'>;
   /** Tests only: the input of `connect`. Default: terminalInput(process.stdin). */
   input?: TerminalInput;
-  /** Tests only: the wait between reconnects of `daemon`. Default: setTimeout. */
+  /** Tests only: the wait between reconnects of `daemon` and between polls of `connect`. Default: setTimeout. */
   sleep?: (ms: number) => Promise<void>;
+  /** Tests only: how `connect` opens the authorization page. Default: openInBrowser. */
+  openBrowser?: (url: string) => void;
+  /** Tests only: the clock of `connect`'s polling. Default: Date.now. */
+  now?: () => number;
   /** Tests only: how long `daemon` waits for a server ping before it reconnects. Default 70_000. */
   pingTimeoutMs?: number;
 }
@@ -259,7 +269,7 @@ process.exitCode = await main(process.argv.slice(2), {
 });
 ```
 
-- `steps`, `input`, `sleep` and `pingTimeoutMs` are test seams; `bin.ts` never passes them, so the real Session Reader, Grader, stdin and timers are used.
+- `steps`, `input`, `sleep`, `openBrowser`, `now` and `pingTimeoutMs` are test seams; `bin.ts` never passes them, so the real Session Reader, Grader, stdin, browser, clock and timers are used.
 - The package exports nothing else; it is only run.
 
 ## 4. Class Architecture
@@ -273,7 +283,7 @@ process.exitCode = await main(process.argv.slice(2), {
 | `args.ts` | `parseArgs` configs per command, value checks, usage text, `VERSION`, `DEFAULT_MAX_COST_USD` |
 | `grade.ts` | The `grade` command: the grading lock, `runGrading` and the summary text |
 | `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` |
-| `connect.ts`, `daemon.ts`, `config.ts`, `terminal.ts`, `allowlist.ts`, `upload.ts`, `grading-request.ts` | The Runtime daemon (`docs/tech/daemon.md` 4.1) |
+| `connect.ts`, `authorize.ts`, `daemon.ts`, `config.ts`, `terminal.ts`, `allowlist.ts`, `upload.ts`, `grading-request.ts` | The Runtime daemon (`docs/tech/daemon.md` 4.1) |
 
 Plain functions only.
 
@@ -304,7 +314,7 @@ packages/cli/
 
 | Type | Coverage | Location |
 | ---- | -------- | -------- |
-| Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20, max-cost 5 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command; `--version` gives the version kind, also with arguments after it, and the usage names `skill-scope --version`. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`, the rejected `--max-cost` values of 1.3 (as `--max-cost=<value>`), `--max-cost -1` and `--max-cost` with no value, `-v` (unknown command), `grade --model m --version`, `report --version`, `connect --version` and `daemon --version` (unknown option); `--max-cost` accepts `12.34`, `5`, `0.01`, `5.5` and `007`; the usage names `--max-cost`, its default and the estimate note; the rejected value never appears in the output. `connect --server <url>` gives the origin (https, or http for the three loopback hosts); `daemon` parses; `--help` for both reads no input and writes no config. **Rejected**: `connect` without `--server`, a non-https non-loopback URL, a path, query, fragment or user info, `--token`, a positional token, `daemon` with any option or positional, each without echo and with nothing created under HOME | `packages/cli/src/args.test.ts` |
+| Unit | Arguments: `grade --model m` gives days 7, skip-changed-within 30, limit 20, max-cost 5 and the default store path; each option overrides its default; `--help` and `-h` for each command and with no command; `--version` gives the version kind, also with arguments after it, and the usage names `skill-scope --version`. **Rejected** with exit 2, a `skill-scope: …` line and the usage on stderr: no command, an unknown command, an unknown option, a positional, an option without a value, a missing `--model`, an empty `--model` or `--db`, `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--skip-changed-within -5`, the rejected `--max-cost` values of 1.3 (as `--max-cost=<value>`), `--max-cost -1` and `--max-cost` with no value, `-v` (unknown command), `grade --model m --version`, `report --version`, `connect --version` and `daemon --version` (unknown option); `--max-cost` accepts `12.34`, `5`, `0.01`, `5.5` and `007`; the usage names `--max-cost`, its default and the estimate note; the rejected value never appears in the output. `connect --server <url>` gives the origin (https, or http for the three loopback hosts) with `withToken: false` and no `name`; `--with-token` gives `withToken: true`; `--name x` and `--name=x` give the name as given (also with spaces, or empty); `--name` and `--with-token` together parse (connect refuses them); the usage holds the `--name` and `--with-token` lines; `daemon` parses; `--help` for both reads no input and writes no config. **Rejected**: `connect` without `--server`, a non-https non-loopback URL, a path, query, fragment or user info, `--token`, a positional token (also with `--with-token`), `--with-token=<value>`, `--name` with no value, `daemon` with any option or positional, each without echo and with nothing created under HOME | `packages/cli/src/args.test.ts` |
 | Integration | `grade`, through `main` with fake `steps` and a temporary `--db`: the model and the three limits reach `runGrading` and the fake `gradeSession`; saved graded and skipped Sessions, `read_failed` and `grade_failed` Sessions and listing and selection warnings are printed as in 1.4, singular and plural; a run with a failed Session exits 1, one with none exits 0, one with nothing selected prints `Saved 0 Sessions.` and exits 0; a Session saved in one run is not graded in a second run on the same `--db`; a listing rejection and a store that cannot be opened exit 1 with only the error code; a listing rejection whose code is only in `error.cause` prints that code; a usage error calls no step and creates no database file; with the grading lock held by another store on the same `--db`, `grade` exits 3 with the fixed message on stderr and calls no step; after a successful run, a run with a failed Session and a run whose listing rejects, the lock is free (a new store's `acquireGradingLock` returns `true`); a lock row holding the pid of a child process that has exited is taken over and the run grades; fixed markers in fake Session text, fake model output and fake error messages never appear in stdout or stderr; a failed Session id and a warning path holding escape sequences print without control characters, a failed Session id holding the bidi controls prints without them, and one holding ZWJ and ZWNJ prints with them kept; the cost line follows every summary (`$0.00` with fake outputs without a cost); `--max-cost 3` with costs 2, 2, 2 lists the third under "Not started" with the stopped sentence, never reads it and exits 0; a run over the cap with nothing left has no stopped sentence; the default $5 cap stops a run; costs under the cap print no "Not started" part; an output without `estimatedCostUsd` counts as 0; `onNoCost` called twice and once prints the plural and singular no-cost line; a stopped run with a failed Session exits 1 and prints Failed before Not started; a not-started Session id holding escape sequences prints without control characters; through the real `grade` of `@skill-scope/grader` with a fake `ModelCall`, the cap stops the run and an answer without `costUsd` prints the no-cost line | `packages/cli/src/grade.test.ts` |
 | Integration | `report`, through `main` with a temporary `--db`: an empty store and a missing file print the empty-store message and exit 0; a store holding a graded output with a problem, a graded output with a `grader_failed` result and a skipped output prints exactly `renderMarkdown(buildReport(outputs))`, with no `cannot_judge` count, no "Grader failed" line and no "Grader Failures" section; a store with a corrupt row exits 1 with only the error code and no row text; `report` prints the report and exits 0 while another store holds the grading lock; a `reason`, `quote` and Session id holding escape sequences print without control characters, Markdown escaping unchanged; a graded output with a cost, one without and a skipped output print each graded Session's cost (`$0.00` without one) and the total | `packages/cli/src/report.test.ts` |
 | Unit | `main`: after success, a failed Session and a fatal error, `grade` releases the lock before the store is closed, and the store is closed; `main` never throws; `--version` writes exactly the version of `packages/cli/package.json` and a newline to stdout, nothing to stderr, exits 0 and creates no database file | `packages/cli/src/main.test.ts` |

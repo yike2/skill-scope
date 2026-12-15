@@ -12,7 +12,7 @@ Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md]
 | `skill-scope report` prints the Evaluation Results as Markdown                                                                                                                                         |                                                                                                               |
 | The web UI (Next.js) shows the Evaluation Results per Skill, Subagent and Rule File, over the server API with real accounts (a mock API with test accounts under `USE_MOCK=1` for local development)   | Grading Sessions of more agents (an Antigravity Session Reader exists; the CLI reads only Claude Code so far) |
 | `npm install -g <release tarball>` installs the `skill-scope` command                                                                                                                                  |                                                                                                               |
-| `skill-scope connect` and `skill-scope daemon` grade when you start grading from the web page and upload the results (browser authorization of a machine is still a mock, #84)                         |                                                                                                               |
+| `skill-scope connect` and `skill-scope daemon` grade when you start grading from the web page and upload the results                                                                                   |                                                                                                               |
 | The public server runs at https://skill-scope.94.72.126.118.sslip.io, deployed on every merge to `main`, with one shared preview of the latest pull request ([docs/dev/deploy.md](docs/dev/deploy.md)) |                                                                                                               |
 
 ## Quick start
@@ -25,12 +25,14 @@ skill-scope grade --model sonnet   # grades recent Sessions into ~/.skill-scope/
 skill-scope report                 # prints the Evaluation Results as Markdown
 ```
 
-To grade when you start it from the web page, connect the machine with a token from the Runtimes page, then keep the daemon running:
+To grade when you start it from the web page, connect the machine, then keep the daemon running:
 
 ```sh
-skill-scope connect --server https://skill-scope.94.72.126.118.sslip.io   # or your own server's URL; paste the token when it asks for it
+skill-scope connect --server https://skill-scope.94.72.126.118.sslip.io   # or your own server's URL; authorize this machine in the browser it opens
 skill-scope daemon
 ```
+
+On a machine with no browser, create a token on the Runtimes page and run `skill-scope connect --server <url> --with-token`, pasting the token when it asks for it.
 
 To check the download first, get the `.tgz` and its `.sha256` from the [Release](https://github.com/yike2/skill-scope/releases/tag/v0.1.0), then:
 

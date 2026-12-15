@@ -48,11 +48,11 @@ export const INVALID_TOKEN = 'Not a valid Runtime token';
 // The scheme exactly `Bearer`, one space, then `ssr_` and 32 bytes in base64url.
 const BEARER_RE = /^Bearer (ssr_[A-Za-z0-9_-]{43})$/;
 
-function newToken(): string {
+export function newToken(): string {
   return `ssr_${randomBytes(32).toString('base64url')}`;
 }
 
-function tokenHash(token: string): string {
+export function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 

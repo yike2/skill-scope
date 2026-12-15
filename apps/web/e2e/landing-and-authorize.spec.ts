@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { expect, request, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { NewAuthorization, TokenPoll } from '../src/api.ts';
+import { connectFakeDaemon } from './fake-daemon.ts';
+import type { FakeDaemon } from './fake-daemon.ts';
 
 interface TestAccount {
   email: string;
@@ -14,6 +16,9 @@ const NEW_PASSWORD = 'valid-password';
 const LONG_NAME = 'a'.repeat(100);
 const DARK_CLASS = /(^|\s)dark(\s|$)/;
 const HERO = 'See how your Skills, Subagents and Rule Files perform in real Sessions.';
+const TOKEN_RE = /^ssr_[A-Za-z0-9_-]{43}$/;
+/** The timeout of every expect that waits for the Runtimes page's 3 s poll. */
+const POLL_WAIT = 10_000;
 
 function password(email: string): string {
   const accounts = JSON.parse(
@@ -257,4 +262,80 @@ test('E2E-07: every response carries the framing headers', async ({ page }) => {
     expect(headers['x-frame-options'], where).toBe('DENY');
   }
   await anonymous.dispose();
+});
+
+test('E2E-21: a machine authorized in the browser gets a real Runtime that connects, shows online and is revocable', async ({
+  browser,
+}) => {
+  const cli = await cliContext();
+  const fresh = await browser.newContext();
+  let daemon: FakeDaemon | undefined;
+  try {
+    // The CLI starts a request; the page link is on this server.
+    const name = `e2e-browser-${randomUUID()}`;
+    const created = await createRequest(cli, name);
+    expect(created.verificationUriComplete.startsWith(`${ORIGIN}/authorize?code=`)).toBe(true);
+
+    // A freshly registered user authorizes it.
+    const email = freshEmail('e2e21');
+    const page = await fresh.newPage();
+    await page.goto('/register');
+    await submitRegister(page, email);
+    await expect(page).toHaveURL(/\/results$/);
+    await page.goto(created.verificationUriComplete);
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(page.getByText(created.userCode, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Authorize' }).click();
+    await expect(
+      page.getByText('Authorized. Return to your terminal.', { exact: true }),
+    ).toBeVisible();
+
+    // The poll gets a real Runtime token and that user's email, once.
+    const collected = await poll(cli, created.deviceCode);
+    expect(collected).toEqual({
+      status: 'authorized',
+      token: expect.stringMatching(TOKEN_RE),
+      email,
+    });
+    if (collected.status !== 'authorized') throw new Error('not authorized');
+    expect(await poll(cli, created.deviceCode)).toEqual({ status: 'used' });
+
+    // The request is bound to the new user: another account gets 404.
+    const other = await request.newContext({ baseURL: ORIGIN });
+    const login = await other.post('/api/auth/login', {
+      data: { email: 'full@example.com', password: password('full@example.com') },
+    });
+    expect(login.status()).toBe(200);
+    const cookie = (login.headers()['set-cookie'] ?? '').split(';')[0] ?? '';
+    expect(cookie).toMatch(/^__Host-skill_scope_login=.+/);
+    const read = await other.get(`/api/authorizations/${created.userCode}`, {
+      headers: { cookie },
+    });
+    expect(read.status()).toBe(404);
+    await other.dispose();
+
+    // The new user's Runtimes page lists it under its name, offline.
+    await page.goto('/runtimes');
+    await expect(page.getByRole('heading', { level: 1, name: 'Runtimes' })).toBeVisible();
+    const row = page
+      .getByRole('row')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .filter({ has: page.getByRole('button', { name: 'Revoke' }) });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByText('offline', { exact: true })).toBeVisible();
+
+    // A daemon connects with the token: online without a reload.
+    daemon = await connectFakeDaemon(collected.token);
+    await expect(row.getByText('online', { exact: true })).toBeVisible({ timeout: POLL_WAIT });
+
+    // Revoke closes the daemon with 4401 and removes the row.
+    await row.getByRole('button', { name: 'Revoke' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
+    await expect(row).toHaveCount(0);
+    expect(await daemon.closed).toBe(4401);
+  } finally {
+    daemon?.close();
+    await fresh.close();
+    await cli.dispose();
+  }
 });

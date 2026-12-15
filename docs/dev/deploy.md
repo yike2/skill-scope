@@ -89,5 +89,4 @@ Containers come back after a reboot because the `deploy` user lingers and its Do
 ## 9. Limits
 
 - `sslip.io` is not on the Public Suffix List, so Let's Encrypt counts every `*.sslip.io` certificate, anyone's, against one registered domain's weekly limits. When the edge cannot get a certificate, `up` succeeds but the HTTPS check fails after about two minutes with a TLS error from `curl`. The edge keeps retrying on its own, so re-run the failed job later (or open the URL later) rather than deploying again at once.
-- Browser authorization answers `404` in production builds until #84: connect a machine with a token from `/runtimes`.
 - No backups and no monitoring.

@@ -19,7 +19,7 @@ const LONG_NAME = 'a'.repeat(100);
 const HTML_NAME = '<img src=x onerror=alert(1)>';
 const DARK_CLASS = /(^|\s)dark(\s|$)/;
 const TOKEN_RE = /^ssr_[A-Za-z0-9_-]{43}$/;
-const COMMAND = `skill-scope connect --server ${ORIGIN}`;
+const COMMAND = `skill-scope connect --server ${ORIGIN} --with-token`;
 const IN_PROGRESS =
   'This Runtime already has a grading run waiting or running. Wait for it to finish.';
 const NO_RUNTIMES = 'No Runtimes yet. Create one to connect a machine.';

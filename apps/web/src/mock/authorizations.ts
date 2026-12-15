@@ -1,5 +1,5 @@
 // Mock of the browser authorization API for local development only (docs/tech/web.md 1.10).
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
 import type {
@@ -10,14 +10,10 @@ import type {
   User,
 } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
-import { USER_CODE_ALPHABET, normaliseUserCode } from '../user-code.ts';
-import {
-  badRequest,
-  inProduction,
-  notFound,
-  readObject,
-  requireUser as mockRequireUser,
-} from './auth.ts';
+import { requestOrigin } from '../server/http.ts';
+import { drawUserCode, EXPIRES_IN, INTERVAL } from '../user-code-draw.ts';
+import { normaliseUserCode } from '../user-code.ts';
+import { badRequest, inProduction, notFound, readObject, requireUser } from './auth.ts';
 
 // The user who authorized or denied a request; a pending request has none.
 interface Owner {
@@ -47,9 +43,6 @@ const state: MockAuthorizationsState = (store.skillScopeMockAuthorizations ??= {
   requests: new Map(),
 });
 
-const EXPIRES_IN = 600; // seconds
-const INTERVAL = 5; // seconds
-
 function randomCode(): string {
   return randomBytes(32).toString('base64url');
 }
@@ -61,11 +54,7 @@ function find(userCode: string): MockAuthorization | undefined {
 // A user code names one request: drawn again while any stored request, expired or used, has it.
 function newUserCode(): string {
   for (;;) {
-    let letters = '';
-    for (let i = 0; i < 8; i++) {
-      letters += USER_CODE_ALPHABET.charAt(randomInt(USER_CODE_ALPHABET.length));
-    }
-    const code = `${letters.slice(0, 4)}-${letters.slice(4)}`;
+    const code = drawUserCode();
     if (find(code) === undefined) return code;
   }
 }
@@ -100,7 +89,7 @@ export async function createAuthorization(request: NextRequest): Promise<NextRes
     expiresAt: Date.now() + EXPIRES_IN * 1000,
   };
   state.requests.set(created.deviceCode, created);
-  const verificationUri = `${request.nextUrl.origin}/authorize`;
+  const verificationUri = `${requestOrigin(request)}/authorize`;
   const answer: NewAuthorization = {
     deviceCode: created.deviceCode,
     userCode: created.userCode,
@@ -132,21 +121,14 @@ export async function pollToken(request: NextRequest): Promise<NextResponse> {
   return NextResponse.json({ status } satisfies TokenPoll);
 }
 
-/** How the page routes find the logged-in User: the mock's login, or the server's. */
-export type RequireUser = (
-  request: NextRequest,
-) => User | NextResponse | Promise<User | NextResponse>;
-
 // The logged-in user and the request they may see, or the error to answer (404, 401, 400).
-// Production answers 404 first, also with the server's requireUser, which has no such guard.
-// Nothing after the await is async, so two decisions at once cannot both change a request.
-async function lookUp(
+// Nothing in it is async, so two decisions at once cannot both change a request.
+function lookUp(
   request: NextRequest,
   userCode: string,
-  requireUser: RequireUser,
-): Promise<{ user: User; found: MockAuthorization } | NextResponse> {
+): { user: User; found: MockAuthorization } | NextResponse {
   if (inProduction()) return notFound();
-  const user = await requireUser(request);
+  const user = requireUser(request);
   if (user instanceof NextResponse) return user;
   const code = normaliseUserCode(userCode);
   if (code === null) return badRequest('The code is not valid');
@@ -161,9 +143,8 @@ async function lookUp(
 export async function readAuthorization(
   request: NextRequest,
   userCode: string,
-  requireUser: RequireUser = mockRequireUser,
 ): Promise<NextResponse> {
-  const looked = await lookUp(request, userCode, requireUser);
+  const looked = lookUp(request, userCode);
   if (looked instanceof NextResponse) return looked;
   return toAuthorization(looked.found);
 }
@@ -173,9 +154,8 @@ async function decide(
   request: NextRequest,
   userCode: string,
   status: 'authorized' | 'denied',
-  requireUser: RequireUser,
 ): Promise<NextResponse> {
-  const looked = await lookUp(request, userCode, requireUser);
+  const looked = lookUp(request, userCode);
   if (looked instanceof NextResponse) return looked;
   const { user, found } = looked;
   if (statusOf(found) !== 'pending') return toAuthorization(found);
@@ -188,18 +168,10 @@ async function decide(
   return toAuthorization(decided);
 }
 
-export function authorize(
-  request: NextRequest,
-  userCode: string,
-  requireUser: RequireUser = mockRequireUser,
-): Promise<NextResponse> {
-  return decide(request, userCode, 'authorized', requireUser);
+export function authorize(request: NextRequest, userCode: string): Promise<NextResponse> {
+  return decide(request, userCode, 'authorized');
 }
 
-export function deny(
-  request: NextRequest,
-  userCode: string,
-  requireUser: RequireUser = mockRequireUser,
-): Promise<NextResponse> {
-  return decide(request, userCode, 'denied', requireUser);
+export function deny(request: NextRequest, userCode: string): Promise<NextResponse> {
+  return decide(request, userCode, 'denied');
 }
