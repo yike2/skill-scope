@@ -15,20 +15,38 @@ const COST = 'text-muted-foreground tabular-nums';
 // The first line inside a level: its cost and its Delete button, outside the summary.
 const LINE = 'flex flex-wrap items-center justify-between gap-2';
 
+const KIND_WORDS: Record<ObjectKind, string> = {
+  skill: 'Skill',
+  subagent: 'Subagent',
+  rule_file: 'Rule File',
+};
+
+/** The machine as plain text for a dialog title: its created time added on a name clash. */
+function machineText(machine: MachineNode, clash: boolean): string {
+  if (machine.runtime === null) return 'Revoked Runtime';
+  if (!clash) return machine.runtime.name;
+  const created = new Date(machine.runtime.createdAt).toLocaleString('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  return `${machine.runtime.name} (created ${created})`;
+}
+
 function targetOf(kind: ObjectKind, name: string) {
   return kind === 'rule_file' ? { kind: 'rule_file' as const, path: name } : { kind, name };
 }
 
 function Day({
   machine,
+  machineName,
   day,
   onDeleted,
 }: {
   machine: MachineNode;
+  machineName: string;
   day: DayNode;
   onDeleted: () => void;
 }) {
-  const machineName = machine.runtime?.name ?? 'Revoked Runtime';
   return (
     <details open className="border-t px-4">
       <summary className="cursor-pointer py-3">
@@ -49,9 +67,9 @@ function Day({
           linkParam={dayParam(machine, day)}
           rowAction={({ kind, name }) => (
             <DeleteResultsDialog
-              label={`Delete results of ${name} on ${day.day}`}
+              label={`Delete results of ${KIND_WORDS[kind]} ${name} on ${day.day}`}
               iconOnly
-              title={`Delete the results of ${name} from ${machineName} on ${day.day}?`}
+              title={`Delete the results of ${KIND_WORDS[kind]} ${name} from ${machineName} on ${day.day}?`}
               sessionIds={day.sessionIds}
               target={targetOf(kind, name)}
               onDeleted={onDeleted}
@@ -72,6 +90,7 @@ function Machine({
   clash: boolean;
   onDeleted: () => void;
 }) {
+  const machineName = machineText(machine, clash);
   return (
     <section className="rounded-lg border bg-card">
       <details open>
@@ -84,13 +103,19 @@ function Machine({
           <p className={COST}>Estimated cost {formatUsd(machine.costUsd)}</p>
           <DeleteResultsDialog
             label="Delete machine results"
-            title={`Delete all results of ${machine.runtime?.name ?? 'Revoked Runtime'}?`}
+            title={`Delete all results of ${machineName}?`}
             sessionIds={machine.sessionIds}
             onDeleted={onDeleted}
           />
         </div>
         {machine.days.map((day) => (
-          <Day key={day.day} machine={machine} day={day} onDeleted={onDeleted} />
+          <Day
+            key={day.day}
+            machine={machine}
+            machineName={machineName}
+            day={day}
+            onDeleted={onDeleted}
+          />
         ))}
       </details>
     </section>
@@ -107,9 +132,9 @@ export function ResultsPage(): ReactNode {
   return (
     <div className="mx-auto flex w-full max-w-5xl animate-fade-in flex-col gap-4.5 p-4 md:px-8 md:py-6">
       <h1 className="text-lg font-semibold">Evaluation Results</h1>
-      {uploads === null ? (
-        <p>Could not load the Evaluation Results. Try again.</p>
-      ) : tree.length === 0 ? (
+      {/* Also after a failed reload, above the tree it last read. */}
+      {failed && <p role="alert">Could not load the Evaluation Results. Try again.</p>}
+      {uploads === null ? null : tree.length === 0 ? (
         <ReportList report={buildReport([])} />
       ) : (
         <>

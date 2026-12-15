@@ -13,6 +13,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from './ui/alert-dialog.tsx';
 import { Button } from './ui/button.tsx';
 
@@ -70,40 +71,42 @@ export function DeleteResultsDialog({
     } else setMessage(status === 404 ? GONE : FAILED);
   }
 
+  // The trigger inside the dialog, so focus goes back to it when the dialog closes.
   return (
-    <>
-      {iconOnly ? (
-        <Button variant="ghost" size="icon-sm" aria-label={label} onClick={() => change(true)}>
-          <Trash2Icon aria-hidden />
-        </Button>
-      ) : (
-        <Button variant="ghost" size="sm" onClick={() => change(true)}>
-          <Trash2Icon data-icon="inline-start" aria-hidden />
-          {label}
-        </Button>
-      )}
-      <AlertDialog open={open} onOpenChange={change}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
-            <AlertDialogDescription>
-              This deletes them from the Skill Scope server only. The machine&apos;s local store
-              keeps them, and this machine does not upload them again. This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {message !== null && (
-            <p role="alert" className="text-sm text-destructive">
-              {message}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-              Delete
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <AlertDialog open={open} onOpenChange={change}>
+      <AlertDialogTrigger asChild>
+        {iconOnly ? (
+          <Button variant="ghost" size="icon-sm" aria-label={label}>
+            <Trash2Icon aria-hidden />
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm">
+            <Trash2Icon data-icon="inline-start" aria-hidden />
+            {label}
+          </Button>
+        )}
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
+          <AlertDialogDescription>
+            This deletes them from the Skill Scope server only. The machine&apos;s local store keeps
+            them, and this machine does not upload them again, unless it never received the
+            server&apos;s answer to that upload; then it is sent again once. This cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {message !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
+            Delete
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

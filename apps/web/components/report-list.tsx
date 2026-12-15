@@ -15,7 +15,7 @@ interface Row {
   summary: Summary;
 }
 
-type RowAction = (row: { kind: ObjectKind; key: string; name: string }) => ReactNode;
+type RowAction = (row: { kind: ObjectKind; name: string }) => ReactNode;
 
 const HEAD = 'h-9 px-4 text-xs tracking-[0.08em] text-muted-foreground uppercase';
 
@@ -72,7 +72,7 @@ function ObjectRow({ row, rowAction }: { row: Row; rowAction: RowAction | undefi
           <ProblemCount n={summary.problems.length} />
           {rowAction !== undefined && (
             // Above the stretched row link, so a click reaches the action.
-            <span className="relative z-10">{rowAction({ kind, key, name: key })}</span>
+            <span className="relative z-10">{rowAction({ kind, name: key })}</span>
           )}
           <ChevronRightIcon
             aria-hidden
