@@ -31,8 +31,8 @@ export type ParsedArgs =
 /** The CLI's version, from `packages/cli/package.json`; printed by `--version`. */
 export const VERSION: string = cliPackage.version;
 
-// Stub for #119 (red tests): the value and its use come with the implementation.
-export const DEFAULT_MAX_COST_USD: number = 0;
+/** The spending cap of a grading run when none is given, in US dollars: the `--max-cost` default and the cap of every web-started run (docs/tech/daemon.md 1.5). */
+export const DEFAULT_MAX_COST_USD = 5;
 
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
@@ -48,7 +48,7 @@ Options for grade:
   --days <n>                       Skip Sessions older than n days (default 7)
   --skip-changed-within <minutes>  Skip Sessions changed in the last n minutes (default 30)
   --limit <n>                      Grade at most n Sessions (default 20)
-  --max-cost <usd>                 Stop starting Sessions once the run's estimated cost reaches this many US dollars (default 5)
+  --max-cost <usd>                 Stop starting Sessions once the run's estimated cost reaches this many US dollars (default ${DEFAULT_MAX_COST_USD})
   --db <path>                      Local store (default ~/.skill-scope/skill-scope.db)
 
 The estimated cost is the API price of the tokens; with a Claude subscription it is not money charged. The Session in progress finishes, so a run can go over the cap by one Session's cost.
@@ -176,7 +176,8 @@ export function parseCliArgs(args: string[]): ParsedArgs {
   if (skip === undefined) return usageError('--skip-changed-within must be an integer ≥ 0');
   const limit = toInteger(values.limit ?? '20', 1);
   if (limit === undefined) return usageError('--limit must be an integer ≥ 1');
-  const maxCostUsd = toUsd(values['max-cost'] ?? '5');
+  const maxCostUsd =
+    values['max-cost'] === undefined ? DEFAULT_MAX_COST_USD : toUsd(values['max-cost']);
   if (maxCostUsd === undefined) {
     return usageError(
       '--max-cost must be a positive number of US dollars with at most two decimals',

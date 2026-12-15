@@ -10,8 +10,8 @@
 | ---- | -------- |
 | `connect`: check the server URL, read a Runtime token and the upload consent, save them (1.2, 1.3) | Start grading on its own: only a `grade` message from the server starts a run (PRD §5) |
 | Keep the WebSocket to the server open, answer pings, reconnect with backoff, stop on a refused or revoked token (1.4) | Read Sessions again before upload, or check that a quote is found in the source |
-| Grade on request with the CLI's grading run and the local store (1.5) | Authorize in the browser (#84), run as a system service or start at login |
-| Upload every output not uploaded yet through the upload allowlist (1.6) | Keep the token in the OS keychain, enforce a spending cap, or `disconnect` |
+| Grade on request with the CLI's grading run, the local store and the CLI's default spending cap (1.5) | Authorize in the browser (#84), run as a system service or start at login |
+| Upload every output not uploaded yet through the upload allowlist (1.6) | Keep the token in the OS keychain, take a spending cap from the server, or `disconnect` |
 | Remember which outputs it uploaded to which server (`docs/tech/store.md` 1.4) | Upload outputs of CLI runs made with `--db <other path>` |
 
 ### 1.2 `connect`
@@ -82,15 +82,15 @@ For each `grade` message, `runGradeRequest`:
 1. Checks the options again with `checkGradingOptions`: exactly the keys `model`, `days`, `skipChangedWithinMinutes` and `limit`; `model` matches the regex of `docs/tech/web.md` 1.4; `days ≥ 1`, `skipChangedWithinMinutes ≥ 0`, `limit ≥ 1`, each a safe integer (a string is refused), as the CLI's `grade` rules (`docs/tech/cli.md` 1.3). Invalid → `failed` `Invalid grading options`; no store is opened.
 2. Opens the default store (`openSqliteStorage(defaultStorePath())`) and takes its grading lock. The store cannot be opened, or `acquireGradingLock` throws (`SQLITE_BUSY`) → `Could not open the local store`. The lock is held → `Another grading run is using this database`.
 3. Sends `started`, only after the lock is taken.
-4. Runs `runGrading` with the options. It rejects → `Grading failed`.
+4. Runs `runGrading` with the options and `maxCostUsd: DEFAULT_MAX_COST_USD`, the $5 default of `--max-cost` (`docs/tech/cli.md` 1.3), from the same constant in `args.ts`. The server cannot send a cap: the options have exactly four keys (step 1). Once the run's estimated cost reaches $5 no new Session starts; the one in progress finishes, so a run can go over by at most one Session's cost (`docs/tech/core.md` 1.4). It rejects → `Grading failed`.
 5. Uploads (1.6). An upload error → `failed` with that error.
-6. Sends `done` with `counts`: `graded` and `skipped` from `run.saved` by status, `failed` = `run.failed.length`, and `estimatedCostUsd` = `run.estimatedCostUsd`, the estimated cost of this run in US dollars (`docs/tech/core.md` 1.4), not that of the outputs uploaded.
+6. Sends `done` with `counts`: `graded` and `skipped` from `run.saved` by status, `failed` = `run.failed.length`, and `estimatedCostUsd` = `run.estimatedCostUsd`, the estimated cost of this run in US dollars (`docs/tech/core.md` 1.4), not that of the outputs uploaded. Sessions in `run.notStarted`, left out by the cap, are not counted in `failed` and are not sent; they are not saved, so a later run selects them again.
 
 - The lock is released and the store closed **before** `done` or `failed` is sent. The release runs in a `finally` that starts only after this request's `acquireGradingLock()` returned `true`. A refused request never releases: a second request in the same process has the same pid, and `releaseGradingLock` deletes the row of `process.pid`, so it would remove the running request's lock. A second `grade` while one runs is refused by the lock itself.
 - The store is closed in every case.
 - A lock release or store close that throws makes the request send `failed` `Local store error` (its error message is never sent or printed) and print the usual stdout line; `runGradeRequest` never rejects, and the daemon keeps running (1.8).
 - No `done` follows a `failed`. Messages are sent only while the socket that received the request is open; after a drop, the server has already marked the request failed.
-- stdout gets one fixed line per request: `Grading request <id>: done (2 graded, 1 skipped, 0 failed, 3 uploaded).` or `Grading request <id>: failed (<message>).`
+- stdout gets one fixed line per request: `Grading request <id>: done (2 graded, 1 skipped, 0 failed, 3 uploaded).` or `Grading request <id>: failed (<message>).` When the cap left a Session out, the `done` line ends with a clause instead: `Grading request <id>: done (2 graded, 0 skipped, 0 failed, 2 uploaded); 3 Sessions not started at the $5.00 cap, left for a later run.` (`1 Session` in the singular). Otherwise the line is unchanged, and a `failed` line never has the clause.
 - The daemon waits for running requests before it stops.
 - Outputs of CLI runs on the default store are uploaded too; outputs of CLI runs made with `--db <other path>` are never uploaded.
 
@@ -142,8 +142,9 @@ Every `failed` error is one of these fixed messages, 1 to 200 characters, never 
 - The home-path rule matches only `/` paths in the same case as `os.homedir()` (no case folding): a path in another case on macOS, or a Windows path, is uploaded as it is.
 - The token is kept in a file, not the OS keychain. `connect` follows a symlink at the config path, and the daemon does not check the config file's mode again when it reads it.
 - If the lock release fails, the lock row keeps this daemon's pid, which is alive, so every later request is refused with `Another grading run is using this database` until the daemon restarts.
-- Accepted: `days` and `limit` have no upper bound. Bounds belong with the spending cap, across the CLI, the server and the daemon.
-- Accepted: a flood of messages from the server. Each `grade` that arrives during a run costs a store open, a lock attempt, a `failed` message and a stdout line; each other message costs a stderr line.
+- Accepted: `days` and `limit` have no upper bound, but the spend of a web-started run is capped at $5 of estimated cost (1.5). The user cannot change that cap from the web page. A model answer that gives no cost counts as $0 toward the cap (`docs/tech/core.md` 1.4), so the spend of answers that give no cost is not capped, and the daemon does not print `answersWithoutCost`, unlike `skill-scope grade`.
+- The web page does not show how many Sessions the cap left out of a run; only the daemon's stdout line does (1.5).
+- Accepted: a flood of messages from the server. Each `grade` that arrives during a run costs a store open, a lock attempt, a `failed` message and a stdout line; each other message costs a stderr line. The cap is per run, so requests sent one after another each get $5. A Session whose grading fails is not saved, so each later run selects it and pays for it again; repeated requests are bounded only by $5 each.
 - Accepted: the body of a `200` upload answer is read without a size cap.
 - With piped stdin there is no way to give consent: `connect` asks nothing and saves no. Uploading model-written text needs `connect` on a TTY.
 - Changing consent with `connect` affects only outputs not uploaded yet: text already uploaded stays on the server, and outputs uploaded without text never get it later.
@@ -167,7 +168,7 @@ flowchart TD
   G --> H{acquireGradingLock}
   H -->|held or throws| F
   H -->|taken| S[started]
-  S --> R[runGrading]
+  S --> R[runGrading, $5 cap]
   R -->|rejects| F
   R --> U[listNotUploaded, toUploadOutput, batches, POST, markUploaded]
   U -->|error| F
@@ -181,7 +182,7 @@ flowchart TD
 1. Read the config (1.3); stop with exit 1 when it is missing or invalid.
 2. Connect with the token in the `Authorization` header (1.4); on open, print `Connected` and start the ping timer.
 3. For each message, run a grading request (1.5) or print the ignored line.
-4. A grading request checks the options, opens the store, takes the lock, sends `started`, runs `runGrading` and uploads (1.6); it releases the lock it took and closes the store, and only then sends `done` or `failed`.
+4. A grading request checks the options, opens the store, takes the lock, sends `started`, runs `runGrading` at the $5 spending cap and uploads (1.6); it releases the lock it took and closes the store, and only then sends `done` or `failed`.
 5. On `close`, stop after the running requests on `401`, `4401` or `4409`; else wait the backoff and connect again.
 
 ## 3. External Interface
@@ -308,7 +309,7 @@ packages/cli/src/
 | Unit | `connect`: TTY token hidden and consent visible; yes and no answers; piped stdin gives no consent and no prompt; the consent prompt text; trimming; a malformed token is refused without echo and writes nothing; a second `connect` replaces the config; Ctrl-C and a config that cannot be written exit 1 with the code only; the token is never printed | `connect.test.ts` |
 | Unit | Allowlist: planted text in `quote`, `reason`, `cause` and `suggestion` of Skill, Subagent, Rule File and instruction results is dropped or emptied without consent and kept with it; an extra key on every object level is dropped; absent optional fields stay absent; `estimatedCostUsd` of a graded output kept with and without consent; skipped and `grader_failed` outputs pass; nothing is mutated or shared; every result passes the server's shape check; home paths, trailing `/`, an empty or `/` home, no case folding, path-like Skill names unchanged, the default home is `os.homedir()` | `allowlist.test.ts` |
 | Integration | Uploads against a fake server: batches of 100 outputs and 5 MB (bytes, not characters); already-marked outputs not sent; the token only in the header; what is marked follows `stored` and `alreadyStored`; `401`, `500`, `413`, a bad body, a closed port, a dropped socket and a redirect give their fixed errors and leave the failed batch unmarked; an output over 5 MB and a `400` pinned by the one-by-one retry are skipped and stay pending; a `401` during the retry stops; a corrupt row and a failing `markUploaded` are local store errors | `upload.test.ts` |
-| Integration | Grading requests: message parsing and option checks (each rule); a full run sends `started`, uploads, sends `done` with counts and the run's `estimatedCostUsd`, which includes Sessions whose results all failed and are never uploaded; CLI outputs on the default store are uploaded, `--db` outputs are not; invalid options open nothing; a lock held in this process refuses the request and stays held; a store that cannot be opened; grading and upload failures free the lock; never-uploadable outputs are warned about with the Session id only; no Session text, path or token in messages or output; every store is closed once; a lock release that throws sends only `failed` `Local store error`, prints the usual line and never rejects | `grading-request.test.ts` |
+| Integration | Grading requests: message parsing and option checks (each rule); a full run sends `started`, uploads, sends `done` with counts and the run's `estimatedCostUsd`, which includes Sessions whose results all failed and are never uploaded; CLI outputs on the default store are uploaded, `--db` outputs are not; invalid options open nothing; a lock held in this process refuses the request and stays held; a store that cannot be opened; grading and upload failures free the lock; never-uploadable outputs are warned about with the Session id only; no Session text, path or token in messages or output; every store is closed once; a lock release that throws sends only `failed` `Local store error`, prints the usual line and never rejects; the default $5 cap stops a run, leaving the rest unread, not counted as failed and selected again by a later request, with the stdout clause in plural and singular ($4.99 still starts a Session, an exact $5.00 reaches it), a `grader_failed` Session's cost counting toward the cap while it counts as failed; no clause over the cap with nothing left or after an upload failure; a `maxCostUsd` option from the server is refused | `grading-request.test.ts` |
 | Integration | Daemon against a fake `ws` server: missing and invalid config; Bearer header on the upgrade; pong; a full request over the socket; ignored messages; invalid options; a held lock; stop on `4401`, `4409` and HTTP `401` with no further attempt; exactly one retry per refused attempt; backoff doubling to 60 s and reset after an open; other upgrade statuses and a redirect reconnect; the ping timeout terminates and reconnects, regular pings keep the connection; a stop waits for the running request; a dropped connection mid-request; control characters and bidi controls stripped via `main`; nothing leaves through the output; after a lock release that throws the daemon keeps running and refuses the next request; a server message over 4,096 bytes closes with `1009`, starts no run and reconnects; the upgrade offers no `permessage-deflate` | `daemon.test.ts` |
 
 No test touches the real `~/.skill-scope`, `~/.claude`, `apps/web` or a model: every test stubs `HOME`, uses made-up Sessions and outputs, and talks to a fake server on `127.0.0.1`.
