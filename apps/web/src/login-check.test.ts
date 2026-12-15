@@ -94,4 +94,16 @@ describe('loginCheck', () => {
   it('CHECK-14: /results with only the old, unprefixed cookie name redirects to /login', () => {
     expectRedirect(check('/results', 'skill_scope_login=some-login-id'));
   });
+
+  it('CHECK-15: /docs and every page under it pass without the cookie and with one', () => {
+    for (const path of ['/docs', '/docs/', '/docs/install', '/docs/cli-reference']) {
+      expectPass(check(path));
+      expectPass(check(path, `${LOGIN_COOKIE}=some-login-id`));
+    }
+  });
+
+  it('CHECK-16: a path that only starts with the letters docs redirects to /login', () => {
+    expect(nextOf(check('/docsx'))).toBe('/docsx');
+    expect(nextOf(check('/docs-old/install'))).toBe('/docs-old/install');
+  });
 });

@@ -269,7 +269,7 @@ test.describe('the results tree', () => {
     await expect(panel.getByText('2026-12-03', { exact: true })).toBeVisible();
   });
 
-  test('E2E-26: /results indents each day and its table under the machine', async ({ page }) => {
+  test('E2E-30: /results indents each day and its table under the machine', async ({ page }) => {
     await logIn(page);
     const work = machine(page, 'work-laptop');
     const h2 = work.getByRole('heading', { level: 2 });

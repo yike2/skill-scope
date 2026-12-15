@@ -41,7 +41,7 @@ function machine(page: Page, name: string): Locator {
 test.describe('on a wide screen', () => {
   test.use({ viewport: { width: 1280, height: 600 } });
 
-  test('E2E-27: the drawer opens on a plain click, closes three ways, and keeps the tree as it was', async ({
+  test('E2E-31: the drawer opens on a plain click, closes three ways, and keeps the tree as it was', async ({
     page,
     context,
   }) => {
@@ -97,7 +97,7 @@ test.describe('at 390 px', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   for (const scheme of ['dark', 'light'] as const) {
-    test(`E2E-28: the drawer takes the full width and nothing scrolls sideways (${scheme})`, async ({
+    test(`E2E-32: the drawer takes the full width and nothing scrolls sideways (${scheme})`, async ({
       page,
     }) => {
       await page.emulateMedia({ colorScheme: scheme });

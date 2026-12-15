@@ -1,23 +1,23 @@
+import { renderMarkdown } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
-import { ArrowRightIcon, SearchIcon } from 'lucide-react';
+import { ArrowRightIcon, TerminalIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { GRADING_DEFAULTS } from '../src/grading-options.ts';
-import { INSTALL_COMMAND } from '../src/install-command.ts';
+import { DEFAULT_MAX_COST_USD, GRADING_DEFAULTS } from '../src/grading-options.ts';
+import { INSTALL_COMMAND, NODE_VERSION } from '../src/install-command.ts';
 import type { Label } from '../src/report-view.ts';
 import { CopyBlock } from './copy-block.tsx';
 import { LabelBadge } from './label-badge.tsx';
 import { ReportList } from './report-list.tsx';
+import { Actions, CONTENT, SiteHeader } from './site-header.tsx';
 import { Button } from './ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 
 const GITHUB = 'https://github.com/yike2/skill-scope';
-const CONTENT = 'mx-auto w-full max-w-5xl px-4 md:px-8';
 const SECTION = `${CONTENT} flex flex-col gap-4 border-t py-12 md:py-16`;
 const TERM = 'text-xs text-muted-foreground';
 
-// The CLI's default cost cap, DEFAULT_MAX_COST_USD in packages/cli/src/args.ts (LAND-14 checks it).
-const DEFAULT_COST_CAP = '$5';
+const DEFAULT_COST_CAP = `$${DEFAULT_MAX_COST_USD}`;
 const { days, limit, skipChangedWithinMinutes } = GRADING_DEFAULTS;
 
 const STATS: { number: string; line: string }[] = [
@@ -122,7 +122,7 @@ const FAQ: [string, string][] = [
 
 const ANCHORS: [string, string][] = [
   ['What gets evaluated', '#what-gets-evaluated'],
-  ['How it works', '#how-it-works'],
+  ['Quick start', '#quick-start'],
   ['What it is, and is not', '#faq'],
 ];
 
@@ -131,7 +131,7 @@ const STEPS: { title: string; text: string; copyLabel: string; note: string }[] 
     title: 'Install the CLI',
     text: INSTALL_COMMAND,
     copyLabel: 'Copy install command',
-    note: 'Needs Node 22.22.2 or later and Claude Code.',
+    note: `Needs Node ${NODE_VERSION} or later and Claude Code.`,
   },
   {
     title: 'Grade recent Sessions on your machine',
@@ -147,6 +147,15 @@ const STEPS: { title: string; text: string; copyLabel: string; note: string }[] 
   },
 ];
 
+// The command, the report title and its first object's heading and counts, as renderMarkdown
+// writes them: a short sample of what `skill-scope report` prints. None for an empty Report.
+function reportSample(report: Report): string | undefined {
+  const lines = renderMarkdown(report).split('\n');
+  const at = lines.findIndex((line) => line.startsWith('### `'));
+  if (at < 0) return undefined;
+  return ['skill-scope report', lines[0] ?? '', '…', ...lines.slice(at, at + 3), '…'].join('\n');
+}
+
 // A numbered section's number, outside its h2 so the heading's name stays exact.
 function NumberedHeading({ number, title }: { number: string; title: string }): ReactNode {
   return (
@@ -154,36 +163,6 @@ function NumberedHeading({ number, title }: { number: string; title: string }): 
       <span className="font-mono text-xs text-muted-foreground">{number}</span>
       <h2 className="text-xl font-semibold">{title}</h2>
     </div>
-  );
-}
-
-// Log in and Register without the login cookie; Open Evaluation Results with it.
-function Actions({ loggedIn, size }: { loggedIn: boolean; size: 'sm' | 'default' }): ReactNode {
-  if (loggedIn) {
-    return (
-      <Button size={size} asChild>
-        <Link href="/results">Open Evaluation Results</Link>
-      </Button>
-    );
-  }
-  return size === 'sm' ? (
-    <>
-      <Button variant="ghost" size="sm" asChild>
-        <Link href="/login">Log in</Link>
-      </Button>
-      <Button size="sm" asChild>
-        <Link href="/register">Register</Link>
-      </Button>
-    </>
-  ) : (
-    <>
-      <Button asChild>
-        <Link href="/register">Register</Link>
-      </Button>
-      <Button variant="outline" asChild>
-        <Link href="/login">Log in</Link>
-      </Button>
-    </>
   );
 }
 
@@ -196,30 +175,22 @@ export function LandingPage({
   loggedIn: boolean;
   report: Report;
 }): ReactNode {
+  const sample = reportSample(report);
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="h-14 border-b">
-        <div className={`${CONTENT} flex h-full items-center justify-between gap-2`}>
-          <div className="flex items-center gap-2">
-            <SearchIcon aria-hidden className="text-primary" />
-            <span className="font-mono font-semibold">Skill Scope</span>
-          </div>
-          <nav aria-label="Page" className="hidden items-center gap-6 lg:flex">
-            {ANCHORS.map(([text, href]) => (
-              <a
-                key={href}
-                href={href}
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {text}
-              </a>
-            ))}
-          </nav>
-          <div className="flex items-center gap-2">
-            <Actions loggedIn={loggedIn} size="sm" />
-          </div>
-        </div>
-      </header>
+      <SiteHeader loggedIn={loggedIn}>
+        <nav aria-label="Page" className="hidden items-center gap-6 lg:flex">
+          {ANCHORS.map(([text, href]) => (
+            <a
+              key={href}
+              href={href}
+              className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {text}
+            </a>
+          ))}
+        </nav>
+      </SiteHeader>
       <main className="flex-1">
         <section className={`${CONTENT} flex flex-col gap-4 pt-12 pb-8 md:pt-20`}>
           <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">
@@ -356,30 +327,81 @@ export function LandingPage({
             </div>
           ))}
         </section>
-        <section id="how-it-works" className={SECTION}>
-          <NumberedHeading number="04" title="How it works" />
-          <ol className="grid gap-4 md:grid-cols-3">
-            {STEPS.map(({ title, text, copyLabel, note }, i) => (
-              <li key={title} className="flex">
-                <Card className="w-full">
-                  <CardHeader>
-                    <span className="font-mono text-xs text-muted-foreground">{i + 1}</span>
-                    <CardTitle>
-                      <h3>{title}</h3>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-3 leading-relaxed">
-                    <CopyBlock text={text} copyLabel={copyLabel} />
-                    <p>{note}</p>
-                  </CardContent>
-                </Card>
-              </li>
-            ))}
-          </ol>
-          <p className="text-muted-foreground">
-            To grade from the web page instead, register, then connect the machine from the Runtimes
-            page.
-          </p>
+        <section id="quick-start" className="border-t bg-muted">
+          <div className={`${CONTENT} flex flex-col gap-4 py-12 md:py-16`}>
+            <NumberedHeading number="04" title="Quick start" />
+            <p className="max-w-2xl">
+              Three commands, from install to your first Evaluation Results.
+            </p>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+              {/* Always dark (the .dark tokens apply inside), so it stands out in both schemes. */}
+              <div className="dark min-w-0 rounded-lg border bg-background text-foreground">
+                <div className="flex items-center gap-2 border-b px-4 py-2.5 font-mono text-xs text-muted-foreground">
+                  <TerminalIcon aria-hidden className="size-4 text-primary" />
+                  Terminal
+                </div>
+                <ol className="flex flex-col p-4 md:p-5">
+                  {STEPS.map(({ title, text, copyLabel, note }, i) => (
+                    <li
+                      key={title}
+                      className="relative grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 pb-6 last:pb-0"
+                    >
+                      {i < STEPS.length - 1 && (
+                        <span
+                          aria-hidden
+                          className="absolute top-8 bottom-1 left-3.5 w-px bg-primary/40"
+                        />
+                      )}
+                      <span className="flex size-7 items-center justify-center rounded-full border border-primary font-mono text-xs text-primary">
+                        {i + 1}
+                      </span>
+                      <div className="flex min-w-0 flex-col gap-2 pt-1">
+                        <h3 className="text-sm font-medium">{title}</h3>
+                        <CopyBlock text={text} copyLabel={copyLabel} />
+                        <p className="text-sm text-muted-foreground">{note}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                {sample !== undefined && (
+                  <div className="flex flex-col gap-2 border-t p-4 md:p-5">
+                    <p className="text-xs text-muted-foreground">
+                      What <span className="font-mono">report</span> prints (mock data, cut):
+                    </p>
+                    <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+                      <span className="text-primary">$</span> {sample}
+                    </pre>
+                  </div>
+                )}
+              </div>
+              <Card>
+                <CardHeader>
+                  <CardTitle>
+                    <h3>Or grade from the web page</h3>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <p className="leading-relaxed">
+                    {loggedIn
+                      ? 'Connect the machine from the Runtimes page and start grading there.'
+                      : 'Register, then connect the machine from the Runtimes page and start grading there.'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild>
+                      {loggedIn ? (
+                        <Link href="/runtimes">Open Runtimes</Link>
+                      ) : (
+                        <Link href="/register">Register</Link>
+                      )}
+                    </Button>
+                    <Button variant="outline" asChild>
+                      <Link href="/docs/connect">Read how to connect</Link>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
         </section>
         <section className={SECTION}>
           <NumberedHeading number="05" title="Grading runs on your machine" />
@@ -410,9 +432,14 @@ export function LandingPage({
       <footer className="border-t py-6 text-sm text-muted-foreground">
         <div className={`${CONTENT} flex items-center justify-between gap-4`}>
           <span className="font-mono">Skill Scope</span>
-          <a href={GITHUB} className="underline-offset-4 hover:underline">
-            GitHub
-          </a>
+          <div className="flex items-center gap-4">
+            <Link href="/docs" className="underline-offset-4 hover:underline">
+              Docs
+            </Link>
+            <a href={GITHUB} className="underline-offset-4 hover:underline">
+              GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </div>

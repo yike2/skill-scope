@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildReport } from '@skill-scope/report';
+import { buildReport, renderMarkdown } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -93,9 +93,9 @@ function noteOf(button: HTMLElement): HTMLElement {
   );
 }
 
-/** The li items of the list after How it works. */
+/** The li items of the list after Quick start. */
 function stepItems(container: HTMLElement): HTMLElement[] {
-  const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
+  const heading = screen.getByRole('heading', { level: 2, name: 'Quick start' });
   const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
   if (list === undefined) throw new Error('no steps list');
   return Array.from(list.children).filter((el): el is HTMLElement => el.tagName === 'LI');
@@ -239,9 +239,9 @@ describe('LandingPage', () => {
 
   it('LAND-07: the steps list has 3 items in order with the install and skill-scope commands', () => {
     const container = renderPage(false);
-    const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
+    const heading = screen.getByRole('heading', { level: 2, name: 'Quick start' });
     const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
-    expect(list, 'an ol after How it works').toBeDefined();
+    expect(list, 'an ol after Quick start').toBeDefined();
     if (list === undefined) throw new Error('no steps list');
     const items = Array.from(list.children).filter((el) => el.tagName === 'LI');
     expect(items).toHaveLength(3);
@@ -390,12 +390,12 @@ describe('LandingPage', () => {
     const links = within(nav).queryAllByRole('link');
     expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
       ['What gets evaluated', '#what-gets-evaluated'],
-      ['How it works', '#how-it-works'],
+      ['Quick start', '#quick-start'],
       ['What it is, and is not', '#faq'],
     ]);
     const targets = [
       ['what-gets-evaluated', 'What gets evaluated'],
-      ['how-it-works', 'How it works'],
+      ['quick-start', 'Quick start'],
       ['faq', 'What it is, and what it is not'],
     ] as const;
     for (const [id, heading] of targets) {
@@ -554,13 +554,13 @@ describe('LandingPage', () => {
     ] as const;
     const h3s = within(section).queryAllByRole('heading', { level: 3 });
     expect(h3s.map((h) => h.textContent)).toEqual(modes.map(([mode]) => mode));
-    const howItWorks = screen.getByRole('heading', { level: 2, name: 'How it works' });
+    const howItWorks = screen.getByRole('heading', { level: 2, name: 'Quick start' });
     modes.forEach(([mode, boxes], m) => {
       const h3 = h3s[m];
       if (h3 === undefined) throw new Error(`no h3 ${mode}`);
       const list = listAfter(container, h3);
       expect(section.contains(list), `${mode} list in the section`).toBe(true);
-      expect(follows(list, howItWorks), `${mode} list before How it works`).toBe(true);
+      expect(follows(list, howItWorks), `${mode} list before Quick start`).toBe(true);
       const items = itemsOf(list);
       expect(items, `${mode} boxes`).toHaveLength(4);
       boxes.forEach(([title, line], i) => {
@@ -654,7 +654,7 @@ describe('LandingPage', () => {
       'What gets evaluated',
       'What does a result show?',
       'What runs where?',
-      'How it works',
+      'Quick start',
       'Grading runs on your machine',
       'What it is, and what it is not',
       'Grade your first Sessions.',
@@ -679,12 +679,62 @@ describe('LandingPage', () => {
     });
     const steps = listAfter(
       container,
-      screen.getByRole('heading', { level: 2, name: 'How it works' }),
+      screen.getByRole('heading', { level: 2, name: 'Quick start' }),
     );
-    const closing = screen.getByText(
-      'To grade from the web page instead, register, then connect the machine from the Runtimes page.',
+    const web = screen.getByRole('heading', { level: 3, name: 'Or grade from the web page' });
+    expect(sectionOf('Quick start').contains(web)).toBe(true);
+    expect(follows(steps, web), 'the web call to action follows the steps').toBe(true);
+  });
+
+  it.each([
+    [
+      'logged out',
+      false,
+      [
+        ['Register', '/register'],
+        ['Read how to connect', '/docs/connect'],
+      ],
+    ],
+    [
+      'logged in',
+      true,
+      [
+        ['Open Runtimes', '/runtimes'],
+        ['Read how to connect', '/docs/connect'],
+      ],
+    ],
+  ])('LAND-22: Quick start offers the web flow as buttons: %s', (_what, loggedIn, expected) => {
+    renderPage(loggedIn as boolean);
+    const web = screen.getByRole('heading', { level: 3, name: 'Or grade from the web page' });
+    const card = web.closest('[data-slot="card"]');
+    expect(card, 'a card holding the web call to action').not.toBeNull();
+    if (card === null) throw new Error('no card');
+    expect(card.textContent ?? '').toContain(
+      loggedIn
+        ? 'Connect the machine from the Runtimes page and start grading there.'
+        : 'Register, then connect the machine from the Runtimes page and start grading there.',
     );
-    expect(sectionOf('How it works').contains(closing)).toBe(true);
-    expect(follows(steps, closing), 'the sentence follows the steps').toBe(true);
+    const links = within(card as HTMLElement)
+      .queryAllByRole('link')
+      .map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+    expect(links).toEqual(expected);
+    for (const a of within(card as HTMLElement).queryAllByRole('link')) {
+      expect(a.getAttribute('data-slot'), 'a button link').toBe('button');
+    }
+  });
+
+  it('LAND-23: Quick start shows a sample of what report prints, from the same Markdown', () => {
+    const container = renderPage(false);
+    const section = sectionOf('Quick start');
+    const sample = one(Array.from(section.querySelectorAll('pre')), 'the sample output');
+    expect(sample.closest('figure'), 'outside the product figure').toBeNull();
+    const markdown = renderMarkdown(MOCK_REPORT).split('\n');
+    const heading = markdown.find((line) => line.startsWith('### `'));
+    expect(heading, 'an object heading in the Markdown').toBeDefined();
+    const text = sample.textContent ?? '';
+    expect(text).toContain('$ skill-scope report');
+    expect(text).toContain(markdown[0] ?? 'no title');
+    expect(text).toContain(heading ?? 'no heading');
+    expect(follows(stepItems(container).at(-1) ?? section, sample)).toBe(true);
   });
 });

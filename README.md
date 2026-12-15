@@ -1,6 +1,6 @@
 # Skill Scope
 
-Skill Scope shows how your **Skills**, **Subagents** and **Rule Files** (down to each instruction in a `CLAUDE.md` or `AGENTS.md`) perform in your _real_ coding-agent Sessions: whether a Skill is used when it should be, which rules never come into play, and which ones the agent keeps breaking. Grading runs on your machine, and raw Sessions and code never leave it.
+Skill Scope shows how your **Skills**, **Subagents** and **Rule Files** (down to each instruction in a `CLAUDE.md` or `AGENTS.md`) perform in your _real_ coding-agent Sessions: whether a Skill is used when it should be, which rules never come into play, and which ones the agent keeps breaking. Grading runs on your machine through your own Claude Code; raw Sessions and code never go to the Skill Scope server.
 
 Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md](GLOSSARY.md); the product requirements are in [docs/prd.md](docs/prd.md).
 
@@ -16,6 +16,8 @@ Terms such as Session, Grader and Evaluation Result are defined in [GLOSSARY.md]
 | The public server runs at https://skill-scope.94.72.126.118.sslip.io, deployed on every merge to `main`, with one shared preview of the latest pull request ([docs/dev/deploy.md](docs/dev/deploy.md)) |
 
 ## Quick start
+
+The full user docs (install, connect, grade, the web UI, the CLI reference, labels, privacy) are at https://skill-scope.94.72.126.118.sslip.io/docs.
 
 Needs Node 22.22.2 or later and the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI. Linux and macOS only; Windows and Alpine (BusyBox `env`) are not supported.
 

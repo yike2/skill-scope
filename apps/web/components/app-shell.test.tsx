@@ -110,6 +110,14 @@ function sidebar(): HTMLElement {
   return el;
 }
 
+function menu(): HTMLElement {
+  const found = Array.from(sidebar().querySelectorAll<HTMLElement>('[data-sidebar="menu"]'));
+  expect(found, 'one sidebar menu').toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error('no sidebar menu');
+  return el;
+}
+
 function resultsLink(): HTMLElement {
   const links = within(sidebar()).queryAllByRole('link', { name: 'Evaluation Results' });
   expect(links, 'the Evaluation Results link').toHaveLength(1);
@@ -146,10 +154,17 @@ describe('AppShell', () => {
     expect(side.contains(content)).toBe(false);
   });
 
-  it('SHELL-02: the sidebar links are Evaluation Results and Runtimes, Evaluation Results current on /results', async () => {
+  it('SHELL-02: the sidebar menu links are Evaluation Results, Runtimes and Docs, Evaluation Results current on /results', async () => {
     renderShell();
     await settle();
-    expect(within(sidebar()).queryAllByRole('link')).toHaveLength(2);
+    expect(
+      within(menu())
+        .queryAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Evaluation Results', 'Runtimes', 'Docs']);
+    const docs = within(menu()).getByRole('link', { name: 'Docs' });
+    expect(docs.getAttribute('href')).toBe('/docs');
+    expect(docs.hasAttribute('aria-current')).toBe(false);
     const results = resultsLink();
     expect(results.getAttribute('href')).toBe('/results');
     expect(results.getAttribute('aria-current')).toBe('page');
@@ -279,6 +294,23 @@ describe('AppShell', () => {
       expectShellWithoutEmail();
       cleanup();
     }
+  });
+
+  it('SHELL-17: the product name in the sidebar and in the mobile top bar is a link to / named Skill Scope home', async () => {
+    renderShell();
+    await settle();
+    const inSidebar = within(sidebar()).queryAllByRole('link', { name: 'Skill Scope home' });
+    expect(inSidebar, 'one home link in the sidebar').toHaveLength(1);
+    const all = screen.queryAllByRole('link', { name: 'Skill Scope home' });
+    expect(all, 'the sidebar link and the top bar link').toHaveLength(2);
+    const topBar = all.find((link) => !sidebar().contains(link));
+    expect(topBar?.closest('header'), 'the top bar link sits in a header').not.toBeNull();
+    for (const link of all) {
+      expect(link.getAttribute('href')).toBe('/');
+      expect(link.textContent ?? '').toContain('Skill Scope');
+      expect(link.hasAttribute('aria-current')).toBe(false);
+    }
+    expect(within(menu()).queryAllByRole('link', { name: 'Skill Scope home' })).toHaveLength(0);
   });
 
   it('SHELL-14: Runtimes is current on /runtimes, Evaluation Results is not', async () => {

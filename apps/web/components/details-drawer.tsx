@@ -17,7 +17,7 @@ export interface OpenObject {
 }
 
 // One object's details for one machine and day, in a drawer on the right of /results
-// (docs/tech/web.md 1.7, web-design 23). Every value is React text.
+// (docs/tech/web.md 1.7, web-design 24). Every value is React text.
 export function DetailsDrawer({
   open,
   onClose,
