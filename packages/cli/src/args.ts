@@ -31,6 +31,9 @@ export type ParsedArgs =
 /** The CLI's version, from `packages/cli/package.json`; printed by `--version`. */
 export const VERSION: string = cliPackage.version;
 
+// Stub for #119 (red tests): the value and its use come with the implementation.
+export const DEFAULT_MAX_COST_USD: number = 0;
+
 /** Text printed for --help and after a usage error; ends with a newline. */
 export const USAGE = `Usage:
   skill-scope grade --model <name> [--days <n>] [--skip-changed-within <minutes>] [--limit <n>] [--max-cost <usd>] [--db <path>]
