@@ -102,10 +102,10 @@ const OUTPUT: GradedSession = {
 };
 
 const REPORT = buildReport([OUTPUT]);
-const DAY: DayNode = { day: '2026-12-10', report: REPORT, costUsd: 0.1, sessionIds: ['sess-0001'] };
+const DAY: DayNode = { day: '2026-12-10', report: REPORT, sessionIds: ['sess-0001'] };
 
 function machine(runtime: MachineNode['runtime']): MachineNode {
-  return { runtime, costUsd: 0.1, sessionIds: ['sess-0001'], days: [DAY] };
+  return { runtime, sessionIds: ['sess-0001'], days: [DAY] };
 }
 
 const WORK = machine({

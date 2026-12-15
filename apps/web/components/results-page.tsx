@@ -1,6 +1,6 @@
 'use client';
 
-import { buildReport, formatUsd } from '@skill-scope/report';
+import { buildReport } from '@skill-scope/report';
 import type { ReactNode } from 'react';
 import { dayParam, nameClashes, reportTree } from '../src/report-tree.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
@@ -10,10 +10,6 @@ import { MachineName } from './machine-name.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
 import { useUploads } from './use-uploads.ts';
-
-const COST = 'text-muted-foreground tabular-nums';
-// The first line inside a level: its cost and its Delete button, outside the summary.
-const LINE = 'flex flex-wrap items-center justify-between gap-2';
 
 const KIND_WORDS: Record<ObjectKind, string> = {
   skill: 'Skill',
@@ -48,27 +44,26 @@ function Day({
   onDeleted: () => void;
 }) {
   return (
-    <details open className="border-t px-4">
-      <summary className="cursor-pointer py-3">
+    <details open className="relative border-t first:border-t-0">
+      <summary className="cursor-pointer py-3 pr-10">
         <h3 className="inline font-mono text-sm">{day.day}</h3>
       </summary>
-      <div className="flex flex-col gap-3 pb-4">
-        <div className={LINE}>
-          <p className={COST}>Estimated cost {formatUsd(day.costUsd)}</p>
-          <DeleteResultsDialog
-            label="Delete day results"
-            title={`Delete the results of ${machineName} on ${day.day}?`}
-            sessionIds={day.sessionIds}
-            onDeleted={onDeleted}
-          />
-        </div>
+      {/* Outside the summary, over the end of its row (web-design 20). */}
+      <div className="absolute top-2 right-0">
+        <DeleteResultsDialog
+          label={`Delete results of ${machineName} on ${day.day}`}
+          title={`Delete the results of ${machineName} on ${day.day}?`}
+          sessionIds={day.sessionIds}
+          onDeleted={onDeleted}
+        />
+      </div>
+      <div className="pb-4">
         <ReportList
           report={day.report}
           linkParam={dayParam(machine, day)}
           rowAction={({ kind, name }) => (
             <DeleteResultsDialog
               label={`Delete results of ${KIND_WORDS[kind]} ${name} on ${day.day}`}
-              iconOnly
               title={`Delete the results of ${KIND_WORDS[kind]} ${name} from ${machineName} on ${day.day}?`}
               sessionIds={day.sessionIds}
               target={targetOf(kind, name)}
@@ -92,31 +87,33 @@ function Machine({
 }) {
   const machineName = machineText(machine, clash);
   return (
-    <section className="rounded-lg border bg-card">
+    <section className="relative rounded-lg border bg-card">
       <details open>
-        <summary className="cursor-pointer px-4 py-3">
+        <summary className="cursor-pointer py-3 pr-12 pl-4">
           <h2 className="inline text-sm font-semibold">
             <MachineName runtime={machine.runtime} clash={clash} />
           </h2>
         </summary>
-        <div className={`${LINE} px-4 pb-3`}>
-          <p className={COST}>Estimated cost {formatUsd(machine.costUsd)}</p>
+        <div className="absolute top-2 right-4">
           <DeleteResultsDialog
-            label="Delete machine results"
+            label={`Delete all results of ${machineName}`}
             title={`Delete all results of ${machineName}?`}
             sessionIds={machine.sessionIds}
             onDeleted={onDeleted}
           />
         </div>
-        {machine.days.map((day) => (
-          <Day
-            key={day.day}
-            machine={machine}
-            machineName={machineName}
-            day={day}
-            onDeleted={onDeleted}
-          />
-        ))}
+        {/* The days, indented under the machine like a nested list. */}
+        <div className="mr-4 ml-4 border-l pl-2 md:ml-5 md:pl-4">
+          {machine.days.map((day) => (
+            <Day
+              key={day.day}
+              machine={machine}
+              machineName={machineName}
+              day={day}
+              onDeleted={onDeleted}
+            />
+          ))}
+        </div>
       </details>
     </section>
   );
@@ -137,20 +134,14 @@ export function ResultsPage(): ReactNode {
       {uploads === null ? null : tree.length === 0 ? (
         <ReportList report={buildReport([])} />
       ) : (
-        <>
-          <p className="text-muted-foreground">
-            Costs are the estimated cost of the graded Sessions. It is the API price of the tokens;
-            with a Claude subscription it is not money charged.
-          </p>
-          {tree.map((machine) => (
-            <Machine
-              key={machine.runtime?.id ?? 'none'}
-              machine={machine}
-              clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
-              onDeleted={reload}
-            />
-          ))}
-        </>
+        tree.map((machine) => (
+          <Machine
+            key={machine.runtime?.id ?? 'none'}
+            machine={machine}
+            clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
+            onDeleted={reload}
+          />
+        ))
       )}
     </div>
   );

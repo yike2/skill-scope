@@ -1089,12 +1089,11 @@ describe('ObjectDetail: results uploaded without text', () => {
 const DAY: DayNode = {
   day: '2026-12-10',
   report: MOCK_REPORT,
-  costUsd: 0.47,
   sessionIds: [S2],
 };
 
 function machine(runtime: MachineNode['runtime']): MachineNode {
-  return { runtime, costUsd: 0.47, sessionIds: [S2], days: [DAY] };
+  return { runtime, sessionIds: [S2], days: [DAY] };
 }
 
 const WORK = machine({

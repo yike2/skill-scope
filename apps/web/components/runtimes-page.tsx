@@ -267,13 +267,10 @@ function RuntimesTable({ runtimes, onChange }: { runtimes: Runtime[]; onChange: 
 
 function Result({ request }: { request: GradingRequest }) {
   if (request.status === 'done' && request.counts !== undefined) {
-    const { graded, skipped, failed, uploaded, estimatedCostUsd } = request.counts;
-    // Older daemons (CLI v0.1.0) send done without the cost (docs/tech/web.md 1.4).
-    const cost =
-      estimatedCostUsd === undefined ? '' : `, estimated cost ${formatUsd(estimatedCostUsd)}`;
+    const { graded, skipped, failed, uploaded } = request.counts;
     return (
       <span className="tabular-nums">
-        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded${cost}`}
+        {`${graded} graded, ${skipped} skipped, ${failed} failed, ${uploaded} uploaded`}
       </span>
     );
   }
@@ -317,6 +314,26 @@ function Result({ request }: { request: GradingRequest }) {
   );
 }
 
+function Cost({ request }: { request: GradingRequest }) {
+  // Older daemons (CLI v0.1.0) send done without the cost (docs/tech/web.md 1.4).
+  const cost = request.status === 'done' ? request.counts?.estimatedCostUsd : undefined;
+  return (
+    <>
+      <span className="text-muted-foreground md:hidden">Cost </span>
+      {cost === undefined ? (
+        <>
+          <span aria-hidden className="text-faint">
+            —
+          </span>
+          <span className="sr-only">No cost</span>
+        </>
+      ) : (
+        <span className="tabular-nums">{formatUsd(cost)}</span>
+      )}
+    </>
+  );
+}
+
 function RequestsTable({ lists }: { lists: Lists }) {
   if (lists.requests.length === 0)
     return <EmptyState icon={<InboxIcon aria-hidden />}>No grading requests yet.</EmptyState>;
@@ -327,15 +344,14 @@ function RequestsTable({ lists }: { lists: Lists }) {
           <TableRow className="hover:bg-transparent">
             <TableHead className={HEAD}>Started</TableHead>
             <TableHead className={HEAD}>Runtime</TableHead>
-            <TableHead className={HEAD}>Options</TableHead>
             <TableHead className={HEAD}>Status</TableHead>
             <TableHead className={HEAD}>Result</TableHead>
+            <TableHead className={`${HEAD} md:text-right`}>Cost</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody className="block md:table-row-group">
           {lists.requests.map((request) => {
             const name = lists.runtimes.find((r) => r.id === request.runtimeId)?.name;
-            const { model, days, skipChangedWithinMinutes, limit } = request.options;
             return (
               <TableRow key={request.id} className={ROW}>
                 <TableCell className={`${CELL} col-start-2 row-start-1 md:whitespace-nowrap`}>
@@ -344,15 +360,14 @@ function RequestsTable({ lists }: { lists: Lists }) {
                 <TableCell className={`${CELL} col-span-2 font-mono break-all md:min-w-36`}>
                   {name ?? <span className="font-sans text-muted-foreground">Revoked Runtime</span>}
                 </TableCell>
-                <TableCell className={`${CELL} col-span-2`}>
-                  <span className="break-all">{model ?? 'default'}</span>
-                  {` · ${days} days · skip changed within ${skipChangedWithinMinutes} min · limit ${limit}`}
-                </TableCell>
                 <TableCell className={`${CELL} col-start-1 row-start-1`}>
                   <Badge variant={STATUS_TONE[request.status]}>{request.status}</Badge>
                 </TableCell>
                 <TableCell className={`${CELL} col-span-2`}>
                   <Result request={request} />
+                </TableCell>
+                <TableCell className={`${CELL} col-span-2 md:text-right md:whitespace-nowrap`}>
+                  <Cost request={request} />
                 </TableCell>
               </TableRow>
             );

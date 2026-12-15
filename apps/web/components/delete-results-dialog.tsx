@@ -24,14 +24,12 @@ const FAILED = 'Something went wrong. Try again.';
 // cannot close while the request runs, and stays open on an error.
 export function DeleteResultsDialog({
   label,
-  iconOnly = false,
   title,
   sessionIds,
   target,
   onDeleted,
 }: {
-  label: string; // the trigger's accessible name
-  iconOnly?: boolean; // an icon button named by label, for table rows
+  label: string; // the trigger's accessible name and tooltip (title)
   title: string;
   sessionIds: string[];
   target?: DeleteOutputs['target'];
@@ -75,16 +73,9 @@ export function DeleteResultsDialog({
   return (
     <AlertDialog open={open} onOpenChange={change}>
       <AlertDialogTrigger asChild>
-        {iconOnly ? (
-          <Button variant="ghost" size="icon-sm" aria-label={label}>
-            <Trash2Icon aria-hidden />
-          </Button>
-        ) : (
-          <Button variant="ghost" size="sm">
-            <Trash2Icon data-icon="inline-start" aria-hidden />
-            {label}
-          </Button>
-        )}
+        <Button variant="ghost" size="icon-sm" aria-label={label} title={label}>
+          <Trash2Icon aria-hidden />
+        </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

@@ -6,13 +6,11 @@ import type { Upload } from './api.ts';
 export interface DayNode {
   day: string; // YYYY-MM-DD, the upload day in the local time zone
   report: Report; // buildReport over the day's outputs in upload order (ascending)
-  costUsd: number; // the sum of report.conditions.gradedSessionCostsUsd
   sessionIds: string[]; // the day's stored outputs
 }
 
 export interface MachineNode {
   runtime: { id: string; name: string; createdAt: string; revoked: boolean } | null;
-  costUsd: number; // the sum of its days
   sessionIds: string[];
   days: DayNode[]; // newest day first
 }
@@ -41,10 +39,6 @@ export function uploadOrder(uploads: Upload[]): Upload[] {
   );
 }
 
-function sum(values: number[]): number {
-  return values.reduce((total, value) => total + value, 0);
-}
-
 /** One machine per runtime id (null = one machine), one day per local day. */
 export function reportTree(uploads: Upload[]): MachineNode[] {
   // Per machine, per day, the uploads in ascending order; Maps keep insertion order.
@@ -62,11 +56,9 @@ export function reportTree(uploads: Upload[]): MachineNode[] {
   }
   const tree = [...machines.values()].map(({ first, days }) => {
     const dayNodes: DayNode[] = [...days.entries()].reverse().map(([day, list]) => {
-      const report = buildReport(list.map((upload) => upload.output));
       return {
         day,
-        report,
-        costUsd: sum(report.conditions.gradedSessionCostsUsd),
+        report: buildReport(list.map((upload) => upload.output)),
         sessionIds: list.map((upload) => upload.sessionId),
       };
     });
@@ -80,7 +72,6 @@ export function reportTree(uploads: Upload[]): MachineNode[] {
               createdAt: first.runtimeCreatedAt ?? '',
               revoked: first.runtimeRevoked,
             },
-      costUsd: sum(dayNodes.map((day) => day.costUsd)),
       sessionIds: dayNodes.flatMap((day) => day.sessionIds),
       days: dayNodes,
     };
