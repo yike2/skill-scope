@@ -154,10 +154,17 @@ describe('AppShell', () => {
     expect(side.contains(content)).toBe(false);
   });
 
-  it('SHELL-02: the sidebar menu links are Evaluation Results and Runtimes, Evaluation Results current on /results', async () => {
+  it('SHELL-02: the sidebar menu links are Evaluation Results, Runtimes and Docs, Evaluation Results current on /results', async () => {
     renderShell();
     await settle();
-    expect(within(menu()).queryAllByRole('link')).toHaveLength(2);
+    expect(
+      within(menu())
+        .queryAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Evaluation Results', 'Runtimes', 'Docs']);
+    const docs = within(menu()).getByRole('link', { name: 'Docs' });
+    expect(docs.getAttribute('href')).toBe('/docs');
+    expect(docs.hasAttribute('aria-current')).toBe(false);
     const results = resultsLink();
     expect(results.getAttribute('href')).toBe('/results');
     expect(results.getAttribute('aria-current')).toBe('page');
