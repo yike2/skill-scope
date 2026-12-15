@@ -251,4 +251,39 @@ describe('ObjectDetail Copy prompt', () => {
     const prompt = await copy(button);
     expect(prompt).toContain(NO_TEXT);
   });
+
+  it('DET-P-08: the preview holds no Grader text and no Runtime name, which the copied prompt has', async () => {
+    const G = 'GRADER-SENTINEL';
+    const R = 'RUNTIME-SENTINEL';
+    const report = buildReport([
+      {
+        ...OUTPUT,
+        results: [
+          badSkill('tdd', {
+            quote: `${G} quote`,
+            reason: `${G} reason`,
+            cause: `${G} cause`,
+            suggestion: { change: `${G} change`, reason: `${G} why` },
+          }),
+        ],
+      },
+    ]);
+    const day: DayNode = { ...DAY, report };
+    const runtime = { id: 'rt-s', name: R, createdAt: '2026-12-05T09:00:00.000Z', revoked: false };
+    const { container } = render(
+      <ObjectDetail
+        kind="skill"
+        name="tdd"
+        summary={findObject(report, 'skill', 'tdd')}
+        place={{ machine: { runtime, sessionIds: ['sess-0001'], days: [day] }, day, clash: false }}
+      />,
+    );
+    const preview = container.querySelector('pre')?.textContent ?? '';
+    expect(preview).toContain('Please improve my Skills');
+    expect(preview).not.toContain(G);
+    expect(preview).not.toContain(R);
+    const prompt = await copy(one(`Copy prompt to fix Skill tdd from ${R} on 2026-12-10`));
+    expect(prompt).toContain(`${G} reason`);
+    expect(prompt).toContain(R);
+  });
 });

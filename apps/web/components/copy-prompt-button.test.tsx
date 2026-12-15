@@ -32,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'clipboard');
 });
 
@@ -211,5 +212,46 @@ describe('CopyPromptButton', () => {
       expect(live(container).textContent).toBe(COPIED);
     });
     expect(writeText).toHaveBeenCalledWith(prompt);
+  });
+
+  it('COPYP-11: a prompt shorter than the preview shows whole', () => {
+    const { container } = render(
+      <CopyPromptButton {...CARD} label={LABEL} getPrompt={() => 'Only line.'} />,
+    );
+    expect(container.querySelector('pre')?.textContent).toBe('Only line.');
+  });
+
+  it('COPYP-12: the card builds the prompt once on render, not again when its note changes', async () => {
+    const getPrompt = vi.fn(() => PROMPT);
+    const { container } = render(
+      <CopyPromptButton {...CARD} label={LABEL} getPrompt={getPrompt} />,
+    );
+    expect(getPrompt).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: LABEL }));
+    await waitFor(() => {
+      expect(live(container).textContent).toBe(COPIED);
+    });
+    // One more call for the click; none for the note's re-render.
+    expect(getPrompt).toHaveBeenCalledTimes(2);
+  });
+
+  it('COPYP-13: the icon-only button shows its label in a tooltip on focus, with no title', async () => {
+    // Radix measures the tooltip; jsdom has no ResizeObserver.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    render(<CopyPromptButton variant="icon" label={LABEL} getPrompt={() => PROMPT} />);
+    const button = screen.getByRole('button', { name: LABEL });
+    expect(button.getAttribute('title')).toBeNull();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => {
+      button.focus();
+    });
+    expect(await screen.findByRole('tooltip', { name: LABEL })).toBeDefined();
   });
 });

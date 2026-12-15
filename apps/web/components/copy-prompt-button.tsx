@@ -1,10 +1,11 @@
 'use client';
 
 import { CopyIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { copyToClipboard } from '../src/clipboard.ts';
 import { Button } from './ui/button.tsx';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './ui/tooltip.tsx';
 
 const FAIL = 'Could not copy. Run skill-scope report on that machine.';
 // The icon-only button's note floats to its left (inside the row, so the table never clips it)
@@ -16,7 +17,7 @@ const PREVIEW_LINES = 4;
 type Props = {
   /** The accessible name, naming the scope, e.g. "Copy prompt for work-laptop on 2026-12-10". */
   label: string;
-  /** Builds the prompt: on a click, and for the card also on render for its preview. */
+  /** Builds the prompt: on a click, and for the card also for its preview (once per getPrompt). */
   getPrompt: () => string;
 } & (
   | { variant: 'icon' }
@@ -39,6 +40,13 @@ export function CopyPromptButton(props: Props): ReactNode {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // The card's preview: the prompt's first lines, which improvePrompt fills with fixed sentences.
+  // Built again only when getPrompt changes, not when the note does.
+  const preview = useMemo(
+    () => (variant === 'card' ? getPrompt().split('\n').slice(0, PREVIEW_LINES).join('\n') : ''),
+    [variant, getPrompt],
+  );
+
   async function copy() {
     const copied = await copyToClipboard(getPrompt());
     setNote(copied ? 'Copied.' : FAIL);
@@ -52,15 +60,16 @@ export function CopyPromptButton(props: Props): ReactNode {
   if (variant === 'icon') {
     return (
       <span className="relative inline-flex">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          title={label}
-          onClick={() => void copy()}
-        >
-          <CopyIcon aria-hidden />
-        </Button>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={label} onClick={() => void copy()}>
+                <CopyIcon aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">{label}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
         <span
           aria-live="polite"
           className="absolute top-1/2 right-full z-20 mr-1 w-max max-w-60 -translate-y-1/2 rounded-md bg-foreground px-2 py-1 text-xs text-background empty:hidden"
@@ -70,8 +79,7 @@ export function CopyPromptButton(props: Props): ReactNode {
       </span>
     );
   }
-  // Plain React text, never HTML or Markdown (docs/dev/security.md A05).
-  const preview = getPrompt().split('\n').slice(0, PREVIEW_LINES).join('\n');
+  // The preview is plain React text, never HTML or Markdown (docs/dev/security.md A05).
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-card p-3">
       <p className="text-sm">{props.explanation}</p>
