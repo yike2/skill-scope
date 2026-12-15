@@ -3,12 +3,14 @@ import { SearchXIcon } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
+import { hasProblems, improvePrompt } from '../src/improve-prompt.ts';
 import { labelCounts } from '../src/report-view.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
 import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
-import { MachineName } from './machine-name.tsx';
+import { CopyPromptButton } from './copy-prompt-button.tsx';
+import { MachineName, machineText } from './machine-name.tsx';
 import { NotUploadedNote } from './not-uploaded-note.tsx';
 import { ProblemCount } from './report-list.tsx';
 import {
@@ -21,7 +23,7 @@ import {
 } from './ui/breadcrumb.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card.tsx';
 
-const KIND_TITLES: Record<ObjectKind, string> = {
+export const KIND_TITLES: Record<ObjectKind, string> = {
   skill: 'Skill',
   subagent: 'Subagent',
   rule_file: 'Rule File',
@@ -35,37 +37,40 @@ const FIELD_TITLES: Record<FieldCounts['field'], string> = {
 
 const TERM = 'text-xs text-muted-foreground';
 
+// The stacked occurrence headings: larger and stronger than the panel's terms (web-design 5).
+const HEADING = 'text-sm font-semibold';
+const TEXT = 'leading-relaxed break-words';
+
 function OccurrenceItem({ occurrence }: { occurrence: Occurrence }) {
   const { sessionId, labels, reason, cause, suggestion } = occurrence;
   return (
-    <div className="flex flex-col gap-2 border-t border-row-border pt-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="font-mono text-xs break-all text-muted-foreground">Session {sessionId}</p>
+    <div className="flex flex-col gap-3 border-t border-row-border pt-4">
+      <div className="flex flex-col gap-1.5">
+        <h3 className={HEADING}>
+          Session <span className="font-mono break-all">{sessionId}</span>
+        </h3>
         <div className="flex flex-wrap gap-1.5">
           {labels.map((label) => (
             <LabelBadge key={label} label={label} />
           ))}
         </div>
       </div>
-      <p className="leading-relaxed break-words">{reason}</p>
-      {(cause !== undefined || suggestion !== undefined) && (
-        <dl className="grid gap-x-3 gap-y-1.5 md:grid-cols-[130px_minmax(0,1fr)]">
-          {cause !== undefined && (
-            <>
-              <dt className={TERM}>Likely cause</dt>
-              <dd className="break-words">{cause}</dd>
-            </>
-          )}
-          {suggestion !== undefined && (
-            <>
-              <dt className={TERM}>Suggested change</dt>
-              <dd className="break-words">
-                {suggestion.change}{' '}
-                <span className="text-muted-foreground">Why: {suggestion.reason}</span>
-              </dd>
-            </>
-          )}
-        </dl>
+      <div className="flex flex-col gap-1">
+        <h4 className={HEADING}>Reason</h4>
+        <p className={TEXT}>{reason}</p>
+      </div>
+      {cause !== undefined && (
+        <div className="flex flex-col gap-1">
+          <h4 className={HEADING}>Likely cause</h4>
+          <p className={TEXT}>{cause}</p>
+        </div>
+      )}
+      {suggestion !== undefined && (
+        <div className="flex flex-col gap-1">
+          <h4 className={HEADING}>Suggested change</h4>
+          <p className={TEXT}>{suggestion.change}</p>
+          <p className={`${TEXT} text-muted-foreground`}>Why: {suggestion.reason}</p>
+        </div>
       )}
     </div>
   );
@@ -133,7 +138,7 @@ function Properties({
   place: Place | undefined;
 }) {
   return (
-    <aside className="rounded-lg border bg-card p-4 lg:sticky lg:top-6 lg:order-last lg:w-70 lg:shrink-0">
+    <aside className="rounded-lg border bg-card p-4 @min-[46rem]:sticky @min-[46rem]:top-6 @min-[46rem]:order-last @min-[46rem]:w-70 @min-[46rem]:shrink-0">
       <h2 className="text-xs tracking-[0.08em] text-muted-foreground uppercase">Properties</h2>
       <dl className="mt-3 grid grid-cols-[90px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2.5">
         {place === 'all' && (
@@ -175,6 +180,46 @@ function Properties({
   );
 }
 
+/** The Copy prompt button, the properties panel and the problems of one object: shared by the
+ *  detail pages and the details drawer. */
+export function ObjectDetailBody({
+  kind,
+  name,
+  summary,
+  place,
+}: {
+  kind: ObjectKind;
+  name: string;
+  summary: Summary;
+  place?: Place | undefined;
+}): ReactNode {
+  const kindTitle = KIND_TITLES[kind];
+  // One machine's day only: "All Runtimes" has no one machine to name.
+  const day = place === undefined || place === 'all' ? undefined : place;
+  return (
+    // Two columns by its own width, not the viewport's: 46rem (736 px) of content is today's lg
+    // switch on a page beside the sidebar, and the drawer is narrower, so it always stacks.
+    <div className="@container flex flex-col gap-4.5">
+      {day !== undefined && hasProblems([day.day.report], { kind, key: name }) && (
+        <div>
+          <CopyPromptButton
+            label={`Copy prompt for ${kindTitle} ${name} from ${machineText(day.machine.runtime, day.clash)} on ${day.day.day}`}
+            getPrompt={() =>
+              improvePrompt(day.machine.runtime, [day.day.report], { kind, key: name })
+            }
+          />
+        </div>
+      )}
+      <div className="flex flex-col gap-4.5 @min-[46rem]:flex-row @min-[46rem]:items-start">
+        <Properties kindTitle={kindTitle} summary={summary} place={place} />
+        <div className="flex min-w-0 flex-1 flex-col gap-4.5">
+          <Problems problems={summary.problems} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // A detail page (docs/tech/web.md 1.7, web-design skill rules 10 and 11). Every value is rendered
 // as React text, never as HTML; Grader failures and cannot_judge counts are not shown.
 export function ObjectDetail(props: {
@@ -211,12 +256,7 @@ export function ObjectDetail(props: {
       ) : (
         <>
           <h1 className="text-lg font-semibold break-all">{name}</h1>
-          <div className="flex flex-col gap-4.5 lg:flex-row lg:items-start">
-            <Properties kindTitle={kindTitle} summary={summary} place={place} />
-            <div className="flex min-w-0 flex-1 flex-col gap-4.5">
-              <Problems problems={summary.problems} />
-            </div>
-          </div>
+          <ObjectDetailBody kind={kind} name={name} summary={summary} place={place} />
         </>
       )}
     </div>

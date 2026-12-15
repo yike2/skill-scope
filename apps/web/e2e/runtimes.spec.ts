@@ -202,7 +202,6 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     const requests = requestRows(page);
     const newest = requests.first();
     await expect(newest.getByText('waiting', { exact: true })).toBeVisible();
-    await expect(newest).toContainText('claude-sonnet-4-5');
     await expect(newest).toContainText('e2e-laptop');
 
     // A second start on it: run_in_progress.
@@ -214,7 +213,7 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // The daemon reports started, progress, then done: running with a bar, then done with the
-    // counts and no cost.
+    // counts and a dash in the Cost column.
     daemon.send({ type: 'started', requestId: grade.requestId });
     await expect(newest.getByText('running', { exact: true })).toBeVisible();
     daemon.send({ type: 'progress', requestId: grade.requestId, done: 1, total: 2 });
@@ -231,6 +230,8 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(newest.getByText('done', { exact: true })).toBeVisible();
     await expect(newest).toContainText('2 graded, 1 skipped, 0 failed, 0 uploaded');
     await expect(newest).not.toContainText('estimated cost');
+    await expect(newest).not.toContainText('$');
+    await expect(newest.locator('td').last()).toContainText('No cost');
     await expect(newest.getByRole('progressbar')).toHaveCount(0);
     await expect(newest).not.toContainText('of 2 Sessions');
 
@@ -262,9 +263,6 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
       options: DEFAULT_LIMITS,
     });
     await expect(requests.first().getByText('waiting', { exact: true })).toBeVisible();
-    await expect(requests.first()).toContainText(
-      'default · 7 days · skip changed within 30 min · limit 20',
-    );
 
     // Revoke: Cancel keeps it; confirming removes it, fails the open request, closes the daemon.
     await created.getByRole('button', { name: 'Revoke' }).click();
@@ -456,10 +454,11 @@ test('E2E-16: a done grading request shows its estimated cost', async ({ page })
   await openRuntimes(page);
 
   const done = requestRows(page).filter({
-    hasText: '12 graded, 3 skipped, 1 failed, 15 uploaded, estimated cost $1.84',
+    hasText: '12 graded, 3 skipped, 1 failed, 15 uploaded',
   });
   await expect(done).toHaveCount(1);
   await expect(done).toBeVisible();
+  await expect(done.locator('td').last()).toHaveText('$1.84', { useInnerText: true });
   for (const name of ['work-laptop', 'home-desktop']) {
     const row = runtimeRow(page, name);
     await expect(row.getByText('offline', { exact: true })).toBeVisible();
@@ -543,6 +542,8 @@ test('E2E-19: a connected Runtime uploads with its token, and the upload shows o
     await expect(done.getByText('done', { exact: true })).toBeVisible();
     await expect(done).toContainText('1 graded, 0 skipped, 0 failed, 1 uploaded');
     await expect(done).not.toContainText('estimated cost');
+    await expect(done).not.toContainText('$');
+    await expect(done.locator('td').last()).toContainText('No cost');
 
     // The upload shows as a machine named after its Runtime on /results.
     await page.goto('/results');

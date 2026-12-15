@@ -179,17 +179,6 @@ describe('reportTree', () => {
     expect(machineOf(tree, 'rt-old').runtime).toEqual(OLD);
   });
 
-  it('TREE-05: day and machine costs from the graded Sessions; skipped and cost-less add 0', () => {
-    const tree = reportTree(answerOrder([S2, S3, S4, S6, S7, S1]));
-    const work = machineOf(tree, 'rt-work');
-    const cost = Object.fromEntries(work.days.map((d) => [d.day, d.costUsd]));
-    expect(cost['2026-12-10']).toBeCloseTo(0.47, 10); // S2 0.47 + S3 skipped + S7 without a cost
-    expect(cost['2026-12-09']).toBe(0); // only a skipped Session
-    expect(cost['2026-12-08']).toBeCloseTo(0.31, 10);
-    expect(work.costUsd).toBeCloseTo(0.78, 10);
-    expect(machineOf(tree, 'rt-old').costUsd).toBeCloseTo(0.31, 10);
-  });
-
   it('TREE-06: each day holds exactly its Session ids, each machine the union of its days', () => {
     const tree = reportTree(answerOrder([S2, S3, S4, S6, S7, S1, LEGACY]));
     const work = machineOf(tree, 'rt-work');

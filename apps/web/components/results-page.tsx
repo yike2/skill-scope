@@ -1,75 +1,83 @@
 'use client';
 
-import { buildReport, formatUsd } from '@skill-scope/report';
+import { buildReport } from '@skill-scope/report';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { dayParam, nameClashes, reportTree } from '../src/report-tree.ts';
 import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { ObjectKind } from '../src/report-view.ts';
+import { hasProblems, improvePrompt } from '../src/improve-prompt.ts';
+import { CopyPromptButton } from './copy-prompt-button.tsx';
 import { DeleteResultsDialog } from './delete-results-dialog.tsx';
-import { MachineName } from './machine-name.tsx';
+import { DetailsDrawer } from './details-drawer.tsx';
+import type { OpenObject } from './details-drawer.tsx';
+import { MachineName, machineText } from './machine-name.tsx';
+import { KIND_TITLES } from './object-detail.tsx';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { ReportList } from './report-list.tsx';
+import { ResultsNav } from './results-nav.tsx';
 import { useUploads } from './use-uploads.ts';
-
-const COST = 'text-muted-foreground tabular-nums';
-// The first line inside a level: its cost and its Delete button, outside the summary.
-const LINE = 'flex flex-wrap items-center justify-between gap-2';
-
-const KIND_WORDS: Record<ObjectKind, string> = {
-  skill: 'Skill',
-  subagent: 'Subagent',
-  rule_file: 'Rule File',
-};
-
-/** The machine as plain text for a dialog title: its created time added on a name clash. */
-function machineText(machine: MachineNode, clash: boolean): string {
-  if (machine.runtime === null) return 'Revoked Runtime';
-  if (!clash) return machine.runtime.name;
-  const created = new Date(machine.runtime.createdAt).toLocaleString('en', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-  return `${machine.runtime.name} (created ${created})`;
-}
 
 function targetOf(kind: ObjectKind, name: string) {
   return kind === 'rule_file' ? { kind: 'rule_file' as const, path: name } : { kind, name };
 }
 
+type Open = (object: OpenObject, link: HTMLAnchorElement) => void;
+
 function Day({
   machine,
   machineName,
+  clash,
   day,
   onDeleted,
+  onOpen,
 }: {
   machine: MachineNode;
   machineName: string;
+  clash: boolean;
   day: DayNode;
   onDeleted: () => void;
+  onOpen: Open;
 }) {
   return (
-    <details open className="border-t px-4">
-      <summary className="cursor-pointer py-3">
+    <details open className="relative border-t first:border-t-0">
+      <summary className="cursor-pointer py-3 pr-18">
         <h3 className="inline font-mono text-sm">{day.day}</h3>
       </summary>
-      <div className="flex flex-col gap-3 pb-4">
-        <div className={LINE}>
-          <p className={COST}>Estimated cost {formatUsd(day.costUsd)}</p>
-          <DeleteResultsDialog
-            label="Delete day results"
-            title={`Delete the results of ${machineName} on ${day.day}?`}
-            sessionIds={day.sessionIds}
-            onDeleted={onDeleted}
+      {/* Outside the summary, over the end of its row (web-design 20). */}
+      <div className="absolute top-2 right-0 flex items-center gap-1">
+        {hasProblems([day.report]) && (
+          <CopyPromptButton
+            iconOnly
+            label={`Copy prompt for ${machineName} on ${day.day}`}
+            getPrompt={() => improvePrompt(machine.runtime, [day.report])}
           />
-        </div>
+        )}
+        <DeleteResultsDialog
+          label={`Delete results of ${machineName} on ${day.day}`}
+          title={`Delete the results of ${machineName} on ${day.day}?`}
+          sessionIds={day.sessionIds}
+          onDeleted={onDeleted}
+        />
+      </div>
+      <div className="pb-4">
         <ReportList
           report={day.report}
           linkParam={dayParam(machine, day)}
+          onRowOpen={(row, link) => onOpen({ ...row, machine, day, clash }, link)}
+          rowPrompt={({ kind, name }) =>
+            hasProblems([day.report], { kind, key: name }) && (
+              <CopyPromptButton
+                iconOnly
+                label={`Copy prompt for ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}`}
+                getPrompt={() => improvePrompt(machine.runtime, [day.report], { kind, key: name })}
+              />
+            )
+          }
           rowAction={({ kind, name }) => (
             <DeleteResultsDialog
-              label={`Delete results of ${KIND_WORDS[kind]} ${name} on ${day.day}`}
-              iconOnly
-              title={`Delete the results of ${KIND_WORDS[kind]} ${name} from ${machineName} on ${day.day}?`}
+              label={`Delete results of ${KIND_TITLES[kind]} ${name} on ${day.day}`}
+              title={`Delete the results of ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}?`}
               sessionIds={day.sessionIds}
               target={targetOf(kind, name)}
               onDeleted={onDeleted}
@@ -85,38 +93,56 @@ function Machine({
   machine,
   clash,
   onDeleted,
+  onOpen,
 }: {
   machine: MachineNode;
   clash: boolean;
   onDeleted: () => void;
+  onOpen: Open;
 }) {
-  const machineName = machineText(machine, clash);
+  const machineName = machineText(machine.runtime, clash);
   return (
-    <section className="rounded-lg border bg-card">
+    <section className="relative rounded-lg border bg-card">
       <details open>
-        <summary className="cursor-pointer px-4 py-3">
+        <summary className="cursor-pointer py-3 pr-20 pl-4">
           <h2 className="inline text-sm font-semibold">
             <MachineName runtime={machine.runtime} clash={clash} />
           </h2>
         </summary>
-        <div className={`${LINE} px-4 pb-3`}>
-          <p className={COST}>Estimated cost {formatUsd(machine.costUsd)}</p>
+        <div className="absolute top-2 right-4 flex items-center gap-1">
+          {hasProblems(machine.days.map((d) => d.report)) && (
+            <CopyPromptButton
+              iconOnly
+              label={`Copy prompt for ${machineName}`}
+              getPrompt={() =>
+                improvePrompt(
+                  machine.runtime,
+                  machine.days.map((d) => d.report),
+                )
+              }
+            />
+          )}
           <DeleteResultsDialog
-            label="Delete machine results"
+            label={`Delete all results of ${machineName}`}
             title={`Delete all results of ${machineName}?`}
             sessionIds={machine.sessionIds}
             onDeleted={onDeleted}
           />
         </div>
-        {machine.days.map((day) => (
-          <Day
-            key={day.day}
-            machine={machine}
-            machineName={machineName}
-            day={day}
-            onDeleted={onDeleted}
-          />
-        ))}
+        {/* The days, indented under the machine like a nested list. */}
+        <div className="mr-4 ml-4 border-l pl-2 md:ml-5 md:pl-4">
+          {machine.days.map((day) => (
+            <Day
+              key={day.day}
+              machine={machine}
+              machineName={machineName}
+              clash={clash}
+              day={day}
+              onDeleted={onDeleted}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>
       </details>
     </section>
   );
@@ -125,6 +151,13 @@ function Machine({
 // The Evaluation Results tree: machine → day → table (docs/tech/web.md 1.7, web-design 20).
 export function ResultsPage(): ReactNode {
   const { uploads, failed, reload } = useUploads();
+  const [opened, setOpened] = useState<OpenObject | null>(null);
+  const nameLink = useRef<HTMLAnchorElement | null>(null);
+
+  function open(object: OpenObject, link: HTMLAnchorElement) {
+    nameLink.current = link;
+    setOpened(object);
+  }
 
   if (uploads === null && !failed) return <PageSkeleton />;
   const tree = uploads === null ? [] : reportTree(uploads);
@@ -138,18 +171,17 @@ export function ResultsPage(): ReactNode {
         <ReportList report={buildReport([])} />
       ) : (
         <>
-          <p className="text-muted-foreground">
-            Costs are the estimated cost of the graded Sessions. It is the API price of the tokens;
-            with a Claude subscription it is not money charged.
-          </p>
           {tree.map((machine) => (
             <Machine
               key={machine.runtime?.id ?? 'none'}
               machine={machine}
               clash={machine.runtime !== null && clashes.has(machine.runtime.name)}
               onDeleted={reload}
+              onOpen={open}
             />
           ))}
+          <ResultsNav />
+          <DetailsDrawer open={opened} onClose={() => setOpened(null)} returnFocus={nameLink} />
         </>
       )}
     </div>

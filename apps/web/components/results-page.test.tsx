@@ -5,7 +5,7 @@ import type {
   GradeOutput,
   SkippedSession,
 } from '@skill-scope/grader';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import type { Upload } from '../src/api.ts';
@@ -20,8 +20,6 @@ vi.mock('next/navigation', () => ({
 
 const TZ = process.env.TZ;
 const HTML_NAME = '<img src=x onerror=alert(1)>';
-const COST_NOTE =
-  'Costs are the estimated cost of the graded Sessions. It is the API price of the tokens; with a Claude subscription it is not money charged.';
 const EMPTY_NOTE = 'No Evaluation Results yet. They appear after the first grading run.';
 const LOAD_ERROR = 'Could not load the Evaluation Results. Try again.';
 const CLAUDE_MD = '/home/user/example/CLAUDE.md';
@@ -201,15 +199,6 @@ function machineNamed(container: HTMLElement, index: number): HTMLElement {
   return section;
 }
 
-/** The "Estimated cost $x" lines inside `root` that are not inside a nested details of it. */
-function ownCostLines(root: HTMLDetailsElement): string[] {
-  return Array.from(root.querySelectorAll('*'))
-    .filter((el) => /^Estimated cost \$\d+\.\d\d$/.test(seen(el)))
-    .filter((el) => !Array.from(el.children).some((child) => seen(child) === seen(el)))
-    .filter((el) => el.closest('details') === root)
-    .map(seen);
-}
-
 function badges(el: Element): string[] {
   return Array.from(el.querySelectorAll('[data-slot="badge"]')).map(seen);
 }
@@ -268,27 +257,10 @@ describe('ResultsPage', () => {
     expect(days[0]?.querySelector('table')).not.toBeNull();
   });
 
-  it('RES-04: machine and day costs', async () => {
-    const { container } = await renderWith(UPLOADS);
-    const [work, old, none] = machines(container);
-    if (work === undefined || old === undefined || none === undefined) throw new Error('machines');
-    expect(ownCostLines(machineDetails(work))).toEqual(['Estimated cost $0.78']);
-    expect(dayDetails(work).map(ownCostLines)).toEqual([
-      ['Estimated cost $0.47'],
-      ['Estimated cost $0.00'],
-      ['Estimated cost $0.31'],
-    ]);
-    expect(ownCostLines(machineDetails(old))).toEqual(['Estimated cost $0.31']);
-    expect(ownCostLines(machineDetails(none))).toEqual(['Estimated cost $0.05']);
-  });
-
-  it('RES-05: the cost note shows once; with no outputs, no note, no tree and the empty sentence', async () => {
-    const { unmount } = await renderWith(UPLOADS);
-    expect(screen.getAllByText(COST_NOTE)).toHaveLength(1);
-    unmount();
-
+  it('RES-05: with no outputs, no tree and the empty sentence', async () => {
     const empty = await renderWith([]);
-    expect(screen.queryByText(COST_NOTE)).toBeNull();
+    expect(seen(empty.container)).not.toContain('Estimated cost');
+    expect(seen(empty.container)).not.toContain('Costs are');
     expect(empty.container.querySelectorAll('section')).toHaveLength(0);
     expect(empty.container.querySelectorAll('details')).toHaveLength(0);
     expect(screen.getByText(EMPTY_NOTE)).toBeDefined();
@@ -362,5 +334,98 @@ describe('ResultsPage', () => {
       expect(view.container.querySelectorAll('section')).toHaveLength(0);
       view.unmount();
     }
+  });
+
+  it('RES-10: the page shows no cost although the outputs carry costs', async () => {
+    // Filtered out: the outputs carry estimatedCostUsd ($0.47 on work-laptop's 2026-12-10, $0.05
+    // on the machine without a Runtime), and none of it shows.
+    const { container, unmount } = await renderWith(UPLOADS);
+    expect(machines(container)).toHaveLength(5);
+    expect(seen(container)).not.toContain('Estimated cost');
+    expect(seen(container)).not.toContain('Costs are');
+    expect(seen(container)).not.toContain('$');
+    unmount();
+
+    const empty = await renderWith([]);
+    expect(seen(empty.container)).not.toContain('Estimated cost');
+    expect(seen(empty.container)).not.toContain('Costs are');
+  });
+
+  it("RES-11: each machine's days sit in one indented container with a left guide line; the machine level is not indented", async () => {
+    const { container } = await renderWith(UPLOADS);
+    const sections = machines(container);
+    expect(sections).toHaveLength(5);
+    const indent = ['border-l', 'ml-4', 'pl-2'];
+    for (const [i, section] of sections.entries()) {
+      const details = machineDetails(section);
+      const days = dayDetails(section);
+      expect(days.length, `machine ${i} days`).toBeGreaterThan(0);
+      const parents = new Set(days.map((day) => day.parentElement));
+      expect(parents.size, `machine ${i}: one parent for its days`).toBe(1);
+      const [box] = parents;
+      if (box === undefined || box === null) throw new Error(`machine ${i}: no days container`);
+      expect(box.parentElement, `machine ${i}: the container is a child of its details`).toBe(
+        details,
+      );
+      for (const name of indent) expect(box.classList.contains(name), `${i} ${name}`).toBe(true);
+      const tables = Array.from(section.querySelectorAll('table'));
+      // A day with only skipped Sessions shows the empty sentence instead of a table.
+      expect(tables.length, `machine ${i} tables`).toBeGreaterThan(0);
+      for (const table of tables) expect(box.contains(table), `machine ${i} table`).toBe(true);
+      // Filtered out: the machine level itself is not indented.
+      for (const name of indent) {
+        expect(section.classList.contains(name), `section ${i} ${name}`).toBe(false);
+        expect(details.classList.contains(name), `details ${i} ${name}`).toBe(false);
+      }
+      expect(headingOf(details, 'h2').closest('.border-l'), `machine ${i} h2`).toBeNull();
+    }
+  });
+});
+
+describe('ResultsPage controls', () => {
+  const CONTROLS = { name: 'Results controls' };
+
+  it('NAV-10: with results, one controls group after the last machine; Collapse all and Expand all act on every details', async () => {
+    const { container } = await renderWith(UPLOADS);
+    const groups = screen.getAllByRole('group', CONTROLS);
+    expect(groups).toHaveLength(1);
+    const [group] = groups;
+    const last = machines(container).at(-1);
+    if (group === undefined || last === undefined) throw new Error('no group or machine');
+    expect(last.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(last.contains(group)).toBe(false);
+
+    const all = Array.from(container.querySelectorAll<HTMLDetailsElement>('details'));
+    expect(all.length).toBeGreaterThan(machines(container).length);
+    fireEvent.click(within(group).getByRole('button', { name: 'Collapse all' }));
+    expect(all.map((d) => d.open)).toEqual(all.map(() => false));
+    fireEvent.click(within(group).getByRole('button', { name: 'Expand all' }));
+    expect(all.map((d) => d.open)).toEqual(all.map(() => true));
+  });
+
+  it('NAV-11: no controls group while loading, with no results or after a failed first load', async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const loading = render(<ResultsPage />);
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('group', CONTROLS)).toBeNull();
+    loading.unmount();
+
+    const empty = await renderWith([]);
+    expect(screen.getByText(EMPTY_NOTE)).toBeDefined();
+    expect(screen.queryByRole('group', CONTROLS)).toBeNull();
+    empty.unmount();
+
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(answer(500, { error: { code: 'internal', message: 'x' } })),
+    );
+    const failed = render(<ResultsPage />);
+    await waitFor(() => {
+      expect(screen.getByText(LOAD_ERROR)).toBeDefined();
+    });
+    expect(machines(failed.container)).toHaveLength(0);
+    expect(screen.queryByRole('group', CONTROLS)).toBeNull();
   });
 });
