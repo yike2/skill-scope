@@ -1,6 +1,6 @@
 # Runtime Daemon
 
-`skill-scope connect` and `skill-scope daemon` in `packages/cli` are the machine side of Runtime connected mode. `connect` saves the server and a Runtime token once; `daemon` keeps a WebSocket to the server open, grades on the machine when a run is started on the web page, and uploads the Grader outputs through the upload allowlist. Raw Sessions never leave the machine (PRD §5).
+`skill-scope connect` and `skill-scope daemon` in `packages/cli` are the machine side of Runtime connected mode. `connect` saves the server and a Runtime token once, got by authorizing the machine in the browser or read from a prompt or stdin; `daemon` keeps a WebSocket to the server open, grades on the machine when a run is started on the web page, and uploads the Grader outputs through the upload allowlist. Raw Sessions never leave the machine (PRD §5).
 
 ## 1. Functional Definition
 
@@ -8,30 +8,52 @@
 
 | Does | Does not |
 | ---- | -------- |
-| `connect`: check the server URL, read a Runtime token and the upload consent, save them (1.2, 1.3) | Start grading on its own: only a `grade` message from the server starts a run (PRD §5) |
+| `connect`: check the server URL, get a Runtime token by browser authorization (1.2) or read one, read the upload consent, save them (1.2, 1.3) | Start grading on its own: only a `grade` message from the server starts a run (PRD §5) |
 | Keep the WebSocket to the server open, answer pings, reconnect with backoff, stop on a refused or revoked token (1.4) | Read Sessions again before upload, or check that a quote is found in the source |
-| Grade on request with the CLI's grading run, the local store and the CLI's default spending cap (1.5) | Authorize in the browser (#84), run as a system service or start at login |
+| Grade on request with the CLI's grading run, the local store and the CLI's default spending cap (1.5) | Run as a system service or start at login |
 | Upload every output not uploaded yet through the upload allowlist (1.6) | Keep the token in the OS keychain, take a spending cap from the server, or `disconnect` |
 | Remember which outputs it uploaded to which server (`docs/tech/store.md` 1.4) | Upload outputs of CLI runs made with `--db <other path>` |
 
 ### 1.2 `connect`
 
 ```text
-skill-scope connect --server <url>
+skill-scope connect --server <url> [--name <name>] [--with-token]
 ```
+
+| stdin | `--with-token` | Mode |
+| ----- | -------------- | ---- |
+| TTY | no | Browser authorization |
+| TTY | yes | Token: hidden prompt |
+| Piped | no or yes | Token: first line of stdin |
 
 | Step | Rule |
 | ---- | ---- |
 | Server URL | `checkServerUrl`: `https`, or `http` only for the hosts `localhost`, `127.0.0.1` and `[::1]`; no user name or password, path `/` only, no query and no fragment. The origin is saved. Any other URL is a usage error (exit 2) that does not echo the value |
-| Token input | On a TTY: the prompt `Runtime token: ` on stderr and a hidden line (readline over a muted output). Piped stdin: the first line of the input. Trimmed. Never from argv: `--token` and a positional are usage errors |
-| Token check | `isRuntimeToken`: `/^ssr_[A-Za-z0-9_-]{43}$/` (`docs/tech/web.md` 1.3). Else stderr `skill-scope: the input is not a Runtime token; copy it from the Runtimes page`, exit 2, nothing written and the input never echoed |
-| Consent | On a TTY: `Upload the model-written text of Evaluation Results (quote, reason, cause, suggestion)? It can hold text from your Sessions. This also covers results saved by earlier "skill-scope grade" runs: the daemon uploads every result not uploaded yet. [y/N] ` on stderr; `y` or `yes` (trimmed, any case) is yes, anything else (empty, EOF) is no. Piped stdin: no prompt, no. The consent covers every output the daemon uploads, including those saved by earlier local `grade` runs (1.6). What the consent allows is the upload allowlist (`docs/dev/security.md` A06) |
-| Save | `writeConfig(defaultConfigPath(), …)` (1.3), replacing any earlier file. Running `connect` again is the way to change the server, the token or the consent |
-| Output | stdout `Saved the connection to <origin>. Model-written text will be uploaded.` (or `will not be uploaded.`), then `Run "skill-scope daemon" to connect.`, exit 0. The token is never printed |
-| Ctrl-C at a prompt | The read rejects with code `ABORT_ERR`; nothing is written; `skill-scope: connect failed (ABORT_ERR)`, exit 1 |
+| `--name` check | First, before anything is read or sent: `--name` outside browser mode (with `--with-token`, or with piped stdin) gives stderr `skill-scope: --name is only for the browser authorization; leave it out with --with-token or piped stdin` and the usage, exit 2. The name is never echoed |
+| Token: browser mode | The browser authorization below; the token comes from the poll answer |
+| Token: token mode | On a TTY: the prompt `Runtime token: ` on stderr and a hidden line (readline over a muted output). Piped stdin: the first line of the input. Trimmed. Never from argv: `--token`, `--with-token=<value>` and a positional are usage errors |
+| Token check | `isRuntimeToken`: `/^ssr_[A-Za-z0-9_-]{43}$/` (`docs/tech/web.md` 1.3). In token mode, else stderr `skill-scope: the input is not a Runtime token; copy it from the Runtimes page`, exit 2, nothing written and the input never echoed |
+| Consent | After the token, in both modes. On a TTY: `Upload the model-written text of Evaluation Results (quote, reason, cause, suggestion)? It can hold text from your Sessions. This also covers results saved by earlier "skill-scope grade" runs: the daemon uploads every result not uploaded yet. [y/N] ` on stderr; `y` or `yes` (trimmed, any case) is yes, anything else (empty, EOF) is no. Piped stdin: no prompt, no. The consent covers every output the daemon uploads, including those saved by earlier local `grade` runs (1.6). What the consent allows is the upload allowlist (`docs/dev/security.md` A06) |
+| Save | `writeConfig(defaultConfigPath(), …)` (1.3), replacing any earlier file. The token from the browser is saved like a pasted one. Running `connect` again is the way to change the server, the token or the consent |
+| Output | Browser mode first prints stdout `Connected to the account <email>.` as soon as the token is collected, before the consent prompt, so the user sees which account the machine joins (`docs/dev/security.md` A07). Then stdout `Saved the connection to <origin>. Model-written text will be uploaded.` (or `will not be uploaded.`), then `Run "skill-scope daemon" to connect.`, exit 0. The token and the device code are never printed |
+| Ctrl-C at a prompt | The read rejects with code `ABORT_ERR`; nothing is written; `skill-scope: connect failed (ABORT_ERR)`, exit 1. In browser mode the Runtime was created on the server when the token was collected, so Ctrl-C at the consent prompt, or a write that fails, leaves it on `/runtimes`, offline, with no machine holding its token; the user can revoke it there |
 | EOF at a prompt | Reads as an empty line, so `connect` returns instead of waiting |
 
-The `/runtimes` page (#88) gives the user these commands: the install command (`docs/tech/cli.md` 1.2), then `skill-scope connect --server <origin>`, then paste the token at the prompt (never on the command line), then `skill-scope daemon`.
+**Browser authorization** (`authorizeInBrowser` in `authorize.ts`; the server side is `docs/tech/web.md` 1.3). Every request is `POST` with `content-type: application/json`, no `Authorization` header, `redirect: 'error'` and a 10 s timeout. The body of every answer that is not `200` or `201` is cancelled unread; no server text is printed except `userCode`, `verificationUri` and `email`, all through the CLI's control-character stripping (`docs/tech/cli.md` 1.6).
+
+| Step | Rule |
+| ---- | ---- |
+| Name | `--name` as given, else `defaultRuntimeName()`: `os.hostname()` with `\p{Cc}` and `\p{Cf}` characters removed, trimmed, cut to 100 UTF-16 units and trimmed again; `skill-scope machine` when nothing is left |
+| Create | `POST /api/authorizations` with `{ name }`. No retry. `fetch` throws (network, timeout, a redirect) → stderr `skill-scope: could not reach the server`, exit 1. `400` → `skill-scope: the server refused the Runtime name; give one of 1 to 100 characters with --name`, exit 2 (the name is not echoed). Any other status but `201` → `skill-scope: unexpected answer from the server (HTTP <status>)`, exit 1 |
+| Created answer | Checked: `deviceCode` matches `/^[A-Za-z0-9_-]{43}$/`, `userCode` matches `/^[A-Z]{4}-[A-Z]{4}$/`, `verificationUri` and `verificationUriComplete` are strings, `interval` an integer from 1 to 60, `expiresIn` an integer from 1 to 3600 (so a hostile server cannot make a hot loop or an endless wait). Else `skill-scope: unexpected answer from the server`, exit 1 |
+| Print | stderr `To connect this machine, open <verificationUri> and enter the code <userCode>.`, `Authorize only if the page shows this same code.`, `Waiting for authorization...` |
+| Open | `authorizePageHref(verificationUriComplete, server)`: the URL's normalised `href` when it parses, its origin is the `--server` origin and its path is exactly `/authorize`; then `openInBrowser(href)`. Otherwise nothing is opened and nothing more is printed. `openInBrowser` runs `spawn('open', [href])` on macOS and `spawn('xdg-open', [href])` on Linux when `DISPLAY` or `WAYLAND_DISPLAY` is non-empty, with `stdio: 'ignore'`, no shell, an ignored `error` event and `unref()`; nothing on other platforms. A failure to open is silent: the printed URL and code are enough |
+| Poll | `POST /api/authorizations/token` with `{ deviceCode }`. The deadline is `now() + expiresIn` s by the CLI's own clock. Each round waits `interval` s first; at or after the deadline no poll is sent (it could only answer expired) and the expired message below is printed |
+| Poll answer | `fetch` throws (network, timeout, a redirect) or a `5xx` → next round. `200 pending` → next round. `200 authorized` with a token that passes `isRuntimeToken` and a non-empty string `email` holding no `\p{Cc}` or `\p{Cf}` character → the token and email. `200 denied` → `skill-scope: the request was denied on the web page; nothing was saved`. `200 expired` → `skill-scope: the request expired; run "skill-scope connect --server <url>" again`. `200 used` → `skill-scope: the token of this request was already collected; run "skill-scope connect --server <url>" again`. Any other status (`400`, `404`, `429`, …) → `skill-scope: unexpected answer from the server (HTTP <status>)`; any other `200` body (not JSON, an unknown status, `authorized` without a valid token or email) → `skill-scope: unexpected answer from the server`. Each ending but success is exit 1 with nothing written |
+
+Ctrl-C while polling ends the process (there is no handler); nothing is written, and an uncollected request creates no Runtime.
+
+The `/runtimes` page (#88) gives the user these commands: the install command (`docs/tech/cli.md` 1.2), then `skill-scope connect --server <origin> --with-token`, then paste the token at the prompt (never on the command line), then `skill-scope daemon`.
 
 ### 1.3 Config File
 
@@ -140,6 +162,10 @@ Every `failed` error is one of these fixed messages, 1 to 200 characters, never 
 - A dead connection is noticed only after the 70 s ping timeout.
 - An output that can never be uploaded stays unmarked, so it is tried and warned about again on every request.
 - The home-path rule matches only `/` paths in the same case as `os.homedir()` (no case folding): a path in another case on macOS, or a Windows path, is uploaded as it is.
+- `connect` does not retry the create request of the browser authorization. A redirect while polling is treated as a network error and retried until the deadline; the redirect is never followed (`redirect: 'error'`), so the device code never leaves for another host.
+- Accepted: the bodies of the `201` create and `200` poll answers are read without a size cap.
+- In browser mode, an interrupted or failed save after the token was collected, or a token answer lost in transit, leaves an offline Runtime on `/runtimes` with no machine holding its token; the user revokes it there either way.
+- A `200` or `201` body that cannot be read, including a timeout while reading it, counts as an unexpected answer (exit 1), not a network error.
 - The token is kept in a file, not the OS keychain. `connect` follows a symlink at the config path, and the daemon does not check the config file's mode again when it reads it.
 - If the lock release fails, the lock row keeps this daemon's pid, which is alive, so every later request is refused with `Another grading run is using this database` until the daemon restarts.
 - Accepted: `days` and `limit` have no upper bound, but the spend of a web-started run is capped at $5 of estimated cost (1.5). The user cannot change that cap from the web page. A model answer that gives no cost counts as $0 toward the cap (`docs/tech/core.md` 1.4), so the spend of answers that give no cost is not capped, and the daemon does not print `answersWithoutCost`, unlike `skill-scope grade`.
@@ -215,12 +241,46 @@ interface TerminalInput {
 }
 function terminalInput(stdin: NodeJS.ReadableStream & { isTTY?: boolean }): TerminalInput;
 
+// args.ts
+interface ConnectArgs {
+  server: string; // the origin from checkServerUrl
+  withToken: boolean;
+  name?: string; // --name as given; the server's rule decides
+}
+
 // connect.ts
-/** Returns 0 or 2. Throws on I/O errors (main turns them into exit 1). */
-function runConnectCommand(
+interface ConnectIo {
+  stdout: (t: string) => void;
+  stderr: (t: string) => void;
+  input: TerminalInput;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  openBrowser: (url: string) => void;
+}
+/** Returns 0, 1 or 2. Throws on I/O errors (main turns them into exit 1). */
+function runConnectCommand(options: ConnectArgs, io: ConnectIo): Promise<number>;
+
+// authorize.ts
+const FALLBACK_RUNTIME_NAME = 'skill-scope machine';
+/** os.hostname() made to fit the Runtime name rule (1.2). */
+function defaultRuntimeName(hostname?: string): string;
+/** The normalised href of a URL on `server` with path /authorize, else undefined. */
+function authorizePageHref(url: string, server: string): string | undefined;
+/** Opens `url` in the browser without a shell; never throws. */
+function openInBrowser(url: string): void;
+interface AuthorizeIo {
+  stdout: (t: string) => void;
+  stderr: (t: string) => void;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  openBrowser: (url: string) => void;
+}
+/** Create, print, open, poll (1.2). Never prints the token or the device code; never throws for an answer of the server. */
+function authorizeInBrowser(
   server: string,
-  io: { stdout: (t: string) => void; stderr: (t: string) => void; input: TerminalInput },
-): Promise<number>;
+  name: string,
+  io: AuthorizeIo,
+): Promise<{ token: string; email: string } | { exitCode: 1 | 2 }>;
 
 // allowlist.ts
 /** The output as it may be uploaded (docs/dev/security.md A06). Builds a new object; never mutates. */
@@ -257,11 +317,13 @@ function runGradeRequest(
 ): Promise<void>;
 
 // daemon.ts
+/** The real wait between reconnects of daemon and between polls of connect. */
+function defaultSleep(ms: number): Promise<void>;
 /** Runs until the server stops it; returns 1. */
 function runDaemonCommand(io: CliIo): Promise<number>;
 ```
 
-`CliIo` (`docs/tech/cli.md` 3) carries the test seams `input`, `sleep` and `pingTimeoutMs`.
+`CliIo` (`docs/tech/cli.md` 3) carries the test seams `input`, `sleep`, `openBrowser`, `now` and `pingTimeoutMs`.
 
 ## 4. Class Architecture
 
@@ -271,7 +333,8 @@ function runDaemonCommand(io: CliIo): Promise<number>;
 | ------ | -------------- |
 | `config.ts` | `DaemonConfig`, the config path, the URL and token checks, `writeConfig`, `readConfig` |
 | `terminal.ts` | `terminalInput`: the hidden and visible prompt reads and piped stdin |
-| `connect.ts` | The `connect` command: token, consent, save |
+| `connect.ts` | The `connect` command: the `--name` check, the mode, token, consent, save |
+| `authorize.ts` | The browser authorization: `defaultRuntimeName`, `authorizePageHref`, `openInBrowser`, `authorizeInBrowser` |
 | `allowlist.ts` | `toUploadOutput`: the upload allowlist |
 | `upload.ts` | `batchOutputs`, `uploadPending`: batches, POST, marking, outputs that can never be uploaded |
 | `grading-request.ts` | The message types, `FAILED_MESSAGES`, `parseServerMessage`, `checkGradingOptions`, `runGradeRequest` |
@@ -289,6 +352,8 @@ packages/cli/src/
 ├── terminal.test.ts
 ├── connect.ts
 ├── connect.test.ts
+├── authorize.ts
+├── authorize.test.ts
 ├── allowlist.ts
 ├── allowlist.test.ts
 ├── upload.ts
@@ -297,7 +362,7 @@ packages/cli/src/
 ├── grading-request.test.ts
 ├── daemon.ts
 ├── daemon.test.ts
-└── daemon-test-helpers.ts   # made-up outputs, the server's shape check copied, fake input, fake http + ws server
+└── daemon-test-helpers.ts   # made-up outputs, the server's shape check copied, fake input, fake http + ws server with the upload and authorization routes
 ```
 
 ## 5. Test Plan
@@ -306,7 +371,8 @@ packages/cli/src/
 | ---- | -------- | -------- |
 | Unit | `checkServerUrl` accepts https and the three loopback http hosts and gives the origin; refuses other http hosts, other schemes, a path, query, fragment or user info. `isRuntimeToken` accepts `ssr_` + 43 base64url characters and refuses other lengths, prefixes and characters, spaces and newlines. The config file is `0600` in a `0700` folder, also when an existing `0644` file and `0755` folder are replaced; `readConfig` gives `missing`, `invalid` for each bad shape, and throws on other I/O errors | `config.test.ts` |
 | Unit | `terminalInput` over `PassThrough` streams: `isTTY`, piped `readAll`, a line, a hidden line not echoed, EOF resolves `''`, Ctrl-C rejects with `ABORT_ERR`, `connect` through `main` returns at EOF | `terminal.test.ts` |
-| Unit | `connect`: TTY token hidden and consent visible; yes and no answers; piped stdin gives no consent and no prompt; the consent prompt text; trimming; a malformed token is refused without echo and writes nothing; a second `connect` replaces the config; Ctrl-C and a config that cannot be written exit 1 with the code only; the token is never printed | `connect.test.ts` |
+| Unit | `defaultRuntimeName`: trimmed, control and format characters removed, cut to 100 then trimmed, the fallback name, `os.hostname()` by default, every result fits the Runtime name rule. `authorizePageHref`: same origin and `/authorize` with and without a query give the normalised href (case, default port, `..`, a leading space, a tab and a newline); another origin, scheme, port or host, user info, another path (also `/authorize/`, `/AUTHORIZE`, `/%61uthorize`), `javascript:`, `file:`, `data:` and not a URL are refused. `openInBrowser` with `node:child_process` mocked: `open` on darwin and `xdg-open` on linux with `DISPLAY` or `WAYLAND_DISPLAY`, one argument, no shell, `unref()`; nothing on linux without a display (also an empty `DISPLAY`), on win32 or freebsd; an `error` event or a throwing `spawn` is never thrown | `authorize.test.ts` |
+| Unit, integration | `connect` in token mode: TTY token hidden and consent visible with `--with-token`; yes and no answers; piped stdin, with or without `--with-token`, gives no consent and no prompt and sends nothing; the consent prompt text; trimming; a malformed token is refused without echo and writes nothing; a second `connect` replaces the config; Ctrl-C and a config that cannot be written exit 1 with the code only; the token is never printed; `--name` with `--with-token` or piped stdin exits 2 before any read or request. Browser mode through `main` against the fake server with a fake clock and a recorded `openBrowser`: the create body (host name, cleaned host name, fallback, `--name` as given); the printed lines on stderr; the page opened once as its normalised href, never on another origin, port, host or path; control and bidi characters stripped from the printed URI; pending then authorized saves the token, shows the account before the consent prompt, and sends each poll with the device code only; one `sleep` of `interval` s before each poll; Ctrl-C at the consent prompt and a config that cannot be written; denied, expired, used, and expiry by the CLI's own clock with every poll pending or failing (network, `500`, `503`, a redirect not followed); failures then a success; `400`, `404`, `429` and each malformed `200` answer (token, email with a control or format character) stop at once; create refusals: unreachable, `400` (exit 2), `404`, `500`, `503`, a redirect, each malformed field and bound; nothing written on any failure; neither the token nor the device code printed or opened | `connect.test.ts` |
 | Unit | Allowlist: planted text in `quote`, `reason`, `cause` and `suggestion` of Skill, Subagent, Rule File and instruction results is dropped or emptied without consent and kept with it; an extra key on every object level is dropped; absent optional fields stay absent; `estimatedCostUsd` of a graded output kept with and without consent; skipped and `grader_failed` outputs pass; nothing is mutated or shared; every result passes the server's shape check; home paths, trailing `/`, an empty or `/` home, no case folding, path-like Skill names unchanged, the default home is `os.homedir()` | `allowlist.test.ts` |
 | Integration | Uploads against a fake server: batches of 100 outputs and 5 MB (bytes, not characters); already-marked outputs not sent; the token only in the header; what is marked follows `stored` and `alreadyStored`; `401`, `500`, `413`, a bad body, a closed port, a dropped socket and a redirect give their fixed errors and leave the failed batch unmarked; an output over 5 MB and a `400` pinned by the one-by-one retry are skipped and stay pending; a `401` during the retry stops; a corrupt row and a failing `markUploaded` are local store errors | `upload.test.ts` |
 | Integration | Grading requests: message parsing and option checks (each rule); a full run sends `started`, uploads, sends `done` with counts and the run's `estimatedCostUsd`, which includes Sessions whose results all failed and are never uploaded; CLI outputs on the default store are uploaded, `--db` outputs are not; invalid options open nothing; a lock held in this process refuses the request and stays held; a store that cannot be opened; grading and upload failures free the lock; never-uploadable outputs are warned about with the Session id only; no Session text, path or token in messages or output; every store is closed once; a lock release that throws sends only `failed` `Local store error`, prints the usual line and never rejects; the default $5 cap stops a run, leaving the rest unread, not counted as failed and selected again by a later request, with the stdout clause in plural and singular ($4.99 still starts a Session, an exact $5.00 reaches it), a `grader_failed` Session's cost counting toward the cap while it counts as failed; no clause over the cap with nothing left or after an upload failure; a `maxCostUsd` option from the server is refused | `grading-request.test.ts` |

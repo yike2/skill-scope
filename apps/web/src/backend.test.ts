@@ -8,6 +8,8 @@ import type { MockInstance } from 'vitest';
 import * as authorizeRoute from '../app/api/authorizations/[userCode]/authorize/route.ts';
 import * as denyRoute from '../app/api/authorizations/[userCode]/deny/route.ts';
 import * as authorizationRoute from '../app/api/authorizations/[userCode]/route.ts';
+import * as authorizationsRoute from '../app/api/authorizations/route.ts';
+import * as tokenRoute from '../app/api/authorizations/token/route.ts';
 import * as loginRoute from '../app/api/auth/login/route.ts';
 import * as logoutRoute from '../app/api/auth/logout/route.ts';
 import * as meRoute from '../app/api/auth/me/route.ts';
@@ -289,6 +291,7 @@ describe('production', () => {
     const cookie = await mockCookie();
     const work = await mockRuntimeId(cookie, 'work-laptop');
     const home = await mockRuntimeId(cookie, 'home-desktop');
+    const created = await pending();
     vi.stubEnv('NODE_ENV', 'production');
     const b = backend();
     const answers: [string, NextResponse][] = [
@@ -315,6 +318,14 @@ describe('production', () => {
       ['listUploads', await b.listUploads(bare('GET', 'uploads', cookie))],
       ['storeUploads', await b.storeUploads(jsonPost('uploads', oneOutputBody(), cookie))],
       ['report', await b.report(bare('GET', 'report', cookie))],
+      [
+        'createAuthorization',
+        await b.createAuthorization(jsonPost('authorizations', { name: 'laptop' })),
+      ],
+      [
+        'pollToken',
+        await b.pollToken(jsonPost('authorizations/token', { deviceCode: created.deviceCode })),
+      ],
     ];
     for (const [name, response] of answers) {
       expect(response.status, name).toBe(404);
@@ -383,25 +394,72 @@ describe('browser authorization page routes', () => {
     });
   });
 
-  it.each([
-    ['unset', undefined],
-    ['1', '1'],
-  ])(
-    'BE-10: with NODE_ENV=production and USE_MOCK %s they answer 404, before any login check',
-    async (_what, value) => {
-      vi.stubEnv('USE_MOCK', value);
-      const created = await pending();
-      const cookie = await mockCookie();
-      vi.stubEnv('NODE_ENV', 'production');
-      for (const call of PAGE_CALLS) {
-        for (const sent of [undefined, cookie]) {
-          await expectError(await callPage(call, created.userCode, sent), 404, 'not_found');
-        }
+  it('BE-10: with NODE_ENV=production and USE_MOCK=1 they answer 404, before any login check', async () => {
+    vi.stubEnv('USE_MOCK', '1');
+    const created = await pending();
+    const cookie = await mockCookie();
+    vi.stubEnv('NODE_ENV', 'production');
+    for (const call of PAGE_CALLS) {
+      for (const sent of [undefined, cookie]) {
+        await expectError(await callPage(call, created.userCode, sent), 404, 'not_found');
       }
-      vi.unstubAllEnvs();
-      expect(await pollOf(created.deviceCode)).toEqual({ status: 'pending' });
+    }
+    vi.unstubAllEnvs();
+    expect(await pollOf(created.deviceCode)).toEqual({ status: 'pending' });
+  });
+
+  it('BE-11: with NODE_ENV=production and no USE_MOCK they are the server: 401, not 404', async () => {
+    const created = await pending();
+    const cookie = await mockCookie();
+    vi.stubEnv('NODE_ENV', 'production');
+    for (const call of PAGE_CALLS) {
+      for (const sent of [undefined, cookie]) {
+        await expectError(await callPage(call, created.userCode, sent), 401, 'unauthorized');
+      }
+    }
+  });
+});
+
+// --- Browser authorization CLI routes ---
+
+/** The number of requests the mock holds. */
+function mockRequestCount(): number {
+  return store.skillScopeMockAuthorizations?.requests.size ?? 0;
+}
+
+describe('browser authorization CLI routes', () => {
+  it.each([
+    ['NODE_ENV=test', undefined],
+    ['NODE_ENV=production', 'production'],
+  ])(
+    'BE-12: without USE_MOCK (%s) create and poll are the server (500 with no database), not the mock',
+    async (_what, nodeEnv) => {
+      const created = await pending();
+      const before = mockRequestCount();
+      if (nodeEnv !== undefined) vi.stubEnv('NODE_ENV', nodeEnv);
+      const b = backend();
+      const create = await b.createAuthorization(jsonPost('authorizations', { name: 'laptop' }));
+      expect(create.status).toBe(500);
+      expect(await create.json()).toEqual(INTERNAL_BODY);
+      const poll = await b.pollToken(
+        jsonPost('authorizations/token', { deviceCode: created.deviceCode }),
+      );
+      expect(poll.status).toBe(500);
+      expect(await poll.json()).toEqual(INTERNAL_BODY);
+      expect(mockRequestCount()).toBe(before);
     },
   );
+
+  it('BE-13: with USE_MOCK=1 create and poll are the mock', async () => {
+    vi.stubEnv('USE_MOCK', '1');
+    const b = backend();
+    const create = await b.createAuthorization(jsonPost('authorizations', { name: 'laptop' }));
+    expect(create.status).toBe(201);
+    const { deviceCode } = (await create.json()) as NewAuthorization;
+    const poll = await b.pollToken(jsonPost('authorizations/token', { deviceCode }));
+    expect(poll.status).toBe(200);
+    expect(await poll.json()).toEqual({ status: 'pending' });
+  });
 });
 
 // --- Route handlers go through the switch ---
@@ -506,6 +564,21 @@ const ROUTES: [string, number, number, RouteCall][] = [
     async () => pageRoute('deny', await mockCookie()),
   ],
   ['POST uploads', 404, 401, () => uploadsRoute.POST(jsonPost('uploads', oneOutputBody()))],
+  [
+    'POST authorizations',
+    201,
+    500,
+    () => authorizationsRoute.POST(jsonPost('authorizations', { name: 'laptop' })),
+  ],
+  [
+    'POST authorizations/token',
+    200,
+    500,
+    async () =>
+      tokenRoute.POST(
+        jsonPost('authorizations/token', { deviceCode: (await pending()).deviceCode }),
+      ),
+  ],
 ];
 
 describe('route handlers', () => {

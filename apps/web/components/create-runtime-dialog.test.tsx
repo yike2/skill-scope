@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => ({
 const CREATE_URL = '/api/runtimes';
 const LOGIN_URL = '/login?next=%2Fruntimes';
 const TOKEN = `ssr_${'T0kenPart_-'.repeat(4).slice(0, 43)}`;
-const COMMAND = 'skill-scope connect --server http://localhost:3000';
+const COMMAND = 'skill-scope connect --server http://localhost:3000 --with-token';
 const HTML = '<img src=x onerror=alert(1)>';
 const ERROR = 'Something went wrong. Try again.';
 const ONCE = 'Copy this token now. It is shown only once.';

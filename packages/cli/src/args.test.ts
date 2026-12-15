@@ -505,8 +505,46 @@ describe('connect and daemon: parsed values', () => {
     [['connect', '--server', 'http://[::1]:3000'], 'http://[::1]:3000'],
     [['connect', '--server=https://scope.example.com'], 'https://scope.example.com'],
   ])('ARGS-34 parseCliArgs %j gives connect with the origin', (args, server) => {
-    expect(parseCliArgs(args)).toEqual({ kind: 'connect', options: { server } });
+    expect(parseCliArgs(args)).toStrictEqual({
+      kind: 'connect',
+      options: { server, withToken: false },
+    });
   });
+
+  it('ARGS-49 --with-token gives withToken true', () => {
+    expect(
+      parseCliArgs(['connect', '--server', 'https://scope.example.com', '--with-token']),
+    ).toStrictEqual({
+      kind: 'connect',
+      options: { server: 'https://scope.example.com', withToken: true },
+    });
+  });
+
+  it.each([
+    [['--name', 'my-box'], 'my-box'],
+    [['--name=my-box'], 'my-box'],
+    [['--name', '  my box  '], '  my box  '],
+    [['--name', ''], ''],
+  ])('ARGS-50 %j gives the name as given', (extra, name) => {
+    expect(
+      parseCliArgs(['connect', '--server', 'https://scope.example.com', ...extra]),
+    ).toStrictEqual({
+      kind: 'connect',
+      options: { server: 'https://scope.example.com', withToken: false, name },
+    });
+  });
+
+  it.each([[['--name', 'x', '--with-token']], [['--with-token', '--name', 'x']]])(
+    'ARGS-51 %j parses both (connect refuses the pair later)',
+    (extra) => {
+      expect(
+        parseCliArgs(['connect', '--server', 'https://scope.example.com', ...extra]),
+      ).toStrictEqual({
+        kind: 'connect',
+        options: { server: 'https://scope.example.com', withToken: true, name: 'x' },
+      });
+    },
+  );
 
   it('ARGS-35 parseCliArgs daemon gives daemon', () => {
     expect(parseCliArgs(['daemon'])).toEqual({ kind: 'daemon' });
@@ -581,6 +619,20 @@ describe('connect and daemon: help', () => {
     nothingUnderHome();
   });
 
+  it('ARGS-55 USAGE holds the connect lines of --name and --with-token', () => {
+    const lines = USAGE.split('\n');
+    expect(lines).toContain('  skill-scope connect --server <url> [--name <name>] [--with-token]');
+    expect(lines).toContain(
+      "  --name <name>                    Runtime name for the browser authorization (default: this machine's host name)",
+    );
+    expect(lines).toContain(
+      '  --with-token                     Read a token from the Runtimes page instead, from a prompt or from piped stdin',
+    );
+    expect(lines).toContain(
+      '  On a terminal without --with-token, connect opens the browser to authorize this machine. Piped stdin is read as a token. The token is never an argument.',
+    );
+  });
+
   it('ARGS-37 USAGE lists connect and daemon and says where the token comes from', () => {
     expect(USAGE).toContain('skill-scope connect --server <url>');
     expect(USAGE).toContain('skill-scope daemon');
@@ -616,6 +668,59 @@ describe('connect and daemon: rejected', () => {
     'ARGS-40 a token on the command line is refused and never echoed: %j',
     async (args, problem) => {
       const { code, stdout, stderr, input } = await runWithInput(args);
+
+      expect(code).toBe(2);
+      expect(stdout).toBe('');
+      expect(stderr).toBe(`skill-scope: ${problem}\n${USAGE}`);
+      expect(stdout + stderr).not.toContain(TOKEN);
+      expect(input.readLineCalls).toEqual([]);
+      expect(input.readAllCalls).toBe(0);
+      nothingUnderHome();
+    },
+  );
+
+  it.each([[['--with-token=x']], [[`--with-token=${TOKEN}`]]])(
+    'ARGS-52 --with-token takes no value: %j',
+    async (extra) => {
+      const { code, stdout, stderr, input } = await runWithInput([
+        'connect',
+        '--server',
+        'https://scope.example.com',
+        ...extra,
+      ]);
+
+      expect(code).toBe(2);
+      expect(stdout).toBe('');
+      expect(stderr).toBe(
+        `skill-scope: an option is missing its value or has an invalid one\n${USAGE}`,
+      );
+      expect(stdout + stderr).not.toContain(TOKEN);
+      expect(input.readLineCalls).toEqual([]);
+      expect(input.readAllCalls).toBe(0);
+      nothingUnderHome();
+    },
+  );
+
+  it('ARGS-53 connect --name with no value', async () => {
+    await expectUsageError(
+      ['connect', '--server', 'https://scope.example.com', '--name'],
+      'an option is missing its value or has an invalid one',
+    );
+  });
+
+  it.each([
+    [['--with-token', '--token', TOKEN], 'unknown option'],
+    [['--with-token', `--token=${TOKEN}`], 'unknown option'],
+    [['--with-token', TOKEN], 'unexpected argument'],
+  ])(
+    'ARGS-54 a token on the command line stays refused with --with-token: %j',
+    async (extra, problem) => {
+      const { code, stdout, stderr, input } = await runWithInput([
+        'connect',
+        '--server',
+        'https://scope.example.com',
+        ...extra,
+      ]);
 
       expect(code).toBe(2);
       expect(stdout).toBe('');

@@ -151,7 +151,7 @@ export function CreateRuntimeDialog({ onCreated }: { onCreated: () => void }): R
             <div className="flex min-w-0 flex-col gap-2">
               <p className="text-xs font-medium">Connect the machine</p>
               <code className={CODE}>
-                {`skill-scope connect --server ${window.location.origin}`}
+                {`skill-scope connect --server ${window.location.origin} --with-token`}
               </code>
               <p className="text-muted-foreground">Paste the token when it asks for it.</p>
             </div>

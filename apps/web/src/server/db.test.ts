@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDb, isForeignKeyViolation, isUniqueViolation, loggableError, query } from './db.ts';
@@ -144,8 +144,14 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(rows.filter((row) => row.name.endsWith('_initial-schema'))).toHaveLength(1);
   });
 
-  it('DB-I-02: the four tables of 1.9 exist', async () => {
-    for (const table of ['users', 'runtimes', 'grading_requests', 'grade_outputs']) {
+  it('DB-I-02: the five tables of 1.9 exist', async () => {
+    for (const table of [
+      'users',
+      'runtimes',
+      'grading_requests',
+      'grade_outputs',
+      'authorization_requests',
+    ]) {
       expect(await tableExists(table), table).toBe(true);
     }
   });
@@ -205,6 +211,67 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     await closeDb();
     vi.stubEnv('DATABASE_URL', '');
     await expect(query('SELECT 1 AS n')).rejects.toThrow(NOT_SET);
+  });
+
+  /** A user code no stored request holds: 8 random letters of the user-code alphabet. */
+  async function freeUserCode(): Promise<string> {
+    const alphabet = 'BCDFGHJKLMNPQRSTVWXZ';
+    for (;;) {
+      const letters = [...randomBytes(8)].map((b) => alphabet.charAt(b % alphabet.length)).join('');
+      const userCode = `${letters.slice(0, 4)}-${letters.slice(4)}`;
+      const held = await query('SELECT 1 FROM authorization_requests WHERE user_code = $1', [
+        userCode,
+      ]);
+      if (held.length === 0) return userCode;
+    }
+  }
+
+  /** Inserts an authorization request with a fresh device code hash and the given code and status. */
+  function insertAuthorization(tag: string, userCode: string, status: string): Promise<unknown[]> {
+    return query(
+      'INSERT INTO authorization_requests ' +
+        '(device_code_hash, user_code, name, status, expires_at, created_at) ' +
+        "VALUES ($1, $2, $3, $4, now() + interval '600 seconds', now())",
+      [randomBytes(32).toString('hex'), userCode, `${tag}-${randomUUID()}`, status],
+    );
+  }
+
+  it('DB-I-09: authorization_requests.user_code is unique', async () => {
+    const userCode = await freeUserCode();
+    await insertAuthorization('db-i-09', userCode, 'pending');
+    expect(
+      isUniqueViolation(await rejection(insertAuthorization('db-i-09', userCode, 'pending'))),
+    ).toBe(true);
+  });
+
+  it('DB-I-10: an index on authorization_requests leads with expires_at (the cleanup on create)', async () => {
+    const rows = await query<{ name: string }>(
+      'SELECT i.indexrelid::regclass::text AS name FROM pg_index i ' +
+        'JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] ' +
+        "WHERE i.indrelid = 'authorization_requests'::regclass AND a.attname = 'expires_at'",
+    );
+    expect(rows.length, 'indexes leading with expires_at').toBeGreaterThanOrEqual(1);
+  });
+
+  it('DB-I-11: authorization_requests.status is one of pending, authorized, denied, used', async () => {
+    for (const status of ['pending', 'authorized', 'denied', 'used']) {
+      await expect(
+        insertAuthorization('db-i-11', await freeUserCode(), status),
+        status,
+      ).resolves.toEqual([]);
+    }
+    try {
+      for (const status of ['expired', 'PENDING', '']) {
+        const error = await rejection(insertAuthorization('db-i-11', await freeUserCode(), status));
+        expect((error as { code?: unknown }).code, JSON.stringify(status)).toBe('23514');
+      }
+    } finally {
+      // A row that got in without the constraint would block adding it to this database later.
+      await query(
+        "DELETE FROM authorization_requests WHERE name LIKE 'db-i-11-%' " +
+          "AND status NOT IN ('pending', 'authorized', 'denied', 'used')",
+      );
+    }
   });
 
   it('DB-I-08: a grade_outputs row naming no Runtime is a foreign-key violation', async () => {

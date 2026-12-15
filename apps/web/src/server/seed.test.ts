@@ -34,7 +34,13 @@ const PRODUCTION_REFUSAL = 'The seed refuses to run with NODE_ENV=production';
 const LOCAL_ONLY_REFUSAL =
   'The seed runs only against a database on this machine (localhost, 127.0.0.1 or [::1])';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const TABLES = ['users', 'runtimes', 'grading_requests', 'grade_outputs'] as const;
+const TABLES = [
+  'users',
+  'runtimes',
+  'grading_requests',
+  'grade_outputs',
+  'authorization_requests',
+] as const;
 
 const mockStore = globalThis as typeof globalThis & { skillScopeMockRuntimes?: unknown };
 
@@ -147,6 +153,7 @@ async function allRows(): Promise<string> {
     runtimes: 'id',
     grading_requests: 'id',
     grade_outputs: 'user_id, session_id',
+    authorization_requests: 'device_code_hash',
   };
   const tables: Record<string, unknown[]> = {};
   for (const table of TABLES) {

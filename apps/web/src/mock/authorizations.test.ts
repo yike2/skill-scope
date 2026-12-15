@@ -1,6 +1,6 @@
 import type * as NodeCrypto from 'node:crypto';
 import { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Authorization, ErrorBody, NewAuthorization, TokenPoll, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
@@ -12,7 +12,6 @@ import {
   pollToken,
   readAuthorization,
 } from './authorizations.ts';
-import type { RequireUser } from './authorizations.ts';
 import testAccounts from './test-accounts.json';
 
 // Only CREATE-07 fills this queue; every other test gets the real randomInt.
@@ -131,41 +130,19 @@ async function poll(deviceCode: string): Promise<TokenPoll> {
   return (await response.json()) as TokenPoll;
 }
 
-// Async, because the three page functions take an async requireUser (the server's).
-async function read(
-  userCode: string,
-  cookie?: string,
-  requireUser?: RequireUser,
-): Promise<NextResponse> {
-  return readAuthorization(
-    pageRequest(encodeURIComponent(userCode), 'GET', cookie),
-    userCode,
-    requireUser,
-  );
+function read(userCode: string, cookie?: string): Promise<NextResponse> {
+  return readAuthorization(pageRequest(encodeURIComponent(userCode), 'GET', cookie), userCode);
 }
 
-async function authorizeAs(
-  userCode: string,
-  cookie?: string,
-  requireUser?: RequireUser,
-): Promise<NextResponse> {
+function authorizeAs(userCode: string, cookie?: string): Promise<NextResponse> {
   return authorize(
     pageRequest(`${encodeURIComponent(userCode)}/authorize`, 'POST', cookie),
     userCode,
-    requireUser,
   );
 }
 
-async function denyAs(
-  userCode: string,
-  cookie?: string,
-  requireUser?: RequireUser,
-): Promise<NextResponse> {
-  return deny(
-    pageRequest(`${encodeURIComponent(userCode)}/deny`, 'POST', cookie),
-    userCode,
-    requireUser,
-  );
+function denyAs(userCode: string, cookie?: string): Promise<NextResponse> {
+  return deny(pageRequest(`${encodeURIComponent(userCode)}/deny`, 'POST', cookie), userCode);
 }
 
 /** The Authorization of a 200 answer, checked to hold only the page fields. */
@@ -206,27 +183,6 @@ function indexesOf(userCode: string): number[] {
     .split('')
     .map((letter) => ALPHABET.indexOf(letter));
 }
-
-/** A made-up User that a passed requireUser answers, standing in for the server's login. */
-function serverUser(tag: string): User {
-  return {
-    id: crypto.randomUUID(),
-    email: `${tag}-server@example.com`,
-    createdAt: '2026-12-01T00:00:00.000Z',
-  };
-}
-
-/** An async requireUser, as the server's is, that answers this User. */
-function answersUser(user: User): RequireUser {
-  return async () => user;
-}
-
-/** An async requireUser that answers 401, whatever the cookie. */
-const answers401: RequireUser = async () =>
-  NextResponse.json(
-    { error: { code: 'unauthorized', message: 'Not logged in' } } satisfies ErrorBody,
-    { status: 401 },
-  );
 
 describe('createAuthorization', () => {
   it('CREATE-01: a name answers 201 with every NewAuthorization field', async () => {
@@ -320,6 +276,26 @@ describe('createAuthorization', () => {
       expect(storedCount()).toBe(before);
     },
   );
+
+  it('CREATE-09: behind the edge proxy the verification URI is on the public https origin', async () => {
+    const response = await createAuthorization(
+      new NextRequest(BASE, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'laptop' }),
+        headers: {
+          'content-type': 'application/json',
+          host: 'scope.example',
+          'x-forwarded-proto': 'https',
+        },
+      }),
+    );
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as NewAuthorization;
+    expect(body.verificationUri).toBe('https://scope.example/authorize');
+    expect(body.verificationUriComplete).toBe(
+      `https://scope.example/authorize?code=${body.userCode}`,
+    );
+  });
 });
 
 describe('pollToken', () => {
@@ -595,16 +571,6 @@ describe('readAuthorization', () => {
     expect(await statusOf(await read(collected.userCode, a.cookie))).toBe('used');
     expect(await statusOf(await read(uncollected.userCode, a.cookie))).toBe('expired');
   });
-
-  it('READ-12: a passed requireUser decides who is logged in, not the mock’s login', async () => {
-    const a = await logIn(A);
-    const created = await create();
-    const found = await authorizationOf(
-      await read(created.userCode, undefined, answersUser(serverUser('read12'))),
-    );
-    expect(found.status).toBe('pending');
-    await expectError(await read(created.userCode, a.cookie, answers401), 401, 'unauthorized');
-  });
 });
 
 describe('authorize and deny', () => {
@@ -735,42 +701,6 @@ describe('authorize and deny', () => {
     at(599_500);
     expectAuthorizedPoll(await poll(created.deviceCode), A);
   });
-
-  it('ACT-14: a passed requireUser’s User owns the decision; another passed User reads 404', async () => {
-    const x = serverUser('act14-x');
-    const y = serverUser('act14-y');
-    const authorized = await create();
-    expect(await statusOf(await authorizeAs(authorized.userCode, undefined, answersUser(x)))).toBe(
-      'authorized',
-    );
-    await expectError(await read(authorized.userCode, undefined, answersUser(y)), 404, 'not_found');
-    expectAuthorizedPoll(await poll(authorized.deviceCode), x.email);
-
-    const denied = await create();
-    expect(await statusOf(await denyAs(denied.userCode, undefined, answersUser(x)))).toBe('denied');
-    await expectError(await read(denied.userCode, undefined, answersUser(y)), 404, 'not_found');
-    expect(await poll(denied.deviceCode)).toEqual({ status: 'denied' });
-  });
-
-  it('ACT-15: authorize and deny at once through a later-resolving requireUser: one decision wins', async () => {
-    const x = serverUser('act15');
-    const later: RequireUser = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      return x;
-    };
-    const created = await create();
-    const [authorized, denied] = await Promise.all([
-      authorizeAs(created.userCode, undefined, later),
-      denyAs(created.userCode, undefined, later),
-    ]);
-    const first = await statusOf(authorized);
-    const second = await statusOf(denied);
-    expect(['authorized', 'denied']).toContain(first);
-    expect(second).toBe(first);
-    const answer = await poll(created.deviceCode);
-    if (first === 'authorized') expectAuthorizedPoll(answer, x.email);
-    else expect(answer).toEqual({ status: 'denied' });
-  });
 });
 
 describe('in production', () => {
@@ -794,19 +724,6 @@ describe('in production', () => {
     await expectError(await read(created.userCode, a.cookie), 404, 'not_found');
     await expectError(await authorizeAs(created.userCode, a.cookie), 404, 'not_found');
     await expectError(await denyAs(created.userCode, a.cookie), 404, 'not_found');
-    vi.unstubAllEnvs();
-    expect(await statusOf(await read(created.userCode, a.cookie))).toBe('pending');
-  });
-
-  it('PROD-04: the page routes answer 404 in production also with a passed requireUser', async () => {
-    const a = await logIn(A);
-    const created = await create();
-    const passed = answersUser(serverUser('prod04'));
-    expect(await statusOf(await read(created.userCode, undefined, passed))).toBe('pending');
-    vi.stubEnv('NODE_ENV', 'production');
-    await expectError(await read(created.userCode, undefined, passed), 404, 'not_found');
-    await expectError(await authorizeAs(created.userCode, undefined, passed), 404, 'not_found');
-    await expectError(await denyAs(created.userCode, undefined, passed), 404, 'not_found');
     vi.unstubAllEnvs();
     expect(await statusOf(await read(created.userCode, a.cookie))).toBe('pending');
   });
