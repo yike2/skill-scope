@@ -1,6 +1,6 @@
 // Rules for the deploy files (#60, docs/dev/deploy.md): the image, the Compose file, deploy.sh and
-// the two workflows that run them. Plain text checks: no YAML parser is a dependency.
-import { existsSync, readFileSync } from 'node:fs';
+// the deploy job of ci.yml that runs them. Plain text checks: no YAML parser is a dependency.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ const DOCKERFILE = 'apps/web/Dockerfile';
 const COMPOSE = 'apps/web/deploy/compose.yaml';
 const DEPLOY_SCRIPT = 'apps/web/deploy/deploy.sh';
 const CI = '.github/workflows/ci.yml';
+const WORKFLOWS = '.github/workflows';
 const TEARDOWN = '.github/workflows/preview-teardown.yml';
 const SAME_REPO = 'github.event.pull_request.head.repo.full_name == github.repository';
 
@@ -268,48 +269,49 @@ describe('workflows', () => {
     expect(deployIf).toHaveLength(1);
     expect(deployIf[0]).toContain(SAME_REPO);
     expect(deployIf[0]).toContain("github.ref == 'refs/heads/main'");
-    const teardown = jobText(read(TEARDOWN), 'teardown');
-    expect(teardown, 'the teardown job').not.toBe('');
-    expect(valuesOf(teardown, 'if')[0] ?? '').toContain(SAME_REPO);
     expect(read(CI)).not.toContain('pull_request_target');
-    expect(read(TEARDOWN)).not.toContain('pull_request_target');
-  });
-
-  it('DEPLOY-F-10: the teardown runs on closed PRs and removes pr-$PR_NUMBER', () => {
-    const text = read(TEARDOWN);
-    expect(text).toMatch(/^ {2}pull_request:\s*\n {4}types: \[closed\]\s*$/m);
-    expect(text).toContain('deploy.sh down pr-$PR_NUMBER');
   });
 
   it('DEPLOY-F-11: secrets appear only as NAME: ${{ secrets.NAME }} env lines', () => {
-    for (const [name, text] of [
-      ['the deploy job', deployJob()],
-      ['preview-teardown.yml', read(TEARDOWN)],
-    ] as const) {
-      for (const secret of ['DEPLOY_SSH_KEY', 'DEPLOY_KNOWN_HOSTS']) {
-        expect(text, `${name}: ${secret}`).toMatch(
-          new RegExp(`^\\s+${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}\\s*$`, 'm'),
-        );
-      }
-      expect(badSecretLines(text), name).toEqual([]);
+    const job = deployJob();
+    for (const secret of ['DEPLOY_SSH_KEY', 'DEPLOY_KNOWN_HOSTS']) {
+      expect(job, secret).toMatch(
+        new RegExp(`^\\s+${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}\\s*$`, 'm'),
+      );
     }
+    expect(badSecretLines(job)).toEqual([]);
   });
 
   it('DEPLOY-F-12: no run: value interpolates ${{ … }} into a shell', () => {
-    for (const [name, text] of [
-      ['the deploy job', deployJob()],
-      ['preview-teardown.yml', read(TEARDOWN)],
-    ] as const) {
-      expect(valuesOf(text, 'run').length, name).toBeGreaterThan(0);
-      expect(runsWithExpressions(text), name).toEqual([]);
+    const job = deployJob();
+    expect(valuesOf(job, 'run').length).toBeGreaterThan(0);
+    expect(runsWithExpressions(job)).toEqual([]);
+  });
+
+  it('DEPLOY-F-13: the deploy job checks the host key', () => {
+    const job = deployJob();
+    expect(job).toContain('StrictHostKeyChecking yes');
+    expect(job).not.toMatch(/StrictHostKeyChecking(\s+|\s*=\s*)no/i);
+  });
+
+  it('DEPLOY-F-15: no teardown workflow and no workflow runs deploy.sh down', () => {
+    expect(existsSync(join(ROOT, TEARDOWN)), `${TEARDOWN} is gone`).toBe(false);
+    const files = readdirSync(join(ROOT, WORKFLOWS));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(readFileSync(join(ROOT, WORKFLOWS, file), 'utf8'), file).not.toContain(
+        'deploy.sh down',
+      );
     }
   });
 
-  it('DEPLOY-F-13: both workflows check the host key', () => {
-    for (const path of [CI, TEARDOWN]) {
-      const text = read(path);
-      expect(text, path).toContain('StrictHostKeyChecking yes');
-      expect(text, path).not.toMatch(/StrictHostKeyChecking(\s+|\s*=\s*)no/i);
-    }
+  it('DEPLOY-F-16: every PR deploy shares one preview concurrency group, never cancelled', () => {
+    const concurrency = valuesOf(deployJob(), 'concurrency')[0] ?? '';
+    expect(concurrency, 'the concurrency block of the deploy job').not.toBe('');
+    const group = valuesOf(concurrency, 'group');
+    expect(group).toHaveLength(1);
+    expect(group[0]).toContain('deploy-preview');
+    expect(group[0]).not.toContain('pull_request.number');
+    expect(valuesOf(concurrency, 'cancel-in-progress')).toEqual(['false']);
   });
 });

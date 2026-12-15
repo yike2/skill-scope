@@ -28,14 +28,15 @@ const TEN_GB_KB = 10485760;
 
 const UNKNOWN_ENV = 'deploy: unknown environment';
 const NOT_A_SHA = 'deploy: not a commit SHA';
-const NEVER_REMOVED = 'deploy: production is never removed';
-const USAGE = 'deploy: usage: deploy.sh url|load|up|down';
+const NOT_A_PR = 'deploy: not a PR number';
+const USAGE = 'deploy: usage: deploy.sh url|load|up <environment> [<commit SHA> [<PR number>]]';
 const LOW_DISK = 'deploy: less than 10 GB free for Docker';
 const NOT_LOADED = 'deploy: image not loaded';
 const UNHEALTHY = 'deploy: the app did not become healthy';
 const NOT_VALID = 'deploy: the edge config did not validate; nothing was reloaded';
 const NOT_RELOADED = 'deploy: the edge did not reload';
-const REMOVED = 'deploy: the environment was removed; nothing to do';
+const NOT_EMPTIED = 'deploy: the preview database was not emptied';
+const RESET = 'deploy: the preview now holds another PR; its database was emptied';
 
 const OTHER_SITES: Record<string, string> = {
   'other.caddy': 'other.example {\n\trespond "other"\n}\n',
@@ -44,8 +45,9 @@ const OTHER_SITES: Record<string, string> = {
 };
 
 // The fake docker: one log line per call (arguments, DOCKER_HOST, IMAGE_SHA, WEB_ALIAS, tab
-// separated); on caddy validate, one line of the Skill Scope site files then; `load` keeps its
-// stdin; FAKE_FAIL names the one call that fails.
+// separated); on caddy validate, one line of the Skill Scope site files then; on compose down, one
+// line of the preview's PR record then; `load` keeps its stdin; FAKE_FAIL names the one call that
+// fails.
 const FAKE_DOCKER = `#!/usr/bin/env bash
 printf '%s\\t%s\\t%s\\t%s\\n' "$*" "\${DOCKER_HOST-<unset>}" "\${IMAGE_SHA-<unset>}" "\${WEB_ALIAS-<unset>}" >> "$FAKE_LOG"
 call=other
@@ -55,7 +57,18 @@ case "$1 $2" in
   'load '*) call=load ;;
 esac
 if [ "$1" = compose ]; then
-  for arg in "$@"; do [ "$arg" = up ] && call='compose up'; done
+  for arg in "$@"; do
+    [ "$arg" = up ] && call='compose up'
+    [ "$arg" = down ] && call='compose down'
+  done
+fi
+if [ "$call" = 'compose down' ]; then
+  if [ -e "$SKILL_SCOPE_DIR/preview/pr" ]; then
+    base64 < "$SKILL_SCOPE_DIR/preview/pr" | tr -d '\\n' >> "$FAKE_PR_LOG"
+    echo >> "$FAKE_PR_LOG"
+  else
+    echo absent >> "$FAKE_PR_LOG"
+  fi
 fi
 if [ "$1" = exec ]; then
   for arg in "$@"; do
@@ -65,7 +78,7 @@ if [ "$1" = exec ]; then
 fi
 if [ "$call" = 'caddy validate' ]; then
   record=''
-  for name in skill-scope.caddy skill-scope-pr-12.caddy; do
+  for name in skill-scope.caddy skill-scope-preview.caddy; do
     [ -e "$FAKE_SITES/$name" ] || record="$record$name=absent;"
   done
   for file in "$FAKE_SITES"/skill-scope*.caddy; do
@@ -149,6 +162,7 @@ function envFor(extra: Extra = {}): NodeJS.ProcessEnv {
     FAKE_LOADED: file('loaded'),
     FAKE_SITES: sitesDir,
     FAKE_DF_LOG: file('df.log'),
+    FAKE_PR_LOG: file('pr.log'),
   });
   for (const [name, value] of Object.entries(extra)) {
     if (value === undefined) delete env[name];
@@ -211,8 +225,26 @@ function dfCalls(): string[] {
     .filter((line) => line !== '');
 }
 
+/** The preview's PR record at each compose down: its content, or 'absent'. */
+function prRecords(): string[] {
+  return textOf(file('pr.log'))
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => (line === 'absent' ? line : Buffer.from(line, 'base64').toString('utf8')));
+}
+
 function clearLogs(): void {
-  for (const name of ['docker.log', 'validate.log', 'df.log']) rmSync(file(name), { force: true });
+  for (const name of ['docker.log', 'validate.log', 'df.log', 'pr.log']) {
+    rmSync(file(name), { force: true });
+  }
+}
+
+/** Whether `text` holds `word` (trimmed) with no letter, digit or `_` right before or after it. */
+function hasWord(text: string, word: string): boolean {
+  const trimmed = word.trim();
+  if (trimmed === '') return false;
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`).test(text);
 }
 
 function starts(call: Call, ...prefix: string[]): boolean {
@@ -284,19 +316,40 @@ function leftovers(): string[] {
   );
 }
 
-function expectUp(env: string, sha: string, extra: Extra = {}): void {
+/** The arguments of `up`: the preview takes a PR number, production none. */
+function upArgs(env: string, sha: string, pr = '12'): string[] {
+  return env === 'preview' ? ['up', env, sha, pr] : ['up', env, sha];
+}
+
+function expectUp(env: string, sha: string, extra: Extra = {}, pr = '12'): Run {
   if (!existsSync(join(envDir(env), 'compose.yaml'))) prepare(env);
-  const run = deploy(['up', env, sha], extra);
+  const run = deploy(upArgs(env, sha, pr), extra);
   expect(run.status, `up ${env}: ${run.output}`).toBe(0);
+  return run;
+}
+
+function prFile(): string {
+  return join(envDir('preview'), 'pr');
+}
+
+function appEnv(env: string): Record<string, string> {
+  const path = join(envDir(env), 'app.env');
+  expect(existsSync(path), `${env}/app.env exists`).toBe(true);
+  const values: Record<string, string> = {};
+  for (const line of textOf(path)
+    .split('\n')
+    .filter((l) => l !== '')) {
+    const at = line.indexOf('=');
+    values[line.slice(0, at)] = line.slice(at + 1);
+  }
+  return values;
 }
 
 describe('names', () => {
   it('DEPLOY-S-01: url prints the hostname of each environment', () => {
     for (const [env, url] of [
       ['production', `https://skill-scope.${BASE_DOMAIN}`],
-      ['pr-12', `https://pr-12.skill-scope.${BASE_DOMAIN}`],
-      ['pr-1', `https://pr-1.skill-scope.${BASE_DOMAIN}`],
-      ['pr-999999999', `https://pr-999999999.skill-scope.${BASE_DOMAIN}`],
+      ['preview', `https://preview.skill-scope.${BASE_DOMAIN}`],
     ] as const) {
       const run = deploy(['url', env]);
       expect(run.status, env).toBe(0);
@@ -306,11 +359,11 @@ describe('names', () => {
   });
 
   it('DEPLOY-S-02: up writes exactly the site text, under the right name', () => {
-    expectUp('pr-12', SHA_A);
-    const preview = join(sitesDir, 'skill-scope-pr-12.caddy');
+    expectUp('preview', SHA_A);
+    const preview = join(sitesDir, 'skill-scope-preview.caddy');
     expect(existsSync(preview)).toBe(true);
     expect(textOf(preview)).toBe(
-      `# Skill Scope pr-12: written by deploy.sh (docs/dev/deploy.md)\npr-12.skill-scope.${BASE_DOMAIN} {\n\treverse_proxy skill-scope-pr-12-web:3000\n}\n`,
+      `# Skill Scope preview: written by deploy.sh (docs/dev/deploy.md)\npreview.skill-scope.${BASE_DOMAIN} {\n\treverse_proxy skill-scope-preview-web:3000\n}\n`,
     );
     expectUp('production', SHA_A);
     const production = join(sitesDir, 'skill-scope.caddy');
@@ -323,14 +376,19 @@ describe('names', () => {
 });
 
 describe('refused input', () => {
-  /** Exit 2 with exactly `line`, nothing of `refused` in the output, no call, no file touched. */
-  function expectRefused(args: string[], line: string, refused?: string): void {
+  /**
+   * Exit 2 with exactly `line`, no word of `refused` in the output, no call, no file or lock
+   * touched.
+   */
+  function expectRefused(args: string[], line: string, refused: (string | undefined)[] = []): void {
     const skillBefore = snapshot(skillDir);
     const sitesBefore = snapshot(sitesDir);
     const run = deploy(args);
     expect(run.status, run.output).toBe(2);
     expect(run.output.trim()).toBe(line);
-    if (refused) expect(run.output).not.toContain(refused);
+    for (const word of refused) {
+      if (word !== undefined) expect(hasWord(run.output, word), `${word} printed`).toBe(false);
+    }
     expect(calls()).toEqual([]);
     expect(dfCalls()).toEqual([]);
     expect(snapshot(skillDir)).toEqual(skillBefore);
@@ -338,6 +396,12 @@ describe('refused input', () => {
   }
 
   const BAD_ENVS = [
+    'pr-12',
+    'pr-1',
+    'Preview',
+    'preview2',
+    'preview ',
+    'preview\n',
     'pr-0',
     'pr-012',
     'pr-abc',
@@ -347,6 +411,7 @@ describe('refused input', () => {
     'pr-',
     'pr--1',
     'pr-1234567890',
+    'pr-999999999',
     'staging',
     'production2',
     'PRODUCTION',
@@ -354,14 +419,14 @@ describe('refused input', () => {
     undefined,
   ];
   const ENV_CASES = BAD_ENVS.flatMap((env) =>
-    [['url'], ['load', SHA_A], ['up', SHA_A], ['down']].map(([command = '', ...rest]) => ({
+    [['url'], ['load', SHA_A], ['up', SHA_A, '12']].map(([command = '', ...rest]) => ({
       env,
       args: env === undefined ? [command] : [command, env, ...rest],
     })),
   );
 
   it.each(ENV_CASES)('DEPLOY-S-03: $args.0 with environment $env is refused', ({ env, args }) => {
-    expectRefused(args, UNKNOWN_ENV, env);
+    expectRefused(args, UNKNOWN_ENV, [env]);
   });
 
   const BAD_SHAS = [
@@ -376,55 +441,65 @@ describe('refused input', () => {
   const SHA_CASES = BAD_SHAS.flatMap((sha) =>
     [
       ['up', 'production'],
-      ['load', 'pr-12'],
+      ['load', 'preview'],
     ].map((prefix) => ({ sha, args: sha === undefined ? prefix : [...prefix, sha] })),
   );
 
   it.each(SHA_CASES)('DEPLOY-S-04: $args.0 $args.1 with SHA $sha is refused', ({ sha, args }) => {
-    expectRefused(args, NOT_A_SHA, sha);
+    expectRefused(args, NOT_A_SHA, [sha]);
   });
 
-  it.each([
-    { args: [], refused: undefined },
-    { args: ['rollback', 'production'], refused: 'rollback' },
-    { args: ['UP', 'production', SHA_A], refused: 'UP' },
-  ])('DEPLOY-S-05: subcommand $args answers the usage line', ({ args, refused }) => {
-    const skillBefore = snapshot(skillDir);
-    const sitesBefore = snapshot(sitesDir);
-    const run = deploy(args);
-    expect(run.status, run.output).toBe(2);
-    expect(run.lines).toHaveLength(1);
-    expect(run.lines[0]?.startsWith(USAGE), run.output).toBe(true);
-    if (refused !== undefined) expect(run.output).not.toContain(refused);
-    expect(calls()).toEqual([]);
-    expect(dfCalls()).toEqual([]);
-    expect(snapshot(skillDir)).toEqual(skillBefore);
-    expect(snapshot(sitesDir)).toEqual(sitesBefore);
+  const BAD_SHA = 'a'.repeat(39);
+  const USAGE_ROWS: { args: string[]; refused: string[] }[] = [
+    { args: [], refused: [] },
+    { args: ['rollback', 'production'], refused: ['rollback'] },
+    { args: ['UP', 'production', SHA_A], refused: ['UP'] },
+    { args: ['down', 'preview'], refused: ['down'] },
+    { args: ['down', 'production'], refused: ['down'] },
+    { args: ['url', 'preview', 'x'], refused: ['x'] },
+    { args: ['load', 'preview', SHA_A, 'x'], refused: ['x'] },
+    { args: ['up', 'production', SHA_A, '12'], refused: ['12'] },
+    { args: ['up', 'preview', SHA_A, '12', 'x'], refused: ['x'] },
+    { args: ['up', 'preview', SHA_A, 'abc', 'x'], refused: ['abc', 'x'] },
+  ];
+  // Each row with a SHA runs again with a bad SHA in its place: the usage line still wins.
+  const USAGE_CASES = USAGE_ROWS.flatMap((row) =>
+    row.args.includes(SHA_A)
+      ? [
+          row,
+          {
+            args: row.args.map((arg) => (arg === SHA_A ? BAD_SHA : arg)),
+            refused: [...row.refused, BAD_SHA],
+          },
+        ]
+      : [row],
+  ).map((row) => ({ ...row, name: row.args.join(' ') || '(nothing)' }));
+
+  it.each(USAGE_CASES)('DEPLOY-S-05: $name answers the usage line', ({ args, refused }) => {
+    expectRefused(args, USAGE, refused);
   });
 
-  it('DEPLOY-S-06: down production is refused and touches nothing', () => {
-    prepare('production');
-    writeFileSync(join(envDir('production'), 'images'), `${SHA_A}\n`);
-    writeFileSync(join(envDir('production'), 'app.env'), 'AUTH_SECRET=kept\n', { mode: 0o600 });
-    writeFileSync(siteFile('production'), siteText('production'));
-    expectRefused(['down', 'production'], NEVER_REMOVED);
+  it('DEPLOY-S-05: (filtered out) the environment is checked before extra arguments', () => {
+    expectRefused(['url', 'pr-12', 'x'], UNKNOWN_ENV, ['pr-12', 'x']);
+  });
+
+  const BAD_PRS = ['0', '012', 'abc', '12;id', '12 ', '12\n', '-1', '1234567890', '', undefined];
+
+  it.each(BAD_PRS.map((pr) => ({ pr })))(
+    'DEPLOY-S-32: up preview with PR $pr is refused',
+    ({ pr }) => {
+      const args = ['up', 'preview', SHA_A];
+      expectRefused(pr === undefined ? args : [...args, pr], NOT_A_PR, [pr]);
+    },
+  );
+
+  it('DEPLOY-S-32: the SHA is checked before the PR number; 9 digits are accepted', () => {
+    expectRefused(['up', 'preview', BAD_SHA, '0'], NOT_A_SHA, [BAD_SHA, '0']);
+    expectUp('preview', SHA_A, {}, '999999999');
   });
 });
 
 describe('up', () => {
-  function appEnv(env: string): Record<string, string> {
-    const path = join(envDir(env), 'app.env');
-    expect(existsSync(path), `${env}/app.env exists`).toBe(true);
-    const values: Record<string, string> = {};
-    for (const line of textOf(path)
-      .split('\n')
-      .filter((l) => l !== '')) {
-      const at = line.indexOf('=');
-      values[line.slice(0, at)] = line.slice(at + 1);
-    }
-    return values;
-  }
-
   it('DEPLOY-S-07: the first up writes app.env 0600 with fresh secrets, never printed', () => {
     prepare('production');
     const run = deploy(['up', 'production', SHA_A]);
@@ -447,8 +522,8 @@ describe('up', () => {
     }
     expect(existsSync(join(envDir('production'), 'app.env.new'))).toBe(false);
 
-    expectUp('pr-12', SHA_A);
-    const preview = appEnv('pr-12');
+    expectUp('preview', SHA_A);
+    const preview = appEnv('preview');
     expect(preview.POSTGRES_PASSWORD).not.toBe(password);
     expect(preview.AUTH_SECRET).not.toBe(secret);
   });
@@ -463,11 +538,11 @@ describe('up', () => {
     expect(readFileSync(path).equals(before)).toBe(true);
   });
 
-  it.each(['pr-12', 'production'])(
+  it.each(['preview', 'production'])(
     'DEPLOY-S-09: up %s calls inspect, compose up, validate, reload in order',
     (env) => {
       prepare(env);
-      const run = deploy(['up', env, SHA_A]);
+      const run = deploy(upArgs(env, SHA_A));
       expect(run.status, run.output).toBe(0);
       const dir = envDir(env);
       const log = calls();
@@ -498,96 +573,96 @@ describe('up', () => {
   );
 
   it('DEPLOY-S-10: an up with the site file already right does not reload the edge', () => {
-    expectUp('pr-12', SHA_A);
+    expectUp('preview', SHA_A);
     clearLogs();
-    expectUp('pr-12', SHA_A);
+    expectUp('preview', SHA_A);
     const log = calls();
     expect(log.length).toBeGreaterThan(0);
     expect(log.filter(isValidate)).toEqual([]);
     expect(log.filter(isReload)).toEqual([]);
     expect(log.filter(isImageRm)).toEqual([]);
-    expect(imagesOf('pr-12')).toEqual([SHA_A]);
+    expect(imagesOf('preview')).toEqual([SHA_A]);
   });
 
   it('DEPLOY-S-11: a failed validate puts the old site file back and does not reload', () => {
-    prepare('pr-12');
-    const old = 'pr-12.old.example {\n\trespond "old"\n}\n';
-    writeFileSync(siteFile('pr-12'), old);
-    const run = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'caddy validate' });
+    prepare('preview');
+    const old = 'preview.old.example {\n\trespond "old"\n}\n';
+    writeFileSync(siteFile('preview'), old);
+    const run = deploy(['up', 'preview', SHA_A, '12'], { FAKE_FAIL: 'caddy validate' });
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(NOT_VALID);
-    expect(existsSync(siteFile('pr-12'))).toBe(true);
-    expect(textOf(siteFile('pr-12'))).toBe(old);
+    expect(existsSync(siteFile('preview'))).toBe(true);
+    expect(textOf(siteFile('preview'))).toBe(old);
     expect(leftovers()).toEqual([]);
     expect(calls().filter(isValidate)).toHaveLength(1);
     expect(calls().filter(isReload)).toEqual([]);
     expect(run.output).not.toContain(HIDDEN);
 
-    rmSync(siteFile('pr-12'));
+    rmSync(siteFile('preview'));
     clearLogs();
-    const fresh = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'caddy validate' });
+    const fresh = deploy(['up', 'preview', SHA_A, '12'], { FAKE_FAIL: 'caddy validate' });
     expect(fresh.status, fresh.output).toBe(1);
     expect(fresh.lines).toContain(NOT_VALID);
-    expect(existsSync(siteFile('pr-12'))).toBe(false);
+    expect(existsSync(siteFile('preview'))).toBe(false);
     expect(leftovers()).toEqual([]);
     expect(calls().filter(isReload)).toEqual([]);
   });
 
   it('DEPLOY-S-12: a failed reload exits 1 with its line and no edge output', () => {
-    prepare('pr-12');
-    const run = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'caddy reload' });
+    prepare('preview');
+    const run = deploy(['up', 'preview', SHA_A, '12'], { FAKE_FAIL: 'caddy reload' });
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(NOT_RELOADED);
     expect(run.output).not.toContain(HIDDEN);
   });
 
   it.each([
-    { before: 'pr-12.old.example {\n\trespond "old"\n}\n', name: 'an old site file' },
+    { before: 'preview.old.example {\n\trespond "old"\n}\n', name: 'an old site file' },
     { before: undefined, name: 'no site file' },
   ])(
     'DEPLOY-S-29: a failed reload after a passing validate restores $name; a re-run reloads',
     ({ before }) => {
-      prepare('pr-12');
-      if (before !== undefined) writeFileSync(siteFile('pr-12'), before);
-      const run = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'caddy reload' });
+      prepare('preview');
+      if (before !== undefined) writeFileSync(siteFile('preview'), before);
+      const run = deploy(['up', 'preview', SHA_A, '12'], { FAKE_FAIL: 'caddy reload' });
       expect(run.status, run.output).toBe(1);
       expect(run.lines).toContain(NOT_RELOADED);
       expect(calls().filter(isValidate)).toHaveLength(1);
-      if (before === undefined) expect(existsSync(siteFile('pr-12'))).toBe(false);
-      else expect(textOf(siteFile('pr-12'))).toBe(before);
+      if (before === undefined) expect(existsSync(siteFile('preview'))).toBe(false);
+      else expect(textOf(siteFile('preview'))).toBe(before);
       expect(leftovers()).toEqual([]);
 
       clearLogs();
-      expectUp('pr-12', SHA_A);
+      expectUp('preview', SHA_A);
       expect(calls().filter(isValidate)).toHaveLength(1);
       expect(calls().filter(isReload)).toHaveLength(1);
-      expect(textOf(siteFile('pr-12'))).toBe(siteText('pr-12'));
+      expect(textOf(siteFile('preview'))).toBe(siteText('preview'));
     },
   );
 
   it('DEPLOY-S-13: (a) compose failing leaves no site file and keeps the SHA on record', () => {
-    prepare('pr-12');
-    const run = deploy(['up', 'pr-12', SHA_A], { FAKE_FAIL: 'compose up' });
+    prepare('preview');
+    const run = deploy(['up', 'preview', SHA_A, '12'], { FAKE_FAIL: 'compose up' });
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(UNHEALTHY);
     expect(calls().some((c) => isCompose(c) && c.args.includes('ps'))).toBe(true);
-    expect(existsSync(siteFile('pr-12'))).toBe(false);
+    expect(existsSync(siteFile('preview'))).toBe(false);
     expect(calls().filter(isValidate)).toEqual([]);
     expect(calls().filter(isReload)).toEqual([]);
-    expect(imagesOf('pr-12')).toEqual([SHA_A]);
+    expect(imagesOf('preview')).toEqual([SHA_A]);
   });
 
   it('DEPLOY-S-13: (b) compose failing on a new SHA removes no image and keeps the site', () => {
-    expectUp('pr-12', SHA_A);
-    expect(existsSync(siteFile('pr-12'))).toBe(true);
-    const site = readFileSync(siteFile('pr-12'));
+    expectUp('preview', SHA_A);
+    expect(existsSync(siteFile('preview'))).toBe(true);
+    const site = readFileSync(siteFile('preview'));
     clearLogs();
-    const run = deploy(['up', 'pr-12', SHA_B], { FAKE_FAIL: 'compose up' });
+    const run = deploy(['up', 'preview', SHA_B, '12'], { FAKE_FAIL: 'compose up' });
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(UNHEALTHY);
-    expect(imagesOf('pr-12')).toEqual([SHA_A, SHA_B]);
+    expect(imagesOf('preview')).toEqual([SHA_A, SHA_B]);
     expect(calls().filter(isImageRm)).toEqual([]);
-    expect(readFileSync(siteFile('pr-12')).equals(site)).toBe(true);
+    expect(readFileSync(siteFile('preview')).equals(site)).toBe(true);
   });
 
   it('DEPLOY-S-14: an image not loaded stops up before compose', () => {
@@ -601,7 +676,7 @@ describe('up', () => {
     expect(existsSync(siteFile('production'))).toBe(false);
   });
 
-  it.each(['production', 'pr-12'])(
+  it.each(['production', 'preview'])(
     'DEPLOY-S-15: up %s with a new SHA removes the old image only',
     (env) => {
       expectUp(env, SHA_A);
@@ -617,30 +692,10 @@ describe('up', () => {
       ).toEqual([]);
       expect(imagesOf(env)).toEqual([SHA_B]);
 
-      const failing = deploy(['up', env, SHA_A], { FAKE_FAIL: 'image rm' });
+      const failing = deploy(upArgs(env, SHA_A), { FAKE_FAIL: 'image rm' });
       expect(failing.status, failing.output).toBe(0);
     },
   );
-
-  it('DEPLOY-S-16: a preview removed while up waited is not deployed again', () => {
-    const run = deploy(['up', 'pr-12', SHA_A]);
-    expect(run.status, run.output).toBe(0);
-    expect(run.lines).toContain(REMOVED);
-    expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_A}`))).toBe(true);
-    expect(calls().filter(isCompose)).toEqual([]);
-    expect(calls().filter(isValidate)).toEqual([]);
-    expect(existsSync(siteFile('pr-12'))).toBe(false);
-    expect(existsSync(envDir('pr-12'))).toBe(false);
-
-    // Filtered out: production never takes that path.
-    clearLogs();
-    mkdirSync(envDir('production'));
-    const production = deploy(['up', 'production', SHA_A]);
-    expect(production.status, production.output).toBe(0);
-    expect(production.lines).not.toContain(REMOVED);
-    expect(calls().some(isComposeUp)).toBe(true);
-    expect(calls().filter(isImageRm)).toEqual([]);
-  });
 
   it('DEPLOY-S-17: up waits for the lock of its environment', { timeout: 15_000 }, async () => {
     prepare('production');
@@ -683,9 +738,9 @@ describe('up', () => {
 
 describe('load', () => {
   it('DEPLOY-S-19: load passes stdin to docker load, then checks the image', () => {
-    prepare('pr-12');
+    prepare('preview');
     const bytes = Buffer.from([0x1f, 0x8b, 0x00, 0xff, 0x0a, 0x41, 0x00, 0x42]);
-    const run = deploy(['load', 'pr-12', SHA_A], {}, bytes);
+    const run = deploy(['load', 'preview', SHA_A], {}, bytes);
     expect(run.status, run.output).toBe(0);
     expect(existsSync(file('loaded'))).toBe(true);
     expect(readFileSync(file('loaded')).equals(bytes)).toBe(true);
@@ -697,160 +752,232 @@ describe('load', () => {
     expect(dfCalls().some((line) => line.split(' ').includes(dataDir))).toBe(true);
 
     clearLogs();
-    const exactly = deploy(['load', 'pr-12', SHA_A], { FAKE_DF_AVAIL: String(TEN_GB_KB) }, bytes);
+    const exactly = deploy(['load', 'preview', SHA_A], { FAKE_DF_AVAIL: String(TEN_GB_KB) }, bytes);
     expect(exactly.status, exactly.output).toBe(0);
   });
 
   it('DEPLOY-S-20: under 10 GB free, load refuses before any docker call', () => {
-    prepare('pr-12');
-    const run = deploy(['load', 'pr-12', SHA_A], { FAKE_DF_AVAIL: String(TEN_GB_KB - 1) });
+    prepare('preview');
+    const run = deploy(['load', 'preview', SHA_A], { FAKE_DF_AVAIL: String(TEN_GB_KB - 1) });
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(LOW_DISK);
     expect(calls()).toEqual([]);
   });
 
   it('DEPLOY-S-21: an image missing after the load exits 1', () => {
-    prepare('pr-12');
-    const run = deploy(['load', 'pr-12', SHA_A], { FAKE_FAIL: 'image inspect' }, Buffer.from('x'));
+    prepare('preview');
+    const run = deploy(
+      ['load', 'preview', SHA_A],
+      { FAKE_FAIL: 'image inspect' },
+      Buffer.from('x'),
+    );
     expect(run.status, run.output).toBe(1);
     expect(run.lines).toContain(NOT_LOADED);
   });
 
-  it('DEPLOY-S-31: a load records its SHA, so a down without any up removes the image', () => {
-    prepare('pr-12');
-    const first = deploy(['load', 'pr-12', SHA_A], {}, Buffer.from('image'));
+  it('DEPLOY-S-31: a load records its SHA, so a later up removes the image', () => {
+    prepare('preview');
+    const first = deploy(['load', 'preview', SHA_A], {}, Buffer.from('image'));
     expect(first.status, first.output).toBe(0);
-    expect(imagesOf('pr-12')).toEqual([SHA_A]);
-    const again = deploy(['load', 'pr-12', SHA_A], {}, Buffer.from('image'));
+    expect(imagesOf('preview')).toEqual([SHA_A]);
+    const again = deploy(['load', 'preview', SHA_A], {}, Buffer.from('image'));
     expect(again.status, again.output).toBe(0);
-    expect(imagesOf('pr-12')).toEqual([SHA_A]);
-    const other = deploy(['load', 'pr-12', SHA_B], {}, Buffer.from('image'));
+    expect(imagesOf('preview')).toEqual([SHA_A]);
+    const other = deploy(['load', 'preview', SHA_B], {}, Buffer.from('image'));
     expect(other.status, other.output).toBe(0);
-    expect(imagesOf('pr-12')).toEqual([SHA_A, SHA_B]);
+    expect(imagesOf('preview')).toEqual([SHA_A, SHA_B]);
 
     clearLogs();
-    const down = deploy(['down', 'pr-12']);
-    expect(down.status, down.output).toBe(0);
-    for (const sha of [SHA_A, SHA_B]) {
-      expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${sha}`))).toBe(true);
-    }
-    expect(existsSync(envDir('pr-12'))).toBe(false);
+    expectUp('preview', SHA_B);
+    expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_A}`))).toBe(true);
+    expect(calls().filter((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_B}`))).toEqual([]);
   });
 });
 
-describe('down', () => {
-  it('DEPLOY-S-22: down removes one preview in order and nothing else', () => {
-    expectUp('production', SHA_B);
-    expectUp('pr-12', SHA_A);
-    expectUp('pr-13', SHA_B);
-    const kept = {
-      production: snapshot(envDir('production')),
-      pr13: snapshot(envDir('pr-13')),
-      productionSite: textOf(siteFile('production')),
-      pr13Site: textOf(siteFile('pr-13')),
-    };
-    clearLogs();
-    const run = deploy(['down', 'pr-12']);
-    expect(run.status, run.output).toBe(0);
-    const log = calls();
-    const validate = log.findIndex(isValidate);
-    const reload = log.findIndex(isReload);
-    const down = log.findIndex(isComposeDown);
-    const rm = log.findIndex((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_A}`));
-    expect(validate).toBeGreaterThanOrEqual(0);
-    expect(reload).toBeGreaterThan(validate);
-    expect(down).toBeGreaterThan(reload);
-    expect(rm).toBeGreaterThan(down);
-    expect(validateRecords()[0]?.['skill-scope-pr-12.caddy']).toBe('absent');
-    const dir = envDir('pr-12');
-    const compose = log[down];
-    expect(compose?.args.slice(0, 8)).toEqual([
+describe("the preview's PR record", () => {
+  /** compose down of the preview, with the arguments and environment of a reset to `sha`. */
+  function expectReset(call: Call | undefined, sha: string): void {
+    const dir = envDir('preview');
+    expect(call?.args).toEqual([
       'compose',
       '--project-name',
-      'skill-scope-pr-12',
+      'skill-scope-preview',
       '--project-directory',
       dir,
       '--file',
       join(dir, 'compose.yaml'),
       'down',
+      '--volumes',
+      '--remove-orphans',
     ]);
-    expect(compose?.args).toContain('--volumes');
-    expect(compose?.args).toContain('--remove-orphans');
-    expect(compose?.imageSha).toBe(SHA_A);
-    expect(compose?.webAlias).toBe('skill-scope-pr-12-web');
-    expect(existsSync(siteFile('pr-12'))).toBe(false);
-    expect(existsSync(dir)).toBe(false);
-    expect({
-      production: snapshot(envDir('production')),
-      pr13: snapshot(envDir('pr-13')),
-      productionSite: textOf(siteFile('production')),
-      pr13Site: textOf(siteFile('pr-13')),
-    }).toEqual(kept);
-    expect(kept.pr13Site).toBe(siteText('pr-13'));
+    expect(call?.imageSha).toBe(sha);
+    expect(call?.webAlias).toBe('skill-scope-preview-web');
+  }
+
+  function bytesOf(path: string): Buffer {
+    expect(existsSync(path), `${path} exists`).toBe(true);
+    return readFileSync(path);
+  }
+
+  /** DEPLOY-S-33: the first up of the preview. */
+  function firstUp(): void {
+    prepare('preview');
+    const run = deploy(['up', 'preview', SHA_A, '12']);
+    expect(run.status, run.output).toBe(0);
+    expect(calls().filter(isComposeDown)).toEqual([]);
+    expect(existsSync(prFile()), 'preview/pr exists').toBe(true);
+    expect(textOf(prFile())).toBe('12\n');
+    expect(existsSync(`${prFile()}.new`)).toBe(false);
+    expect(hasWord(run.output, '12'), run.output).toBe(false);
+    expect(run.lines).not.toContain(RESET);
+  }
+
+  /** DEPLOY-S-34: then an up of the same PR keeps the database. */
+  function samePrUp(): void {
+    const appEnvBefore = bytesOf(join(envDir('preview'), 'app.env'));
+    const prBefore = bytesOf(prFile());
+    clearLogs();
+    const run = deploy(['up', 'preview', SHA_B, '12']);
+    expect(run.status, run.output).toBe(0);
+    expect(calls().filter(isComposeDown)).toEqual([]);
+    expect(run.lines).not.toContain(RESET);
+    expect(bytesOf(join(envDir('preview'), 'app.env')).equals(appEnvBefore)).toBe(true);
+    expect(bytesOf(prFile()).equals(prBefore)).toBe(true);
+  }
+
+  it('DEPLOY-S-33: the first up records the PR, with no reset and nothing printed of it', () => {
+    firstUp();
   });
 
-  it('DEPLOY-S-23: down of a preview that is not there does nothing and exits 0', () => {
-    const run = deploy(['down', 'pr-99']);
-    expect(run.status, run.output).toBe(0);
-    expect(calls().filter(isCompose)).toEqual([]);
-    expect(calls().filter(isValidate)).toEqual([]);
-    expect(calls().filter(isReload)).toEqual([]);
+  it('DEPLOY-S-34: an up of the same PR keeps the database and the record', () => {
+    firstUp();
+    samePrUp();
   });
 
-  it('DEPLOY-S-24: down without an image record runs compose with IMAGE_SHA=none', () => {
-    prepare('pr-12');
-    // An environment that ran compose has its app.env (DEPLOY-S-30: without one, no compose).
-    writeFileSync(join(envDir('pr-12'), 'app.env'), 'AUTH_SECRET=placeholder\n', { mode: 0o600 });
-    const run = deploy(['down', 'pr-12']);
+  it('DEPLOY-S-35: an up of another PR empties the database first, then records the PR', () => {
+    firstUp();
+    samePrUp();
+    const appEnvBefore = bytesOf(join(envDir('preview'), 'app.env'));
+    const secrets = Object.values(appEnv('preview'));
+    clearLogs();
+    const run = deploy(['up', 'preview', SHA_B, '13']);
     expect(run.status, run.output).toBe(0);
+    const log = calls();
+    const inspect = log.findIndex(isInspect(SHA_B));
+    const down = log.findIndex(isComposeDown);
+    const up = log.findIndex(isComposeUp);
+    expect(inspect).toBeGreaterThanOrEqual(0);
+    expect(down).toBeGreaterThan(inspect);
+    expect(up).toBeGreaterThan(down);
+    expect(log.filter(isComposeDown)).toHaveLength(1);
+    expectReset(log[down], SHA_B);
+    expect(prRecords()).toEqual(['12\n']);
+    expect(textOf(prFile())).toBe('13\n');
+    expect(bytesOf(join(envDir('preview'), 'app.env')).equals(appEnvBefore)).toBe(true);
+    expect(run.lines).toContain(RESET);
+    expect(log.filter(isValidate)).toEqual([]);
+    expect(log.filter(isReload)).toEqual([]);
+    expect(hasWord(run.output, '12'), run.output).toBe(false);
+    expect(hasWord(run.output, '13'), run.output).toBe(false);
+    for (const secret of secrets) expect(run.output).not.toContain(secret);
+  });
+
+  it('DEPLOY-S-36: a failed reset keeps the record and touches nothing; the next up resets', () => {
+    firstUp();
+    samePrUp();
+    const dir = envDir('preview');
+    const before = {
+      site: bytesOf(siteFile('preview')),
+      appEnv: bytesOf(join(dir, 'app.env')),
+      images: bytesOf(join(dir, 'images')),
+    };
+    clearLogs();
+    const run = deploy(['up', 'preview', SHA_B, '13'], { FAKE_FAIL: 'compose down' });
+    expect(run.status, run.output).toBe(1);
+    expect(run.lines).toContain(NOT_EMPTIED);
+    expect(run.lines).not.toContain(RESET);
     const downs = calls().filter(isComposeDown);
     expect(downs).toHaveLength(1);
-    expect(downs[0]?.imageSha).toBe('none');
-    expect(downs[0]?.webAlias).toBe('skill-scope-pr-12-web');
-    expect(calls().filter(isImageRm)).toEqual([]);
-  });
-
-  it('DEPLOY-S-25: a failed validate after removing the site file stops down there', () => {
-    expectUp('pr-12', SHA_A);
-    clearLogs();
-    const run = deploy(['down', 'pr-12'], { FAKE_FAIL: 'caddy validate' });
-    expect(run.status, run.output).toBe(1);
-    expect(run.lines).toContain(NOT_VALID);
-    expect(existsSync(siteFile('pr-12'))).toBe(false);
+    expectReset(downs[0], SHA_B);
+    expect(textOf(prFile())).toBe('12\n');
+    expect(calls().filter(isComposeUp)).toEqual([]);
+    expect(calls().filter(isValidate)).toEqual([]);
     expect(calls().filter(isReload)).toEqual([]);
-    expect(run.output).not.toContain(HIDDEN);
+    expect(bytesOf(siteFile('preview')).equals(before.site)).toBe(true);
+    expect(bytesOf(join(dir, 'app.env')).equals(before.appEnv)).toBe(true);
+    expect(bytesOf(join(dir, 'images')).equals(before.images)).toBe(true);
+    expect(existsSync(`${prFile()}.new`)).toBe(false);
+    expect(existsSync(join(skillDir, 'preview.lock'))).toBe(false);
+
+    clearLogs();
+    const retry = deploy(['up', 'preview', SHA_B, '13']);
+    expect(retry.status, retry.output).toBe(0);
+    expect(calls().filter(isComposeDown)).toHaveLength(1);
+    expect(textOf(prFile())).toBe('13\n');
+  });
+
+  it('DEPLOY-S-37: a missing or malformed record with app.env counts as another PR', () => {
+    prepare('preview');
+    writeFileSync(join(envDir('preview'), 'app.env'), 'AUTH_SECRET=placeholder\n', { mode: 0o600 });
+    const run = deploy(['up', 'preview', SHA_A, '12']);
+    expect(run.status, run.output).toBe(0);
+    const log = calls();
+    const down = log.findIndex(isComposeDown);
+    expect(down).toBeGreaterThanOrEqual(0);
+    expect(log.findIndex(isComposeUp)).toBeGreaterThan(down);
+    expectReset(log[down], SHA_A);
+    expect(prRecords()).toEqual(['absent']);
+    expect(run.lines).toContain(RESET);
+    expect(textOf(prFile())).toBe('12\n');
+
+    writeFileSync(prFile(), 'abc\n');
+    clearLogs();
+    const malformed = deploy(['up', 'preview', SHA_B, '13']);
+    expect(malformed.status, malformed.output).toBe(0);
+    expect(calls().filter(isComposeDown)).toHaveLength(1);
+    const switched = calls();
+    const switchDown = switched.findIndex(isComposeDown);
+    expect(switchDown).toBeGreaterThanOrEqual(0);
+    expect(switched.findIndex(isComposeUp)).toBeGreaterThan(switchDown);
+    expectReset(switched[switchDown], SHA_B);
+    expect(prRecords()).toEqual(['abc\n']);
+    expect(malformed.lines).toContain(RESET);
+    expect(textOf(prFile())).toBe('13\n');
+  });
+
+  it('DEPLOY-S-37: (a) an image not loaded stops up before any reset, with no record', () => {
+    prepare('preview');
+    writeFileSync(join(envDir('preview'), 'app.env'), 'AUTH_SECRET=placeholder\n', { mode: 0o600 });
+    const run = deploy(['up', 'preview', SHA_A, '12'], { FAKE_FAIL: 'image inspect' });
+    expect(run.status, run.output).toBe(1);
+    expect(run.lines).toContain(NOT_LOADED);
+    expect(calls().filter(isCompose)).toEqual([]);
+    expect(existsSync(prFile())).toBe(false);
+  });
+
+  it('DEPLOY-S-37: (b) an image not loaded on a PR switch keeps the record and the database', () => {
+    prepare('preview');
+    writeFileSync(join(envDir('preview'), 'app.env'), 'AUTH_SECRET=placeholder\n', { mode: 0o600 });
+    writeFileSync(prFile(), '12\n');
+    const run = deploy(['up', 'preview', SHA_B, '13'], { FAKE_FAIL: 'image inspect' });
+    expect(run.status, run.output).toBe(1);
+    expect(run.lines).toContain(NOT_LOADED);
     expect(calls().filter(isComposeDown)).toEqual([]);
-    expect(existsSync(envDir('pr-12'))).toBe(true);
+    expect(textOf(prFile())).toBe('12\n');
   });
 
-  it('DEPLOY-S-26: (a) a site file without a folder is removed, no compose', () => {
-    writeFileSync(siteFile('pr-12'), siteText('pr-12'));
-    const run = deploy(['down', 'pr-12']);
-    expect(run.status, run.output).toBe(0);
-    expect(existsSync(siteFile('pr-12'))).toBe(false);
-    expect(calls().some(isValidate)).toBe(true);
-    expect(calls().some(isReload)).toBe(true);
-    expect(calls().filter(isCompose)).toEqual([]);
-  });
-
-  it('DEPLOY-S-26: (b) a folder with images but no compose.yaml is removed, no compose', () => {
-    mkdirSync(envDir('pr-12'));
-    writeFileSync(join(envDir('pr-12'), 'images'), `${SHA_A}\n`);
-    const run = deploy(['down', 'pr-12']);
-    expect(run.status, run.output).toBe(0);
-    expect(calls().filter(isCompose)).toEqual([]);
-    expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_A}`))).toBe(true);
-    expect(existsSync(envDir('pr-12'))).toBe(false);
-  });
-
-  it('DEPLOY-S-30: a folder with compose.yaml but no app.env is removed without compose', () => {
-    prepare('pr-12');
-    writeFileSync(join(envDir('pr-12'), 'images'), `${SHA_A}\n`);
-    const run = deploy(['down', 'pr-12']);
-    expect(run.status, run.output).toBe(0);
-    expect(calls().filter(isCompose)).toEqual([]);
-    expect(calls().some((c) => starts(c, 'image', 'rm', `skill-scope-web:${SHA_A}`))).toBe(true);
-    expect(existsSync(envDir('pr-12'))).toBe(false);
+  it('DEPLOY-S-38: production never resets and never touches a pr file', () => {
+    prepare('production');
+    const stray = join(envDir('production'), 'pr');
+    writeFileSync(stray, '99\n');
+    const before = readFileSync(stray);
+    for (const sha of [SHA_A, SHA_A, SHA_B]) {
+      const run = expectUp('production', sha);
+      expect(run.lines).not.toContain(RESET);
+    }
+    expect(calls().filter(isComposeDown)).toEqual([]);
+    expect(existsSync(stray)).toBe(true);
+    expect(readFileSync(stray).equals(before)).toBe(true);
   });
 });
 
@@ -858,7 +985,7 @@ describe("isolation from the server's other apps", () => {
   const ALLOWED_SITES = [
     ...Object.keys(OTHER_SITES),
     'skill-scope.caddy',
-    'skill-scope-pr-12.caddy',
+    'skill-scope-preview.caddy',
   ];
 
   /** The runs of DEPLOY-S-27; after each, the other sites are untouched. */
@@ -877,13 +1004,14 @@ describe("isolation from the server's other apps", () => {
       for (const name of readdirSync(sitesDir)) expect(ALLOWED_SITES, name).toContain(name);
     };
     prepare('production');
-    prepare('pr-12');
+    prepare('preview');
     const runs: [string[], Extra, number][] = [
       [['up', 'production', SHA_A], {}, 0],
-      // The failing validate comes first, while pr-12 has no site file, so validate runs.
-      [['up', 'pr-12', SHA_B], { FAKE_FAIL: 'caddy validate' }, 1],
-      [['up', 'pr-12', SHA_A], {}, 0],
-      [['down', 'pr-12'], {}, 0],
+      // The failing validate comes first, while the preview has no site file, so validate runs.
+      [['up', 'preview', SHA_B, '12'], { FAKE_FAIL: 'caddy validate' }, 1],
+      [['up', 'preview', SHA_A, '12'], {}, 0],
+      // A PR switch: the preview's compose down.
+      [['up', 'preview', SHA_B, '13'], {}, 0],
     ];
     for (const [args, extra, status] of runs) {
       const run = deploy(args, extra);
@@ -915,7 +1043,8 @@ describe("isolation from the server's other apps", () => {
           named.length > 0 &&
           named.every((t) => image.test(t))) ||
         (starts(call, 'compose', '--project-name') &&
-          ['skill-scope', 'skill-scope-pr-12'].includes(args[2] ?? '')) ||
+          ['skill-scope', 'skill-scope-preview'].includes(args[2] ?? '') &&
+          (!isComposeDown(call) || args[2] === 'skill-scope-preview')) ||
         (args.length === 8 &&
           starts(call, 'exec', 'edge-caddy-1', 'caddy') &&
           ['validate', 'reload'].includes(args[3] ?? '') &&
