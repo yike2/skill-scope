@@ -118,15 +118,23 @@ export function parseDaemonMessage(text: string): DaemonMessage | undefined {
     if (error.includes('\u0000')) return undefined;
     return { type, requestId, error };
   }
+  if (type === 'progress' && hasExactKeys(message, ['type', 'requestId', 'done', 'total'])) {
+    const { done, total } = message;
+    if (!isCount(done) || !isCount(total) || total < 1 || done > total) return undefined;
+    return { type, requestId, done, total };
+  }
   return undefined;
 }
 
 /** Applies one daemon message; one sent on another connection or in another status is ignored. */
 async function handle(runtimeId: string, entry: RuntimeSocket, message: DaemonMessage) {
-  if (message.type === 'progress') throw new Error('not implemented');
   let applied = false;
   if (entry.sent.has(message.requestId)) {
-    if (message.type === 'started') {
+    if (message.type === 'progress') {
+      // In memory only, answered while the request is running (docs/tech/web.md 1.4).
+      entry.progress?.set(message.requestId, { done: message.done, total: message.total });
+      applied = true;
+    } else if (message.type === 'started') {
       applied = await markStarted(runtimeId, message.requestId);
     } else {
       applied =
@@ -134,7 +142,10 @@ async function handle(runtimeId: string, entry: RuntimeSocket, message: DaemonMe
           ? await markDone(runtimeId, message.requestId, message.counts)
           : await markFailed(runtimeId, message.requestId, message.error);
       // An ignored one stays in the list, so a later close still fails the request.
-      if (applied) entry.sent.delete(message.requestId);
+      if (applied) {
+        entry.sent.delete(message.requestId);
+        entry.progress?.delete(message.requestId);
+      }
     }
   }
   // Never the counts, the error text or other content.
@@ -143,7 +154,7 @@ async function handle(runtimeId: string, entry: RuntimeSocket, message: DaemonMe
 
 function connect(ws: WebSocket, runtime: RuntimeAuth): void {
   const runtimeId = runtime.id;
-  const entry: RuntimeSocket = { socket: ws, sent: new Set() };
+  const entry: RuntimeSocket = { socket: ws, sent: new Set(), progress: new Map() };
   const sockets = runtimeSockets();
   const old = sockets.get(runtimeId);
   sockets.set(runtimeId, entry);

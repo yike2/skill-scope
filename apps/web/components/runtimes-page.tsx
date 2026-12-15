@@ -24,6 +24,7 @@ import {
 } from './ui/alert-dialog.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
+import { Progress } from './ui/progress.tsx';
 import {
   Dialog,
   DialogClose,
@@ -286,6 +287,22 @@ function Result({ request }: { request: GradingRequest }) {
           .
         </p>
       </>
+    );
+  }
+  if (request.status === 'running' && request.progress !== undefined) {
+    const { done, total } = request.progress;
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <Progress
+          value={done}
+          max={total}
+          aria-label="Grading progress"
+          className="w-24 shrink-0"
+        />
+        <span className="min-w-0 break-words tabular-nums">
+          {`${done} of ${total} ${total === 1 ? 'Session' : 'Sessions'}`}
+        </span>
+      </div>
     );
   }
   return (

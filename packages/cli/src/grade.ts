@@ -47,8 +47,8 @@ function formatSummary(run: GradingRun, maxCostUsd: number): string {
 
 /** One progress line without its newline: a 10-character bar of floor(done * 10 / total) `#`, then `-`, and `done of total`. */
 export function progressLine(progress: GradingProgress): string {
-  void progress;
-  throw new Error('not implemented');
+  const filled = Math.floor((progress.done * 10) / progress.total);
+  return `[${'#'.repeat(filled)}${'-'.repeat(10 - filled)}] ${progress.done} of ${progress.total}`;
 }
 
 /** The stderr warnings: a path when the warning has one, and its fixed reason. */
@@ -76,6 +76,9 @@ export async function runGradeCommand(
       limit: options.limit,
       maxCostUsd: options.maxCostUsd,
       storage,
+      ...(io.stderrIsTTY === true
+        ? { onProgress: (progress: GradingProgress) => io.stderr(`${progressLine(progress)}\n`) }
+        : {}),
       ...io.steps,
     });
     io.stdout(formatSummary(run, options.maxCostUsd));

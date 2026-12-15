@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import type { WebSocket } from 'ws';
 import { NextResponse } from 'next/server.js';
-import type { Runtime } from '../api.ts';
+import type { GradingProgress, Runtime } from '../api.ts';
 import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { requireUser } from './auth.ts';
 import { query } from './db.ts';
@@ -11,10 +11,11 @@ import { badRequest, error, internalError, readJsonObject, unauthorized, UUID_RE
 
 const SOCKETS = Symbol.for('skill-scope.runtime-sockets');
 
-/** One open Runtime WebSocket and the grading requests sent on it that are not finished yet. */
+/** One open Runtime WebSocket, the grading requests sent on it that are not finished yet and their last progress. */
 export interface RuntimeSocket {
   socket: WebSocket;
   sent: Set<string>; // request ids
+  progress?: Map<string, GradingProgress>; // request id → last report; `connect` always sets it
 }
 
 /** The open sockets by Runtime id, one map on globalThis (Symbol.for('skill-scope.runtime-sockets')). */

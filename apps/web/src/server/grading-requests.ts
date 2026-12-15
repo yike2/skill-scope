@@ -12,7 +12,7 @@ import { checkGradingOptions } from '../grading-options.ts';
 import { requireUser } from './auth.ts';
 import { isForeignKeyViolation, isUniqueViolation, query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, UUID_RE } from './http.ts';
-import { noSuchRuntime, openSocket } from './runtimes.ts';
+import { noSuchRuntime, openSocket, runtimeSockets } from './runtimes.ts';
 
 type DoneCounts = Extract<DaemonMessage, { type: 'done' }>['counts'];
 
@@ -41,6 +41,11 @@ function toGradingRequest(row: RequestRow): GradingRequest {
   };
   if (row.status === 'done' && row.counts) request.counts = row.counts;
   if (row.status === 'failed' && row.error !== null) request.error = row.error;
+  // The last progress kept on the Runtime's open connection, only while running (1.4).
+  if (row.status === 'running' && row.runtime_id !== null) {
+    const progress = runtimeSockets().get(row.runtime_id)?.progress?.get(row.id);
+    if (progress !== undefined) request.progress = { done: progress.done, total: progress.total };
+  }
   return request;
 }
 

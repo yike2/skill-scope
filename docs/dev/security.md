@@ -65,6 +65,7 @@ With `USE_MOCK=1` (local development only) auth is the mock with no bcrypt and i
 
 **A08 Software or Data Integrity Failures**
 The server validates the shape of every uploaded payload.
+Daemon messages are checked the same way: `progress` carries only two integer counts, `done ≤ total`, and is kept only for a request sent on that Runtime's connection, and answered only while it is running; it is kept in memory, not stored (`docs/tech/web.md` 1.4, 3.2).
 
 **A09 Security Logging and Alerting Failures**
 Log events (login, registration, upload, failures), never Session content, prompts, code, tokens

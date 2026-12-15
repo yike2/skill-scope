@@ -1,6 +1,6 @@
 // The daemon's grading request and its messages (docs/tech/web.md 3.2, docs/tech/daemon.md 1.5).
 import { runGrading } from '@skill-scope/core';
-import type { GradingRun } from '@skill-scope/core';
+import type { GradingProgress, GradingRun } from '@skill-scope/core';
 import { formatUsd } from '@skill-scope/report';
 import { defaultStorePath, openSqliteStorage } from '@skill-scope/store';
 import type { SqliteStorage } from '@skill-scope/store';
@@ -101,7 +101,10 @@ export async function runGradeRequest(
   const { requestId } = request;
   let ending: Ending;
   try {
-    ending = await grade(request.options, config, () => send({ type: 'started', requestId }), io);
+    const started = () => send({ type: 'started', requestId });
+    const progress = ({ done, total }: GradingProgress) =>
+      send({ type: 'progress', requestId, done, total });
+    ending = await grade(request.options, config, started, progress, io);
   } catch {
     // The lock release or the store close threw; its message is never sent or printed.
     ending = { failed: 'Local store error' };
@@ -125,11 +128,12 @@ export async function runGradeRequest(
   );
 }
 
-/** Checks the options, opens the store, takes the lock, grades and uploads. */
+/** Checks the options, opens the store, takes the lock, grades (reporting progress) and uploads. */
 async function grade(
   rawOptions: unknown,
   config: DaemonConfig,
   started: () => void,
+  progress: (progress: GradingProgress) => void,
   io: Pick<CliIo, 'stderr' | 'steps'>,
 ): Promise<Ending> {
   const options = checkGradingOptions(rawOptions);
@@ -157,6 +161,7 @@ async function grade(
           ...options,
           maxCostUsd: DEFAULT_MAX_COST_USD,
           storage,
+          onProgress: progress,
           ...io.steps,
         });
       } catch (error) {

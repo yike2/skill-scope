@@ -36,6 +36,7 @@ As a Skill author who codes with Claude Code every day, I want to connect my mac
 - [ ] No session is graded twice.
 - [ ] Skill Scope adds nothing to the agent, so the agent is no slower after installation.
 - [ ] On the web page I choose the connected machine, the model (haiku by default) and the limits, start grading, and see whether it is waiting, running, done or failed.
+- [ ] While grading runs, I see how many of the selected sessions are done, in the terminal and on the web page.
 - [ ] When grading started on the web page ends, its results, and those of earlier grading I started from the command line, appear on the web page without further action from me.
 
 **US2 · Code and conversations never leak**

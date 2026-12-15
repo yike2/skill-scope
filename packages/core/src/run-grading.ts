@@ -67,7 +67,6 @@ export interface GradingRun {
  * saves each one through the storage adapter.
  */
 export async function runGrading(options: RunGradingOptions): Promise<GradingRun> {
-  if (options.onProgress !== undefined) throw new Error('not implemented');
   const {
     model,
     storage,
@@ -76,6 +75,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
     readSession = readClaudeCodeSession,
     gradeSession = grade,
     pickModel = () => pickDefaultModel(),
+    onProgress,
   } = options;
   // Absent model: picked once, right before the first grade; a rejected pick rejects the run.
   let runModel = model;
@@ -97,6 +97,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
   const onNoCost = () => {
     answersWithoutCost += 1;
   };
+  const total = new Set(selection.sessions.map((selected) => selected.sessionId)).size;
   const seen = new Set<string>();
   for (const { sessionId, path } of selection.sessions) {
     if (seen.has(sessionId)) continue;
@@ -108,6 +109,7 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
       continue;
     }
 
+    onProgress?.({ done: saved.length + failed.length, total });
     let session: Session;
     try {
       session = await readSession(path);
@@ -137,6 +139,8 @@ export async function runGrading(options: RunGradingOptions): Promise<GradingRun
     await storage.save(output);
     saved.push({ sessionId, path, status: output.status });
   }
+  // Sessions left out by the cap count as done for this run, so the last report is always full.
+  if (total > 0) onProgress?.({ done: total, total });
 
   return {
     saved,
