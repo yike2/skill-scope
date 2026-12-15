@@ -20,7 +20,7 @@ export type DaemonMessage =
   | {
       type: 'done';
       requestId: string;
-      counts: { graded: number; skipped: number; failed: number };
+      counts: { graded: number; skipped: number; failed: number; estimatedCostUsd: number };
     }
   | { type: 'failed'; requestId: string; error: FailedMessage };
 
@@ -75,9 +75,9 @@ export function checkGradingOptions(value: unknown): GradingOptions | undefined 
   return { model, days, skipChangedWithinMinutes, limit };
 }
 
-type Ending =
-  | { failed: FailedMessage }
-  | { counts: { graded: number; skipped: number; failed: number }; uploaded: number };
+type DoneCounts = Extract<DaemonMessage, { type: 'done' }>['counts'];
+
+type Ending = { failed: FailedMessage } | { counts: DoneCounts; uploaded: number };
 
 /** Runs one grading request. Never throws: a lock release or store close that throws sends `Local store error`. The lock is released whenever this request took it, and the store is always closed. */
 export async function runGradeRequest(
@@ -151,6 +151,7 @@ async function grade(
           graded: run.saved.filter((s) => s.status === 'graded').length,
           skipped: run.saved.filter((s) => s.status === 'skipped').length,
           failed: run.failed.length,
+          estimatedCostUsd: 0,
         },
         uploaded: upload.uploaded,
       };

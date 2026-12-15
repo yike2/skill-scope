@@ -401,7 +401,11 @@ describe('grading requests over the socket', () => {
     expect(server.timeline).toEqual(['started', 'upload', 'done']);
     expect(server.connections[0]?.messages).toEqual([
       { type: 'started', requestId: 'r1' },
-      { type: 'done', requestId: 'r1', counts: { graded: 1, skipped: 0, failed: 0 } },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 1, skipped: 0, failed: 0, estimatedCostUsd: 0 },
+      },
     ]);
     expect(run.stdout).toContain('Grading request r1: done (');
     expect(lockIsFree()).toBe(true);

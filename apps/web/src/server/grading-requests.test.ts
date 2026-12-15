@@ -1178,6 +1178,75 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     }
     await expectUnchanged(before);
   });
+
+  it('GR-I-25: markDone stores estimatedCostUsd as sent, and the list answers it', async () => {
+    const { user, cookie } = await account('gr-i-25');
+    const { runtime } = await created(cookie);
+    const counts = { graded: 2, skipped: 1, failed: 0 };
+    const costs = [0.31, 0, 0.30000000000000004, 5e-7, 1e21];
+    const withCost: [id: string, cost: number][] = [];
+    for (const cost of costs) {
+      const id = await insertRequest(user.id, runtime.id, 'running');
+      expect(
+        await markDone(runtime.id, id, { ...counts, estimatedCostUsd: cost }),
+        String(cost),
+      ).toBe(true);
+      withCost.push([id, cost]);
+    }
+    const noCost = await insertRequest(user.id, runtime.id, 'running');
+    expect(await markDone(runtime.id, noCost, counts)).toBe(true);
+
+    for (const [id, cost] of withCost) {
+      const row = await requestRow(id);
+      expect(row?.status, String(cost)).toBe('done');
+      expect(row?.counts, String(cost)).toEqual({ ...counts, uploaded: 0, estimatedCostUsd: cost });
+    }
+    const noCostRow = await requestRow(noCost);
+    expect(Object.keys(noCostRow?.counts ?? {}).sort()).toEqual([
+      'failed',
+      'graded',
+      'skipped',
+      'uploaded',
+    ]);
+
+    const byId = new Map((await list(cookie)).map((request) => [request.id, request]));
+    for (const [id, cost] of withCost) {
+      expect(byId.get(id)?.counts?.estimatedCostUsd, String(cost)).toBe(cost);
+    }
+    expect(byId.get(noCost)?.counts).toEqual({ ...counts, uploaded: 0 });
+    expect(Object.keys(byId.get(noCost)?.counts ?? {})).not.toContain('estimatedCostUsd');
+  });
+
+  it('GR-I-26: markDone with a cost changes nothing outside the Runtime’s running request', async () => {
+    const { user, cookie } = await account('gr-i-26');
+    const a = await created(cookie, 'made-up a');
+    const b = await created(cookie, 'made-up b');
+    const waiting = await insertRequest(user.id, a.runtime.id, 'waiting');
+    const done = await insertRequest(user.id, a.runtime.id, 'done', {
+      counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1 },
+      finished: true,
+    });
+    const failed = await insertRequest(user.id, a.runtime.id, 'failed', {
+      error: 'made-up failure',
+      finished: true,
+    });
+    const otherRuntime = await insertRequest(user.id, b.runtime.id, 'running');
+    const before = await snapshot([waiting, done, failed, otherRuntime]);
+    const counts = { graded: 1, skipped: 0, failed: 0, estimatedCostUsd: 0.31 };
+
+    expect(await markDone(a.runtime.id, waiting, counts)).toBe(false);
+    expect(await markDone(a.runtime.id, done, counts)).toBe(false);
+    expect(await markDone(a.runtime.id, failed, counts)).toBe(false);
+    expect(await markDone(a.runtime.id, otherRuntime, counts)).toBe(false);
+    expect(await markDone(a.runtime.id, randomUUID(), counts)).toBe(false);
+    await expectUnchanged(before);
+    expect((await requestRow(done))?.counts).toEqual({
+      graded: 1,
+      skipped: 0,
+      failed: 0,
+      uploaded: 1,
+    });
+  });
 });
 
 // --- Start-up cleanup on a throwaway database ---
