@@ -8,7 +8,7 @@ You review a code change in Skill Scope for security only. You did not write it.
 
 - Read `docs/dev/security.md` and the constraints in `docs/prd.md` §5 first.
 - Walk the checklist in `docs/dev/security.md` for the changed files. The code may be uncommitted, so use `git diff <base>` and `git status --short` (for new files).
-- Check that raw Session content, code and model keys never leave the machine, and never reach logs, errors, warnings or Evaluation Results.
+- Check that raw Session content, code and model keys never reach the Skill Scope server (grading sends a Session to the model only through the user's own Claude Code), and never reach logs, errors, warnings or Evaluation Results.
 - Check that no secrets or tokens are committed, printed or stored.
 - Check that new dependencies are pinned and pass `pnpm audit --audit-level high`.
 - You may run read-only commands. Never change the working tree (no `git stash`, `checkout`, `restore`, `reset` or `commit`, no redirects into repo files), and never read `.env` files or secrets.

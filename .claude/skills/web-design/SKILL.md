@@ -1,6 +1,6 @@
 ---
 name: web-design
-description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, grouped tables, the results tree and its delete dialogs, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, motion, loading skeletons, empty states, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
+description: UI design rules for Skill Scope's web app (apps/web): light and dark theme tokens, label colours, fonts and type scale, spacing, the sidebar shell and theme switch, the landing page and the docs pages, grouped tables, the results tree and its delete dialogs, breadcrumb and properties panel, badges, mobile layout, the note for text not uploaded, motion, loading skeletons, empty states, which shadcn components to use, and the self-check before a UI change is done. Use when building, restyling or reviewing any page or component in apps/web.
 ---
 
 # Web design
@@ -92,7 +92,7 @@ Inter Variable for text (`font-sans`); JetBrains Mono Variable (`font-mono`) for
 | Table and panel headers: uppercase, `tracking-[0.08em]`, `text-muted-foreground` | `text-xs`               | 12 px |
 | Badges, Session ids (`font-mono text-muted-foreground`)                          | `text-xs`               | 12 px |
 
-Counts use `tabular-nums`. Nothing is larger than `text-lg`, except the landing page's `h1` and stats numbers (section 18); its section `h2`s are `text-xl`.
+Counts use `tabular-nums`. Nothing is larger than `text-lg`, except the landing page's `h1` and stats numbers (section 18) and the docs pages' `h1` (section 23); the landing page's section `h2`s are `text-xl`. The landing and docs prose keeps the browser's 16 px body size.
 
 ## 6. Spacing and density
 
@@ -105,13 +105,13 @@ Counts use `tabular-nums`. Nothing is larger than `text-lg`, except the landing 
 
 ## 7. App shell
 
-Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`):
+Signed-in pages only (`app/(signed-in)/layout.tsx`); `/`, `/docs`, `/login`, `/register` and `/authorize` have no shell. Built with the shadcn `Sidebar` (`collapsible="offcanvas"`):
 
-- Header: a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`.
-- Two menu entries, each a `SidebarMenuButton asChild isActive={…}` around a `Link`, with `aria-current="page"` when active: "Evaluation Results" (`/results`, active on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`) and "Runtimes" (`/runtimes`, `ServerIcon`).
+- Header: one `Link` to `/` (`HomeLink`, `aria-label="Skill Scope home"`, which holds the visible name) around a search icon in `text-primary` and "Skill Scope" in `font-mono font-semibold`, with `rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring`. It leads a logged-in user to the landing page, whose header leads back (section 18).
+- Three menu entries, each a `SidebarMenuButton asChild isActive={…}` around a `Link`, with `aria-current="page"` when active: "Evaluation Results" (`/results`, active on `/results`, `/skills/*`, `/subagents/*` and `/rule-files`) and "Runtimes" (`/runtimes`, `ServerIcon`), then "Docs" (`/docs`, `BookOpenIcon`, a `SidebarMenuButton asChild` with no `isActive` and always `text-muted-foreground`: the docs sit outside the shell, so it is never active).
 - Footer, top to bottom: the theme switch (section 8), then the user's email (`truncate`, `text-xs text-sidebar-foreground` for AA contrast) and a Log out icon button (`aria-label="Log out"`).
 - From `md` up the sidebar is always open: `SidebarProvider` gets `open` (true) and an `onOpenChange` that ignores changes, so Ctrl/Cmd+B cannot collapse it and there is no trigger. The `sidebar_state` cookie it may write stays as shadcn ships it.
-- Below `md` a top bar shows `SidebarTrigger` and the product name, and the sidebar opens as a sheet.
+- Below `md` a top bar shows `SidebarTrigger` and the same home link, and the sidebar opens as a sheet, whose header holds the home link too.
 - Content sits in `SidebarInset`.
 - One edit to the generated `sidebar.tsx`: `SidebarMenuButton` and `SidebarMenuSubButton` set `data-active={isActive || undefined}`. Tailwind's `data-active:` matches the attribute whatever its value, so an inactive entry must not carry `data-active="false"`.
 
@@ -165,7 +165,7 @@ A centred `Card` `max-w-sm` with the product name above it (`font-mono`). `Field
 
 `/authorize` uses the same centred card. The Runtime name and the code sit in a `dl` (`dt` in `text-xs text-muted-foreground`); the name has `break-all`, so a 100-character name with no spaces fits 390 px, and the code is in `font-mono`. The warning is a `text-muted-foreground` paragraph. Authorize is the default `Button` and Deny `variant="outline"`, both disabled while a request runs. State messages are plain paragraphs; errors are in `role="alert"`. While the request loads, the card holds three `Skeleton` lines in an `aria-hidden` element (no `role="status"`), and the card's content fades in when it shows anything but the skeleton lines (section 22).
 
-No theme switch on these pages or on the landing page (`/`).
+No theme switch on these pages, on the landing page (`/`) or on the docs pages.
 
 ## 14. Components
 
@@ -197,7 +197,7 @@ Before a UI change is done:
   - font preloading (`@fontsource` serves the fonts from the app);
   - the skip link (two sidebar entries before the content, so it saves no real navigation);
   - Title Case (section 16).
-- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open (Reconnect included), and `/results` showing the tree and each delete dialog open, and as `no-consent@example.com` a detail page with the section 21 note.
+- Check every changed page at 390 px wide, in light and in dark: no horizontal scroll of the page, the table container or a quote. This includes the landing page logged out and logged in (the Quick start panel and its call to action included), every docs page, `/authorize` with a long Runtime name, `/runtimes` with a long Runtime name and each dialog open (Reconnect included), and `/results` showing the tree and each delete dialog open, and as `no-consent@example.com` a detail page with the section 21 note.
 - With `prefers-reduced-motion: reduce` emulated in DevTools, nothing moves and every page ends in its final state; check the loading skeleton in dark too.
 - When the list page's row link or mobile row layout changes, open it once in Safari (WebKit) by hand.
 - Then run the Definition of Done in `CLAUDE.md`.
@@ -206,13 +206,16 @@ Before a UI change is done:
 
 The public page at `/` (`components/landing-page.tsx`), outside the app shell. No theme switch, no images or screenshots, no interactive demos; plain sections with `Card`, `LabelBadge` and lucide icons, no client state of its own.
 
-- Header: `h-14 border-b`, its content `max-w-5xl mx-auto px-4 md:px-8`. The product name on the left as in the app shell (search icon in `text-primary`, "Skill Scope" in `font-mono font-semibold`); in the middle a `nav aria-label="Page"`, `hidden lg:flex` (at `md` it wraps beside Open Evaluation Results), with in-page links (`text-sm text-muted-foreground hover:text-foreground transition-colors`) to What gets evaluated, How it works and the Q&A; the actions on the right as `Button size="sm"`: logged out a ghost "Log in" and a default "Register", logged in one "Open Evaluation Results". At 390 px everything stays on one line.
+- Header: `SiteHeader` (`components/site-header.tsx`), shared with the docs pages: `h-14 border-b`, its content `max-w-5xl mx-auto px-4 md:px-8`. The product name on the left as in the app shell, as one `Link` to `/` named "Skill Scope home" with the same focus ring; in the middle the landing page's `nav aria-label="Page"`, `hidden lg:flex` (at `md` it wraps beside Open Evaluation Results), with in-page links (`text-sm text-muted-foreground hover:text-foreground transition-colors`) to What gets evaluated, Quick start and the Q&A; the actions on the right as `Button size="sm"`: a ghost "Docs" (`hidden sm:inline-flex`: below `sm` the footer and the Quick start link to the docs), then logged out a ghost "Log in" and a default "Register", logged in one "Open Evaluation Results". At 390 px everything stays on one line, logged out and logged in.
 - Hero: the `h1` in `text-4xl font-semibold tracking-tight md:text-5xl`, its last words ("perform in real Sessions.") in a `span.text-primary` (green passes AA only as large text, which this is); the lede `text-base text-muted-foreground max-w-2xl`; the actions in `flex flex-wrap gap-3` (logged out: Register default, Log in outline); `pt-12 pb-8 md:pt-20`.
 - Product frame: a `figure` holding a `div inert` with `rounded-lg border bg-muted p-2 md:p-3` around the unchanged `ReportList`; the `figcaption` in `text-xs text-muted-foreground`. No shadow, no gradient, no drawn browser chrome. The page has this one `figure`.
 - Stats, after the frame and outside it: a `ul` `grid grid-cols-2 gap-4 md:grid-cols-4`, each `li` `border-t pt-3` with its number in `font-mono text-2xl font-semibold tabular-nums` and a `text-muted-foreground` line; under it a `text-xs text-muted-foreground` note. The numbers come from `GRADING_DEFAULTS` and the CLI's default cost cap.
-- Sections: `py-12 md:py-16`, separated by `border-t`; the section `h2` in `text-xl font-semibold`; `gap-4` inside a section. The first five show a `font-mono text-xs text-muted-foreground` number (`01`…`05`) in a `span` above the `h2`, outside it. In order: What gets evaluated (three `Card`s with an `h3`, a sentence and label badges without counts), What does a result show? (two `Card`s: the quote `pre` of section 11, then a badge, the reason and the 130 px `dl`; a `text-xs` caption naming the mock data), What runs where? (per run mode an `h3` and an `ol` of four `rounded-lg border bg-card p-3` boxes, `flex flex-col md:flex-row gap-2`, with an `aria-hidden` `ArrowRight` between boxes, `rotate-90 md:rotate-0`; command names are box titles in `font-mono`, not `code`), How it works, Grading runs on your machine, the Q&A (`dl` `grid gap-x-8 gap-y-6 md:grid-cols-2`, `dt` `font-medium`, `dd` `text-muted-foreground`), and the final call to action (the hero's actions).
-- Steps: an `ol` as `grid gap-4 md:grid-cols-3` of `Card`s; the step number in `font-mono text-xs text-muted-foreground`; each step's content is its command as a `CopyBlock` without a caption (section 19; "Copy install command", "Copy grade command", "Copy report command"), then one paragraph. Every `code` on the page is a `CopyBlock`.
-- Footer: `border-t py-6 text-sm text-muted-foreground`; the GitHub link, in the footer only, is a plain `a` (external, same tab).
+- Sections: `py-12 md:py-16`, separated by `border-t`; the section `h2` in `text-xl font-semibold`; `gap-4` inside a section. The first five show a `font-mono text-xs text-muted-foreground` number (`01`…`05`) in a `span` above the `h2`, outside it. In order: What gets evaluated (three `Card`s with an `h3`, a sentence and label badges without counts), What does a result show? (two `Card`s: the quote `pre` of section 11, then a badge, the reason and the 130 px `dl`; a `text-xs` caption naming the mock data), What runs where? (per run mode an `h3` and an `ol` of four `rounded-lg border bg-card p-3` boxes, `flex flex-col md:flex-row gap-2`, with an `aria-hidden` `ArrowRight` between boxes, `rotate-90 md:rotate-0`; command names are box titles in `font-mono`, not `code`), Quick start, Grading runs on your machine, the Q&A (`dl` `grid gap-x-8 gap-y-6 md:grid-cols-2`, `dt` `font-medium`, `dd` `text-muted-foreground`), and the final call to action (the hero's actions).
+- Quick start (`section id="quick-start"`): the one section on a full-width `bg-muted` band (`border-t`, its content in the usual `max-w-5xl` frame), so it stands out from the plain sections around it. Under the `h2` one sentence, then `grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start` with two parts:
+  - The terminal panel: a `div` with `class="dark"`, so the `.dark` tokens apply inside it in both colour schemes (the only element besides `<html>` that carries the class), as `rounded-lg border bg-background text-foreground`. A title row (`border-b px-4 py-2.5 font-mono text-xs text-muted-foreground`, `TerminalIcon` in `text-primary`, "Terminal"); then an `ol` of the three steps, each `li` a `grid-cols-[1.75rem_minmax(0,1fr)]` row: the number in a `size-7 rounded-full border border-primary font-mono text-xs text-primary` ring, an `aria-hidden` `w-px bg-primary/40` line from it down to the next number, and the content: an `h3` (`text-sm font-medium`), the command as a `CopyBlock` without a caption (section 19; "Copy install command", "Copy grade command", "Copy report command") and one `text-sm text-muted-foreground` note. Under a `border-t`, a `text-xs text-muted-foreground` caption and a `pre` (`font-mono text-xs whitespace-pre-wrap break-words`, so nothing scrolls sideways) with a `text-primary` "$", `skill-scope report`, the Markdown title and the first object's heading and counts as `renderMarkdown` writes them over the mock Report, cut with "…"; no sample for an empty Report.
+  - The web call to action: a `Card` with an `h3` "Or grade from the web page", one sentence, and buttons in `flex flex-wrap gap-2`: the default `Button` "Register" (`/register`) logged out or "Open Runtimes" (`/runtimes`) logged in, then an outline "Read how to connect" (`/docs/connect`).
+    Every `code` on the page is a `CopyBlock`; the sample is a `pre`, not `code`.
+- Footer: `border-t py-6 text-sm text-muted-foreground`; on the right a `Link` "Docs" (`/docs`) and the GitHub link, in the footer only, a plain `a` (external, same tab), both `underline-offset-4 hover:underline`.
 - Only semantic tokens, so light and dark follow.
 
 ## 19. Runtimes page
@@ -258,3 +261,16 @@ Shown in place of text that was not uploaded (`components/not-uploaded-note.tsx`
 - In use: the row chevron (section 9); `animate-fade-in` (`app/globals.css`, 200 ms opacity) on a page's content when its data arrives and on the `/authorize` card content when it shows anything but the skeleton lines; the `Skeleton` pulse; the `Progress` fill's `transition-all` as it ships, when a poll moves it.
 - Dialogs and sheets do not animate in or out: their `animate-in` classes have no effect, since `tw-animate-css` is not installed. Only the sheet's and the sidebar's own transitions run.
 - `app/globals.css` turns every animation and transition off under `prefers-reduced-motion: reduce`, so components add no `motion-reduce:` classes.
+
+## 23. Docs pages
+
+The public pages under `/docs` (`app/docs/`, `components/docs/`), outside the app shell, in the style of a product docs site: a table of contents on the left and one page per topic. No theme switch, no search; plain text, tables and `CopyBlock`s, no client state beyond the current path.
+
+- Layout (`app/docs/layout.tsx`): `SiteHeader` (section 18) without the Page nav; then, in the `max-w-5xl` frame, `grid gap-6 py-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-10 md:py-10`: an `aside` with the table of contents and a `main` (`max-w-3xl min-w-0 flex flex-col gap-10`) holding the page and the pager.
+- Table of contents (`DocsToc`): a `nav aria-label="Docs"` with one `Link` per page of `DOCS_PAGES`, `block rounded-md px-2 py-1.5 text-sm transition-colors` with the focus ring; the current page `bg-accent font-medium text-foreground` and `aria-current="page"`, the others `text-muted-foreground hover:text-foreground`. From `md` up it is `sticky top-6`; below `md` the same list sits in a native `details` (`rounded-lg border bg-card`, closed) whose `summary` reads "Docs pages: <current title>". Only one of the two navs is displayed.
+- Pager (`DocsPager`): a `nav aria-label="Previous and next page"` after `border-t pt-6`, `flex flex-col gap-3 sm:flex-row`, with up to two `Link` boxes (`flex-1 rounded-lg border bg-card p-3 hover:bg-accent transition-colors`): a `text-xs text-muted-foreground` "Previous" or "Next" over the page title with a chevron; Next aligned right.
+- Page (`DocsArticle`): an `article` with the `h1` in `text-2xl font-semibold tracking-tight`, a `text-base text-muted-foreground` lede, then `section`s (`DocsSection`, `flex flex-col gap-3 leading-relaxed`) each with an `h2` in `text-lg font-semibold`.
+- Text: paragraphs, `ul` (`list-disc pl-5 marker:text-faint`) and `ol` (`list-decimal pl-5`); a command, option or path inside a sentence in `Code` (`rounded-sm bg-quote-bg px-1 py-0.5 font-mono text-xs wrap-anywhere`); links `underline underline-offset-4 hover:text-primary`, a `Link` inside the site and a plain `a` with `rel="noreferrer"` to GitHub.
+- Commands: each runnable command is a `CopyBlock` without a caption, its button named for what it copies, unique on the page. A command synopsis with placeholders (the CLI reference) is a `pre` in the quote style of section 11 with `text-xs`, without a copy button.
+- Tables (`TermTable`): the `rounded-lg border bg-card` frame with the uppercase header row of section 5 from `md` up (`sr-only` below); rows separated by `border-row-border`; below `md` table, `tbody`, `tr` and `td` are all `block`, so each row shows the term over its meaning and nothing scrolls sideways at 390 px. The Labels page puts a `LabelBadge` in the term cell; the CLI reference an option in `font-mono text-xs`.
+- Copy: plain English with the glossary terms, facts from the app's constants (`docs/tech/web.md` 1.7), never a second copy of the install command or a default.

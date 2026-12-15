@@ -41,7 +41,7 @@ As a Skill author who codes with Claude Code every day, I want to connect my mac
 
 **US2 · Code and conversations never leak**
 As a Skill author, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
-- [ ] My raw conversations and code never leave my machine.
+- [ ] My raw conversations and code never reach the Skill Scope server; to grade, they go to the model only through my own Claude Code.
 - [ ] No conversation excerpt and none of my personal files are uploaded without my approval.
 - [ ] I can delete results from the server, for one skill, subagent or rule file on one day, for one day of a machine, or for a whole machine; my machine keeps its own copy.
 
@@ -73,7 +73,7 @@ As a Skill author, I want to choose the model used for grading and cap the spend
 - Two run modes:
   - **Local mode**: the user starts grading manually through the CLI; the CLI calls Skill Scope's grading pipeline (session selection, Session Reader, Grader, storage), enforces the spending cap, results stay local, and no background process is needed.
   - **Runtime connected mode**: adds a background process (the Runtime daemon) to local mode. The user connects the machine from the CLI by authorizing it on a web page the CLI opens, or by creating a token for the machine on the web page and giving it to the CLI; the daemon stays connected to the server. Grading can also be started from the web page: the server passes the request to the daemon, which grades on the machine and then uploads every result in the local store that it has not uploaded yet.
-- Grading runs on the user's machine and raw sessions never leave it; the server receives only evaluation results and excerpts the user approved.
+- Grading runs on the user's machine, which sends sessions to the model only through the user's own Claude Code; raw sessions never reach the server, which receives only evaluation results and excerpts the user approved.
 - Grading is started by hand, from the CLI or from the web page, and starting it is the user's consent to grade the selected sessions; the daemon never starts grading on its own. Each run selects the local sessions from the last 7 days, newest first, skips any session whose log changed in the last 30 minutes or that was already graded, and grades at most 20; all three limits are configurable. Each session is graded once, as a whole.
 - Each graded session's id is recorded so that it is never graded twice. That record and the evaluation results are kept through a storage interface (has this session been graded; save its evaluation results, which marks it graded).
 - The tech stack is TypeScript throughout.

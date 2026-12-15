@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { ListIcon, LogOutIcon, SearchIcon, ServerIcon } from 'lucide-react';
+import { BookOpenIcon, ListIcon, LogOutIcon, SearchIcon, ServerIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -34,8 +34,25 @@ function isResultsPage(pathname: string): boolean {
 
 function ignore(): void {}
 
+// The product name as one link to the landing page (#140), in the sidebar and the mobile top bar.
+function HomeLink({ className }: { className: string }): ReactNode {
+  return (
+    <Link
+      href="/"
+      aria-label="Skill Scope home"
+      className={cn(
+        'flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        className,
+      )}
+    >
+      <SearchIcon aria-hidden className="text-primary" />
+      <span className="font-mono font-semibold">Skill Scope</span>
+    </Link>
+  );
+}
+
 // The app shell of the signed-in pages (web-design skill, rule 7): the sidebar with the product
-// name, Evaluation Results and Runtimes, the theme switch, the user's email and Log out.
+// name (a link to /), Evaluation Results, Runtimes and Docs, the theme switch, the user's email and Log out.
 // The email is React text.
 export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const router = useRouter();
@@ -75,10 +92,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
     >
       <Sidebar collapsible="offcanvas">
         <SidebarHeader>
-          <div className="flex items-center gap-2 px-2 py-1.5">
-            <SearchIcon aria-hidden className="text-primary" />
-            <span className="font-mono font-semibold">Skill Scope</span>
-          </div>
+          <HomeLink className="px-2 py-1.5" />
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
@@ -107,6 +121,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild className="text-muted-foreground">
+                  <Link href="/docs">
+                    <BookOpenIcon aria-hidden />
+                    <span>Docs</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroup>
         </SidebarContent>
@@ -123,7 +145,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
       <SidebarInset>
         <header className="flex items-center gap-2 border-b px-4 py-2 md:hidden">
           <SidebarTrigger />
-          <span className="font-mono font-semibold">Skill Scope</span>
+          <HomeLink className="px-1" />
         </header>
         {children}
       </SidebarInset>

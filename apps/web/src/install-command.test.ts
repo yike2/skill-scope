@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { INSTALL_COMMAND, LATEST_RELEASE_URL } from './install-command.ts';
+import {
+  INSTALL_COMMAND,
+  LATEST_RELEASE_URL,
+  NODE_VERSION,
+  RELEASE_PAGE_URL,
+  RELEASE_TARBALL,
+  RELEASE_TARBALL_URL,
+} from './install-command.ts';
 
 /** The version in `packages/cli/package.json`, read with fs (never hard-coded). */
 function cliVersion(): string {
@@ -88,5 +95,21 @@ describe('LATEST_RELEASE_URL', () => {
       'utf8',
     );
     expect(args).toContain(LATEST_RELEASE_URL);
+  });
+});
+
+describe('the Release parts and NODE_VERSION', () => {
+  it('INSTALL-05 the tarball URL, file name and Release page are those of INSTALL_COMMAND', () => {
+    const version = releaseVersionOf(INSTALL_COMMAND);
+    expect(INSTALL_COMMAND).toBe(`npm install -g ${RELEASE_TARBALL_URL}`);
+    expect(RELEASE_TARBALL).toBe(`skill-scope-${version}.tgz`);
+    expect(RELEASE_PAGE_URL).toBe(`https://github.com/yike2/skill-scope/releases/tag/v${version}`);
+  });
+
+  it('INSTALL-06 NODE_VERSION is the engines.node range of the root package.json', () => {
+    const { engines } = JSON.parse(
+      readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
+    ) as { engines: { node: string } };
+    expect(engines.node).toBe(`>=${NODE_VERSION}`);
   });
 });
