@@ -3,7 +3,7 @@ import { ChevronRightIcon, InboxIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { labelCounts } from '../src/report-view.ts';
-import type { Summary } from '../src/report-view.ts';
+import type { ObjectKind, Summary } from '../src/report-view.ts';
 import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
@@ -108,7 +108,15 @@ function KindGroup({ title, rows }: { title: string; rows: Row[] }) {
 
 // The list page (docs/tech/web.md 1.7, web-design skill rule 9). Every value is rendered as React
 // text, never as HTML.
-export function ReportList({ report }: { report: Report }): ReactNode {
+export function ReportList({
+  report,
+}: {
+  report: Report;
+  /** Appended to every row link, e.g. "runtime=<id>&day=<day>". Stub (#126): not used yet. */
+  linkParam?: string;
+  /** Rendered in each row's Problems cell before the chevron. Stub (#126): not used yet. */
+  rowAction?: (row: { kind: ObjectKind; key: string; name: string }) => ReactNode;
+}): ReactNode {
   const { skills, subagents, ruleFiles } = report;
   if (skills.length === 0 && subagents.length === 0 && ruleFiles.length === 0) {
     return (

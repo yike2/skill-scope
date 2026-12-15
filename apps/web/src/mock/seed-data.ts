@@ -79,7 +79,8 @@ const UPLOADED: Record<string, { runtimeName: string | null; uploadedAt: string 
 function toUpload(output: GradeOutput): Upload {
   const uploaded = UPLOADED[output.sessionId];
   if (uploaded === undefined) throw new Error(`no mock upload for Session ${output.sessionId}`);
-  return { sessionId: output.sessionId, ...uploaded, output };
+  // Stub (#126): the Runtime id, revoked flag and created time are not answered yet.
+  return { sessionId: output.sessionId, ...uploaded, output } as Upload;
 }
 
 // Upload time, then Session id, both descending (docs/tech/web.md 1.5).

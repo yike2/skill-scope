@@ -301,12 +301,16 @@ export async function listUploads(request: NextRequest): Promise<NextResponse> {
         'WHERE g.user_id = $1 ORDER BY g.uploaded_at DESC, g.session_id DESC',
       [user.id],
     );
-    const uploads: Upload[] = rows.map((row) => ({
-      sessionId: row.session_id,
-      runtimeName: row.runtime_name,
-      uploadedAt: row.uploaded_at.toISOString(),
-      output: row.output,
-    }));
+    // Stub (#126): the Runtime id, revoked flag and created time are not answered yet.
+    const uploads = rows.map(
+      (row) =>
+        ({
+          sessionId: row.session_id,
+          runtimeName: row.runtime_name,
+          uploadedAt: row.uploaded_at.toISOString(),
+          output: row.output,
+        }) as Upload,
+    );
     return NextResponse.json({ uploads });
   } catch (cause) {
     return internalError('uploads', cause);

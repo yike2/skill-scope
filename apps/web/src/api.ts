@@ -25,9 +25,18 @@ export interface Runtime {
 
 export interface Upload {
   sessionId: string;
-  runtimeName: string | null; // null once the Runtime is revoked
+  runtimeId: string | null; // null only when the Runtime row is gone (revoked before revoking kept Runtimes)
+  runtimeName: string | null; // kept after a revoke; null with runtimeId
+  runtimeRevoked: boolean; // false when runtimeId is null
+  runtimeCreatedAt: string | null; // tells two Runtimes with one name apart
   uploadedAt: string;
   output: GradeOutput;
+}
+
+/** The body of DELETE /api/outputs: a machine's or a day's outputs, or one object in them. */
+export interface DeleteOutputs {
+  sessionIds: string[];
+  target?: { kind: 'skill' | 'subagent'; name: string } | { kind: 'rule_file'; path: string };
 }
 
 export interface UploadResult {

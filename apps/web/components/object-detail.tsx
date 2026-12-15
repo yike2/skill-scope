@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { labelCounts } from '../src/report-view.ts';
+import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
 import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
@@ -153,6 +154,8 @@ export function ObjectDetail(props: {
   kind: ObjectKind;
   name: string;
   summary: Summary | undefined;
+  /** The machine and day shown, or all Runtimes. Stub (#126): not used yet. */
+  place?: { machine: MachineNode; day: DayNode; clash: boolean } | 'all';
 }): ReactNode {
   const { kind, name, summary } = props;
   const kindTitle = KIND_TITLES[kind];
