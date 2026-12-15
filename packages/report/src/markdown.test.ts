@@ -956,3 +956,112 @@ describe('cannot_judge and the dev option', () => {
     );
   });
 });
+
+describe('label legend (#145)', () => {
+  it('T8.40 ends the default text with a Labels section of each label in a counts line, in field and label order', () => {
+    const text = renderMarkdown(
+      report({
+        skills: [
+          object('alpha', {
+            invocation: { not_relevant: 1, used_as_needed: 2 },
+            execution: { followed: 2 },
+          }),
+        ],
+        subagents: [
+          object('helper', { invocation: { used_as_needed: 1 }, execution: { done_well: 1 } }),
+        ],
+        ruleFiles: [ruleFile('/repo/CLAUDE.md', { adherence: { followed: 3, not_applicable: 1 } })],
+      }),
+    );
+
+    expect(section(text, 'Labels')).toBe(
+      [
+        '## Labels',
+        '',
+        '- used_as_needed (invocation): Used, and the task called for it.',
+        '- not_relevant (invocation): Not used, and the task did not call for it.',
+        "- followed (execution): The agent followed the Skill's content.",
+        '- done_well (execution): The delegated subtask was done well.',
+        '- followed (adherence): The agent followed the instruction.',
+        '- not_applicable (adherence): The instruction never applied.',
+        '',
+      ].join('\n'),
+    );
+    expect(lines(text).indexOf('## Labels')).toBeGreaterThan(lines(text).indexOf('## Rule Files'));
+    expect(text.endsWith('- not_applicable (adherence): The instruction never applied.\n')).toBe(
+      true,
+    );
+  });
+
+  it('T8.41 leaves out labels that appear nowhere in the text', () => {
+    const legend = section(
+      renderMarkdown(report({ skills: [object('alpha', { invocation: { missed: 1 } })] })),
+      'Labels',
+    );
+
+    expect(lines(legend).filter((l) => l.startsWith('- '))).toEqual([
+      '- missed (invocation): Not used, but the task called for it.',
+    ]);
+    for (const absent of ['not_relevant', 'used_as_needed', 'followed', 'violated']) {
+      expect(legend, absent).not.toContain(absent);
+    }
+  });
+
+  it('T8.42 leaves cannot_judge of the counts out by default and lists it with the dev option, before Grader Failures', () => {
+    const r = report({
+      skills: [
+        object('alpha', {
+          invocation: { cannot_judge: 1 },
+          execution: {},
+          graderFailed: 1,
+          failures: [{ sessionId: 's-1', failure: 'model call failed' }],
+        }),
+        object('beta', { invocation: { not_relevant: 1 } }),
+      ],
+    });
+
+    expect(section(renderMarkdown(r), 'Labels')).not.toContain('cannot_judge');
+    const dev = renderMarkdown(r, { dev: true });
+    expect(lines(section(dev, 'Labels'))).toContain(
+      '- cannot_judge (invocation): The Session does not show enough to judge.',
+    );
+    const all = lines(dev);
+    expect(all.indexOf('## Labels')).toBeGreaterThan(all.indexOf('## Rule Files'));
+    expect(all.indexOf('## Labels')).toBeLessThan(all.indexOf('## Grader Failures'));
+  });
+
+  it('T8.43 lists the labels of an occurrence even when no counts line shows them', () => {
+    const text = renderMarkdown(
+      report({
+        skills: [
+          object('alpha', {
+            invocation: {},
+            execution: {},
+            problems: [problem('Q', [occurrence({ labels: ['cannot_judge', 'not_followed'] })])],
+          }),
+        ],
+        ruleFiles: [
+          ruleFile('/repo/CLAUDE.md', {
+            adherence: {},
+            problems: [problem('R', [occurrence({ labels: ['violated'] })])],
+          }),
+        ],
+      }),
+    );
+
+    expect(lines(section(text, 'Labels')).filter((l) => l.startsWith('- '))).toEqual([
+      '- cannot_judge (invocation): The Session does not show enough to judge.',
+      "- not_followed (execution): The agent did not follow the Skill's content.",
+      '- violated (adherence): The agent broke the instruction.',
+    ]);
+  });
+
+  it('T8.44 has no Labels section when the text shows no label', () => {
+    const none = renderMarkdown(
+      report({ skills: [object('alpha', { invocation: { cannot_judge: 2 } })] }),
+    );
+
+    expect(none).not.toContain('## Labels');
+    expect(renderMarkdown(buildReport([]))).not.toContain('## Labels');
+  });
+});
