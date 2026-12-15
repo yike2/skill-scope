@@ -526,6 +526,28 @@ async function insertOutputAt(
   );
 }
 
+function revoke(cookie: string, runtimeId: string): Promise<NextResponse> {
+  return revokeRuntime(
+    new NextRequest(`${BASE}/runtimes/${runtimeId}`, {
+      method: 'DELETE',
+      headers: headersOf({ cookie }),
+    }),
+    runtimeId,
+  );
+}
+
+/**
+ * The Runtime's row is still there with revoked_at set; read with SELECT * so a missing column
+ * shows as a missing value, not as a query error.
+ */
+async function expectRevokedRow(runtimeId: string): Promise<void> {
+  const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+    runtimeId,
+  ]);
+  expect(row, 'the revoked Runtime’s row').toBeDefined();
+  expect(row?.revoked_at).toBeInstanceOf(Date);
+}
+
 function expectIso(value: string | null | undefined): void {
   expect(typeof value).toBe('string');
   expect(new Date(value as string).toISOString()).toBe(value);
@@ -827,9 +849,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     const { runtime } = await created(cookie);
     const entry = addEntry(runtime.id);
     const actual = await vi.importActual<typeof import('./db.ts')>('./db.ts');
+    let revoked = false;
     vi.mocked(query).mockImplementation((async (text: string, values?: unknown[]) => {
-      if (text.includes('INSERT INTO grading_requests')) {
-        await actual.query('DELETE FROM runtimes WHERE id = $1', [runtime.id]);
+      if (!revoked && text.includes('INSERT INTO grading_requests')) {
+        revoked = true;
+        // The real revoke, so the row stays (soft delete) and only active_runtimes leaves it out.
+        expect((await revoke(cookie, runtime.id)).status).toBe(204);
       }
       return actual.query(text, values);
     }) as typeof query);
@@ -838,8 +863,39 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual(NO_SUCH_RUNTIME_BODY);
     vi.mocked(query).mockReset();
+    expect(revoked).toBe(true);
     expect(await requestRows(user.id)).toEqual([]);
     expect(entry.send).not.toHaveBeenCalled();
+    await expectRevokedRow(runtime.id);
+  });
+
+  it('GR-I-27: a start on a revoked Runtime answers 404; nothing stored or sent; its row stays', async () => {
+    const { user, cookie } = await account('gr-i-27');
+    const { runtime } = await created(cookie);
+    expect((await revoke(cookie, runtime.id)).status).toBe(204);
+    // A registry entry still there, so the answer cannot come from the Runtime being offline.
+    const entry = addEntry(runtime.id);
+
+    const response = await start(cookie, runtime.id, { model: MODEL });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(NO_SUCH_RUNTIME_BODY);
+    expect(await requestRows(user.id)).toEqual([]);
+    expect(entry.send).not.toHaveBeenCalled();
+    await expectRevokedRow(runtime.id);
+  });
+
+  it('GR-I-28: a start on a live Runtime with no open request inserts one and answers 202 (regression guard)', async () => {
+    const { user, cookie } = await account('gr-i-28');
+    const { runtime } = await created(cookie);
+    const entry = addEntry(runtime.id);
+
+    const request = await started(cookie, runtime.id);
+    expect(request).toMatchObject({ runtimeId: runtime.id, status: 'waiting' });
+    const rows = await requestRows(user.id);
+    expect(rows.map(({ id, runtime_id, status }) => ({ id, runtime_id, status }))).toEqual([
+      { id: request.id, runtime_id: runtime.id, status: 'waiting' },
+    ]);
+    expect(entry.send).toHaveBeenCalledTimes(1);
   });
 
   it('GR-I-14: any other statement error during a start answers 500 internal and logs no detail', async () => {
