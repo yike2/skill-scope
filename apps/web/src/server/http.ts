@@ -81,3 +81,13 @@ export async function readJsonObject(
   }
   return body as Record<string, unknown>;
 }
+
+/**
+ * The origin the client used: `https` when X-Forwarded-Proto is `https` (set by the edge proxy;
+ * Next.js sets it from the socket otherwise), with the Host header. Falls back to
+ * request.nextUrl.origin when there is no Host header or the two do not form a URL.
+ */
+export function requestOrigin(request: NextRequest): string {
+  void request;
+  throw new Error('not implemented');
+}

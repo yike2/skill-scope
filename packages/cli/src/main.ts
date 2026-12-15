@@ -2,6 +2,7 @@ import type { RunGradingOptions } from '@skill-scope/core';
 import { openSqliteStorage } from '@skill-scope/store';
 
 import { parseCliArgs, USAGE, VERSION } from './args.ts';
+import { openInBrowser } from './authorize.ts';
 import { runConnectCommand } from './connect.ts';
 import { runDaemonCommand } from './daemon.ts';
 import { runGradeCommand } from './grade.ts';
@@ -18,8 +19,16 @@ export interface CliIo {
   input?: TerminalInput;
   /** Tests only: the wait between reconnects of `daemon`. Default: setTimeout. */
   sleep?: (ms: number) => Promise<void>;
+  /** Tests only: how `connect` opens the authorization page. Default: openInBrowser. */
+  openBrowser?: (url: string) => void;
+  /** Tests only: the clock of `connect`'s polling. Default: Date.now. */
+  now?: () => number;
   /** Tests only: how long `daemon` waits for a server ping before it reconnects. Default 70_000. */
   pingTimeoutMs?: number;
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
 /** The error's string `code`, else its cause's string `code`, else `unknown`. Never the message. */
@@ -67,10 +76,13 @@ export async function main(args: string[], rawIo: CliIo): Promise<number> {
 
   try {
     if (parsed.kind === 'connect') {
-      return await runConnectCommand(parsed.options.server, {
+      return await runConnectCommand(parsed.options, {
         stdout: io.stdout,
         stderr: io.stderr,
         input: io.input ?? terminalInput(process.stdin),
+        sleep: io.sleep ?? defaultSleep,
+        now: io.now ?? Date.now,
+        openBrowser: io.openBrowser ?? openInBrowser,
       });
     }
     if (parsed.kind === 'daemon') return await runDaemonCommand(io);

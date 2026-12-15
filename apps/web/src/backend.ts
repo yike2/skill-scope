@@ -12,6 +12,11 @@ import * as serverUploads from './server/uploads.ts';
 
 type Answer = NextResponse | Promise<NextResponse>;
 
+// Stub for the two CLI routes of the browser authorization: #84 maps them in MOCK and SERVER.
+function notImplemented(): never {
+  throw new Error('not implemented');
+}
+
 export interface Backend {
   register(request: NextRequest): Answer;
   login(request: NextRequest): Answer;
@@ -25,6 +30,8 @@ export interface Backend {
   listUploads(request: NextRequest): Answer;
   storeUploads(request: NextRequest): Answer;
   report(request: NextRequest): Answer;
+  createAuthorization(request: NextRequest): Answer;
+  pollToken(request: NextRequest): Answer;
   readAuthorization(request: NextRequest, userCode: string): Answer;
   authorize(request: NextRequest, userCode: string): Answer;
   deny(request: NextRequest, userCode: string): Answer;
@@ -44,6 +51,8 @@ const MOCK: Backend = {
   // The daemon never points at a mock.
   storeUploads: () => mockAuth.notFound(),
   report: mockReport.report,
+  createAuthorization: notImplemented,
+  pollToken: notImplemented,
   readAuthorization: (request, userCode) => mockAuthorizations.readAuthorization(request, userCode),
   authorize: (request, userCode) => mockAuthorizations.authorize(request, userCode),
   deny: (request, userCode) => mockAuthorizations.deny(request, userCode),
@@ -63,6 +72,8 @@ const SERVER: Backend = {
   listUploads: serverUploads.listUploads,
   storeUploads: serverUploads.storeUploads,
   report: serverUploads.report,
+  createAuthorization: notImplemented,
+  pollToken: notImplemented,
   readAuthorization: (request, userCode) =>
     mockAuthorizations.readAuthorization(request, userCode, serverAuth.requireUser),
   authorize: (request, userCode) =>

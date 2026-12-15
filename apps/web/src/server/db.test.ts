@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDb, isForeignKeyViolation, isUniqueViolation, loggableError, query } from './db.ts';
@@ -144,8 +144,14 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(rows.filter((row) => row.name.endsWith('_initial-schema'))).toHaveLength(1);
   });
 
-  it('DB-I-02: the four tables of 1.9 exist', async () => {
-    for (const table of ['users', 'runtimes', 'grading_requests', 'grade_outputs']) {
+  it('DB-I-02: the five tables of 1.9 exist', async () => {
+    for (const table of [
+      'users',
+      'runtimes',
+      'grading_requests',
+      'grade_outputs',
+      'authorization_requests',
+    ]) {
       expect(await tableExists(table), table).toBe(true);
     }
   });
@@ -205,6 +211,29 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     await closeDb();
     vi.stubEnv('DATABASE_URL', '');
     await expect(query('SELECT 1 AS n')).rejects.toThrow(NOT_SET);
+  });
+
+  it('DB-I-09: authorization_requests.user_code is unique', async () => {
+    // A code no stored request holds: 8 random letters of the user-code alphabet.
+    const alphabet = 'BCDFGHJKLMNPQRSTVWXZ';
+    let userCode = '';
+    for (;;) {
+      const letters = [...randomBytes(8)].map((b) => alphabet.charAt(b % alphabet.length)).join('');
+      userCode = `${letters.slice(0, 4)}-${letters.slice(4)}`;
+      const held = await query('SELECT 1 FROM authorization_requests WHERE user_code = $1', [
+        userCode,
+      ]);
+      if (held.length === 0) break;
+    }
+    const insert = (): Promise<unknown[]> =>
+      query(
+        'INSERT INTO authorization_requests ' +
+          '(device_code_hash, user_code, name, status, expires_at, created_at) ' +
+          "VALUES ($1, $2, $3, 'pending', now() + interval '600 seconds', now())",
+        [randomBytes(32).toString('hex'), userCode, `db-i-09-${randomUUID()}`],
+      );
+    await insert();
+    expect(isUniqueViolation(await rejection(insert()))).toBe(true);
   });
 
   it('DB-I-08: a grade_outputs row naming no Runtime is a foreign-key violation', async () => {

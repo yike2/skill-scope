@@ -19,12 +19,18 @@ export interface ReportArgs {
   db: string;
 }
 
+export interface ConnectArgs {
+  server: string; // the origin from checkServerUrl
+  withToken: boolean;
+  name?: string; // --name as given; the server's rule decides
+}
+
 export type ParsedArgs =
   | { kind: 'help' }
   | { kind: 'version' }
   | { kind: 'grade'; options: GradeArgs }
   | { kind: 'report'; options: ReportArgs }
-  | { kind: 'connect'; options: { server: string } } // server = the origin from checkServerUrl
+  | { kind: 'connect'; options: ConnectArgs }
   | { kind: 'daemon' }
   | { kind: 'usage_error'; problem: string };
 
@@ -220,5 +226,6 @@ function parseConnect(args: string[]): ParsedArgs {
       '--server must be an https URL with no path (http only for localhost, 127.0.0.1 or [::1])',
     );
   }
-  return { kind: 'connect', options: { server } };
+  // Stub: #84 parses --with-token and --name.
+  return { kind: 'connect', options: { server, withToken: false } };
 }

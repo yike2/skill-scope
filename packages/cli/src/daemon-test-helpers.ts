@@ -457,6 +457,16 @@ export interface RecordedUpload {
   ids: string[];
 }
 
+/** One request to POST /api/authorizations or POST /api/authorizations/token. */
+export interface RecordedAuthorization {
+  method: string;
+  path: string;
+  headers: IncomingMessage['headers'];
+  raw: string;
+  /** The parsed body, or undefined when it is not JSON. */
+  body: unknown;
+}
+
 export interface RecordedUpgrade {
   method: string;
   path: string;
@@ -493,9 +503,13 @@ export interface FakeServer {
   violations: string[];
   /** `upload` for each request to /api/uploads and the `type` of each socket message, in order. */
   timeline: string[];
+  /** Every POST to /api/authorizations and /api/authorizations/token, in order. */
+  authorizations: RecordedAuthorization[];
   /** Every request to any other path. */
   otherRequests: string[];
   onUpload: (upload: RecordedUpload) => UploadAnswer;
+  /** What the two authorization routes answer; default 404. */
+  onAuthorization: (request: RecordedAuthorization) => UploadAnswer;
   onUpgrade: (n: number) => UpgradeAnswer;
   /** Called for each accepted connection (0-based). */
   onConnection: (connection: FakeConnection, n: number) => void;
@@ -507,6 +521,23 @@ export function storeAll(upload: RecordedUpload): UploadAnswer {
   return { status: 200, body: JSON.stringify({ stored: upload.ids, alreadyStored: [] }) };
 }
 
+const AUTHORIZATION_PATHS = ['/api/authorizations', '/api/authorizations/token'];
+
+/** Reads the whole request body, then calls `done` with it. */
+function readBody(req: IncomingMessage, done: (raw: Buffer) => void): void {
+  const chunks: Buffer[] = [];
+  req.on('data', (chunk: Buffer) => chunks.push(chunk));
+  req.on('end', () => done(Buffer.concat(chunks)));
+}
+
+function parseJson(raw: Buffer): unknown {
+  try {
+    return JSON.parse(raw.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
 const REASONS: Record<number, string> = {
   302: 'Found',
   401: 'Unauthorized',
@@ -516,12 +547,35 @@ const REASONS: Record<number, string> = {
   503: 'Service Unavailable',
 };
 
-/** An HTTP server on 127.0.0.1:0 with POST /api/uploads and the WebSocket at /api/runtime/socket. */
+/**
+ * An HTTP server on 127.0.0.1:0 with POST /api/uploads, POST /api/authorizations,
+ * POST /api/authorizations/token and the WebSocket at /api/runtime/socket.
+ */
 export async function startFakeServer(): Promise<FakeServer> {
   const sockets = new Set<Socket>();
   const wss = new WebSocketServer({ noServer: true });
   const http: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && AUTHORIZATION_PATHS.includes(url.pathname)) {
+      readBody(req, (raw) => {
+        const recorded: RecordedAuthorization = {
+          method: req.method ?? '',
+          path: url.pathname,
+          headers: req.headers,
+          raw: raw.toString('utf8'),
+          body: parseJson(raw),
+        };
+        fake.authorizations.push(recorded);
+        const answer = fake.onAuthorization(recorded);
+        if (answer === 'destroy') {
+          req.socket.destroy();
+          return;
+        }
+        res.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
+        res.end(answer.body ?? '');
+      });
+      return;
+    }
     if (url.pathname !== '/api/uploads') {
       fake.otherRequests.push(`${req.method} ${req.url}`);
       res.writeHead(404).end();
@@ -628,8 +682,10 @@ export async function startFakeServer(): Promise<FakeServer> {
     connections: [],
     violations: [],
     timeline: [],
+    authorizations: [],
     otherRequests: [],
     onUpload: storeAll,
+    onAuthorization: () => ({ status: 404 }),
     onUpgrade: () => 'accept',
     onConnection: () => {},
     close: async () => {

@@ -1,5 +1,15 @@
+import type { ConnectArgs } from './args.ts';
 import { defaultConfigPath, isRuntimeToken, writeConfig } from './config.ts';
 import type { TerminalInput } from './terminal.ts';
+
+export interface ConnectIo {
+  stdout: (t: string) => void;
+  stderr: (t: string) => void;
+  input: TerminalInput;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  openBrowser: (url: string) => void;
+}
 
 const NOT_A_TOKEN =
   'skill-scope: the input is not a Runtime token; copy it from the Runtimes page\n';
@@ -9,12 +19,14 @@ const CONSENT_PROMPT =
   'This also covers results saved by earlier "skill-scope grade" runs: ' +
   'the daemon uploads every result not uploaded yet. [y/N] ';
 
-/** Reads the token and the consent, writes the config. Returns 0 or 2. Throws on I/O errors (main turns them into exit 1). */
-export async function runConnectCommand(
-  server: string,
-  io: { stdout: (t: string) => void; stderr: (t: string) => void; input: TerminalInput },
-): Promise<number> {
+/** Returns 0, 1 or 2. Throws on I/O errors (main turns them into exit 1). */
+export async function runConnectCommand(options: ConnectArgs, io: ConnectIo): Promise<number> {
   const { input } = io;
+  const { server } = options;
+  // Stub: #84 adds the --name mode check and the browser authorization.
+  if (options.name !== undefined || (input.isTTY && !options.withToken)) {
+    throw new Error('not implemented');
+  }
   let token: string;
   if (input.isTTY) {
     io.stderr('Runtime token: ');
