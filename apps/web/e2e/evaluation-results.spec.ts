@@ -273,7 +273,7 @@ test.describe('the results tree', () => {
     await logIn(page);
     const work = machine(page, 'work-laptop');
     const h2 = work.getByRole('heading', { level: 2 });
-    const day = work.locator('details').filter({
+    const day = work.locator('details details').filter({
       has: page.getByRole('heading', { level: 3, name: '2026-12-10' }),
     });
     const h3 = day.getByRole('heading', { level: 3, name: '2026-12-10' });
