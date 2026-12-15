@@ -220,6 +220,10 @@ describe('mask: near misses that stay unmasked', () => {
     ]);
   });
 
+  it('T10.24b masks an address that starts right after another one', () => {
+    expect(mask('a@example.com_b@example.com')).toBe('********');
+  });
+
   it('T10.25 keeps retina file names', () => {
     expectKept(['icon@2x.png', 'logo@3x.webp', '12377@2x-1aa42bc.png']);
   });
