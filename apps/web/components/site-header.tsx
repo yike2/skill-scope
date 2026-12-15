@@ -62,8 +62,9 @@ export function SiteHeader({
           <span className="font-mono font-semibold">Skill Scope</span>
         </Link>
         {children}
-        <div className="flex items-center gap-1 sm:gap-2">
-          <Button variant="ghost" size="sm" asChild>
+        <div className="flex items-center gap-2">
+          {/* Below sm the footer and the landing page's Quick start link to the docs instead. */}
+          <Button variant="ghost" size="sm" className="hidden sm:inline-flex" asChild>
             <Link href="/docs">Docs</Link>
           </Button>
           <Actions loggedIn={loggedIn} size="sm" />
