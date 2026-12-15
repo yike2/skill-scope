@@ -24,6 +24,8 @@ const IN_PROGRESS =
   'This Runtime already has a grading run waiting or running. Wait for it to finish.';
 const NO_RUNTIMES = 'No Runtimes yet. Create one to connect a machine.';
 const NO_REQUESTS = 'No grading requests yet.';
+/** The timeout of every expect that waits for the page's 3 s poll. */
+const POLL_WAIT = 10_000;
 const DEFAULT_LIMITS = { days: 7, skipChangedWithinMinutes: 30, limit: 20 };
 const NAME_RULE =
   'The name must be 1 to 100 characters after trimming, with no control or format character';
@@ -103,12 +105,11 @@ async function listedRuntime(page: Page, name: string): Promise<Runtime> {
   return found;
 }
 
-/** Waits until GET /api/runtimes lists the Runtime online, then reloads the page. */
+/** Waits until the row of this name on the open page shows online; no reload, so the poll shows it. */
 async function waitOnline(page: Page, name: string): Promise<void> {
-  await expect
-    .poll(async () => (await listedRuntime(page, name)).online, { timeout: 10_000 })
-    .toBe(true);
-  await page.reload();
+  await expect(runtimeRow(page, name).getByText('online', { exact: true })).toBeVisible({
+    timeout: POLL_WAIT,
+  });
 }
 
 /** A login cookie header of a test account, in a context of its own. */
@@ -322,53 +323,54 @@ test.describe('at 390 px with a dark system colour scheme', () => {
   });
 });
 
-test('E2E-11: the page polls only while a grading request is open', async ({ page }) => {
+test('E2E-11: the page polls every 3 s and shows Runtime changes without a reload', async ({
+  page,
+}) => {
   const isRequests = (url: string): boolean => new URL(url).pathname === '/api/grading-requests';
-  const secondGetWithin4s = (): Promise<boolean> =>
-    page
-      .waitForRequest((r) => isRequests(r.url()), { timeout: 4000 })
-      .then(
-        () => true,
-        () => false,
-      );
   let daemon: FakeDaemon | undefined;
   try {
-    // A fresh account has no request: no second GET.
+    // A fresh account has no Runtime and no request: the page still polls.
     await registerFresh(page, 'e2e11');
+    let loads = 0;
+    page.on('load', () => {
+      loads += 1;
+    });
     const first = page.waitForResponse((r) => isRequests(r.url()));
     await page.goto('/runtimes');
     await first;
-    expect(await secondGetWithin4s(), 'a second GET with no request').toBe(false);
+    await page.waitForRequest((r) => isRequests(r.url()), { timeout: 5000 });
 
-    // A started request is open: the page polls.
-    const token = await createInDialog(page, 'e2e-laptop');
-    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+    // A Runtime created elsewhere (as another tab would) appears without a reload.
+    const created = await page.request.post('/api/runtimes', { data: { name: 'e2e-elsewhere' } });
+    expect(created.status()).toBe(201);
+    const { token } = (await created.json()) as { token: string };
+    const row = runtimeRow(page, 'e2e-elsewhere');
+    await expect(row.getByText('offline', { exact: true })).toBeVisible({ timeout: POLL_WAIT });
+
+    // The fake daemon connects: the row shows online without a reload.
     daemon = await connectFakeDaemon(token);
-    await waitOnline(page, 'e2e-laptop');
-    await runtimeRow(page, 'e2e-laptop').getByRole('button', { name: 'Start grading' }).click();
+    await waitOnline(page, 'e2e-elsewhere');
+    await expect(row.getByRole('button', { name: 'Start grading' })).toBeEnabled();
+
+    // Start grading: the daemon gets the grade message.
+    await row.getByRole('button', { name: 'Start grading' }).click();
     await page.getByRole('dialog').getByLabel('Model', { exact: true }).selectOption('sonnet');
     await page.getByRole('dialog').getByRole('button', { name: 'Start', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await daemon.nextGrade();
-    expect(await secondGetWithin4s(), 'a second GET with an open request').toBe(true);
 
-    // Closing the daemon fails the request.
+    // Closing the daemon fails the request and the Runtime goes offline, without a reload.
     daemon.close();
     await daemon.closed;
     const failed = requestRows(page).first();
-    await expect(failed.getByText('failed', { exact: true })).toBeVisible();
-    await expect(failed).toContainText('Runtime disconnected');
+    await expect(failed.getByText('failed', { exact: true })).toBeVisible({ timeout: POLL_WAIT });
+    await expect(failed).toContainText('Runtime disconnected', { timeout: POLL_WAIT });
+    await expect(row.getByText('offline', { exact: true })).toBeVisible({ timeout: POLL_WAIT });
+    await expect(row.getByRole('button', { name: 'Start grading' })).toBeDisabled();
+    expect(loads, 'no reload after the first load').toBe(1);
   } finally {
     daemon?.close();
   }
-
-  await page.getByRole('button', { name: 'Log out' }).click();
-  await expect(page).toHaveURL(/\/login$/);
-  await logIn(page, 'empty@example.com');
-  const firstEmpty = page.waitForResponse((r) => isRequests(r.url()));
-  await page.goto('/runtimes');
-  await firstEmpty;
-  expect(await secondGetWithin4s(), 'a second GET /api/grading-requests within 4 s').toBe(false);
 });
 
 test('E2E-16: a done grading request shows its estimated cost', async ({ page }) => {
