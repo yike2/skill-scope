@@ -179,6 +179,22 @@ describe('reportTree', () => {
     expect(machineOf(tree, 'rt-old').runtime).toEqual(OLD);
   });
 
+  it('TREE-11: a machine with no Runtime ties with others by the id none; a Runtime row without name or creation time gives empty ones', () => {
+    const at = '2026-12-10T14:20:00.000Z';
+    const alpha = upload({ ...WORK, id: 'a' }, at, graded('sa'));
+    const zulu = upload({ ...WORK, id: 'z' }, at, graded('sz'));
+    const legacy = upload(null, at, graded('sl'));
+    const tree = reportTree(answerOrder([zulu, legacy, alpha]));
+    expect(tree.map((m) => m.runtime?.id ?? null)).toEqual(['a', null, 'z']);
+    const bare = { ...upload(WORK, at, graded('sb')), runtimeName: null, runtimeCreatedAt: null };
+    expect(reportTree([bare])[0]?.runtime).toEqual({
+      id: 'rt-work',
+      name: '',
+      createdAt: '',
+      revoked: false,
+    });
+  });
+
   it('TREE-06: each day holds exactly its Session ids, each machine the union of its days', () => {
     const tree = reportTree(answerOrder([S2, S3, S4, S6, S7, S1, LEGACY]));
     const work = machineOf(tree, 'rt-work');
