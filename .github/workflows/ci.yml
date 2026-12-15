@@ -105,8 +105,8 @@ jobs:
       - name: Audit dependencies (high and critical block)
         run: pnpm audit --audit-level high
 
-  # Production on a push to main, a preview per same-repo PR (docs/dev/deploy.md). Fork PRs never
-  # deploy.
+  # Production on a push to main, one shared preview for same-repo PRs (docs/dev/deploy.md). Fork
+  # PRs never deploy.
   deploy:
     name: Deploy to the VPS
     needs: ci
@@ -117,7 +117,7 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      group: ${{ github.event_name == 'push' && 'deploy-production' || format('deploy-pr-{0}', github.event.pull_request.number) }}
+      group: ${{ github.event_name == 'push' && 'deploy-production' || 'deploy-preview' }}
       cancel-in-progress: false
     defaults:
       run:
@@ -146,17 +146,20 @@ jobs:
               exit 0
             fi
             environment=production
+            pr=
           else
-            [[ $PR_NUMBER =~ ^[1-9][0-9]*$ ]] || { echo 'Not a PR number.' >&2; exit 1; }
+            [[ $PR_NUMBER =~ ^[1-9][0-9]{0,8}$ ]] || { echo 'Not a PR number.' >&2; exit 1; }
             state=$(GH_TOKEN="$TOKEN" gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)
             if [ "$state" != open ]; then
               echo 'Not deployed: the PR is closed.' >> "$GITHUB_STEP_SUMMARY"
               echo 'environment=' >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            environment="pr-$PR_NUMBER"
+            environment=preview
+            pr="$PR_NUMBER"
           fi
           echo "environment=$environment" >> "$GITHUB_OUTPUT"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
       - name: Find the URL
         id: url
@@ -214,7 +217,8 @@ jobs:
         if: ${{ steps.target.outputs.environment != '' }}
         env:
           ENVIRONMENT: ${{ steps.target.outputs.environment }}
-        run: ssh vps "bash /home/deploy/skill-scope/$ENVIRONMENT/deploy.sh up $ENVIRONMENT $GITHUB_SHA"
+          PR: ${{ steps.target.outputs.pr }}
+        run: ssh vps "bash /home/deploy/skill-scope/$ENVIRONMENT/deploy.sh up $ENVIRONMENT $GITHUB_SHA $PR"
 
       - name: Check over HTTPS
         if: ${{ steps.target.outputs.environment != '' }}
@@ -227,5 +231,12 @@ jobs:
         env:
           ENVIRONMENT: ${{ steps.target.outputs.environment }}
           URL: ${{ steps.url.outputs.url }}
+          PR: ${{ steps.target.outputs.pr }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          printf 'Deployed %s: %s\n' "$ENVIRONMENT" "$URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ENVIRONMENT" = production ]; then
+            printf 'Deployed production: %s (commit %s)\n' "$URL" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Deployed PR #%s to the shared preview: %s (head commit %s, built as merge commit %s)\n' \
+              "$PR" "$URL" "$HEAD_SHA" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi

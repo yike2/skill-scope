@@ -16,8 +16,8 @@ CADDY_ARGS=(--config /etc/caddy/Caddyfile --adapter caddyfile)
 BASE_DOMAIN=94.72.126.118.sslip.io
 IMAGE_REPO=skill-scope-web
 MIN_FREE_KB=10485760 # 10 GB
-PREVIEW_RE='^pr-[1-9][0-9]{0,8}$'
 SHA_RE='^[0-9a-f]{40}$'
+PR_RE='^[1-9][0-9]{0,8}$'
 
 fail() {
   echo "deploy: $2" >&2
@@ -25,15 +25,19 @@ fail() {
 }
 
 usage() {
-  fail 2 'usage: deploy.sh url|load|up|down <environment> [<commit SHA>]'
+  fail 2 'usage: deploy.sh url|load|up <environment> [<commit SHA> [<PR number>]]'
 }
 
 check_env() {
-  [ "$1" = production ] || [[ $1 =~ $PREVIEW_RE ]] || fail 2 'unknown environment'
+  [ "$1" = production ] || [ "$1" = preview ] || fail 2 'unknown environment'
 }
 
 check_sha() {
   [[ $1 =~ $SHA_RE ]] || fail 2 'not a commit SHA'
+}
+
+check_pr() {
+  [[ $1 =~ $PR_RE ]] || fail 2 'not a PR number'
 }
 
 project_of() {
@@ -116,15 +120,26 @@ cmd_load() {
   record_image "$SKILL_SCOPE_DIR/$env" "$sha"
 }
 
-cmd_up() {
-  local env="$1" sha="$2" dir="$SKILL_SCOPE_DIR/$1" site password
-  lock "$env"
-  if [ "$env" != production ] && [ ! -f "$dir/compose.yaml" ]; then
-    docker image rm "$IMAGE_REPO:$sha" >/dev/null 2>&1 || true
-    echo 'deploy: the environment was removed; nothing to do'
-    exit 0
+# Preview only: when the preview holds another PR (or its record is missing) and compose has run
+# there, stops it and drops its database volume; then records <PR>. The record is never printed.
+switch_pr() { # <SHA> <PR>
+  local dir="$SKILL_SCOPE_DIR/preview" held=''
+  [ -f "$dir/pr" ] && held="$(cat "$dir/pr")"
+  if [ -f "$dir/app.env" ] && [ "$held" != "$2" ]; then
+    WEB_ALIAS="$(web_alias_of preview)"
+    export IMAGE_SHA="$1" WEB_ALIAS
+    compose preview down --volumes --remove-orphans || fail 1 'the preview database was not emptied'
+    echo 'deploy: the preview now holds another PR; its database was emptied'
   fi
+  printf '%s\n' "$2" >"$dir/pr.new"
+  mv "$dir/pr.new" "$dir/pr"
+}
+
+cmd_up() {
+  local env="$1" sha="$2" pr="$3" dir="$SKILL_SCOPE_DIR/$1" site password
+  lock "$env"
   docker image inspect "$IMAGE_REPO:$sha" >/dev/null 2>&1 || fail 1 'image not loaded'
+  [ "$env" = production ] || switch_pr "$sha" "$pr"
 
   if [ ! -f "$dir/app.env" ]; then
     password="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
@@ -168,34 +183,18 @@ cmd_up() {
   rm -f "$site.prev"
 }
 
-cmd_down() {
-  local env="$1" dir="$SKILL_SCOPE_DIR/$1" site sha=''
-  [ "$env" != production ] || fail 2 'production is never removed'
-  lock "$env"
-  site="$(site_file_of "$env")"
-  if [ -f "$site" ]; then
-    rm -f "$site"
-    validate_edge || fail 1 'the edge config did not validate; nothing was reloaded'
-    reload_edge || fail 1 'the edge did not reload'
-  fi
-  [ -f "$dir/images" ] && sha="$(tail -n 1 "$dir/images")"
-  # No app.env means compose never ran here (a deploy stopped before up).
-  if [ -f "$dir/compose.yaml" ] && [ -f "$dir/app.env" ]; then
-    WEB_ALIAS="$(web_alias_of "$env")"
-    export IMAGE_SHA="${sha:-none}" WEB_ALIAS
-    compose "$env" down --volumes --remove-orphans
-  fi
-  remove_images "$dir/images" ''
-  rm -rf "$dir"
-}
-
 main() {
   local command="${1-}"
+  local max
   case "$command" in
-    url | load | up | down) ;;
+    url) max=2 ;;
+    load) max=3 ;;
+    up) max=3 ;;
     *) usage ;;
   esac
   check_env "${2-}"
+  [ "$command $2" = 'up preview' ] && max=4
+  [ "$#" -le "$max" ] || usage
   case "$command" in
     url) echo "https://$(host_of "$2")" ;;
     load)
@@ -204,9 +203,13 @@ main() {
       ;;
     up)
       check_sha "${3-}"
-      cmd_up "$2" "$3"
+      if [ "$2" = preview ]; then
+        check_pr "${4-}"
+        cmd_up "$2" "$3" "$4"
+      else
+        cmd_up "$2" "$3" ''
+      fi
       ;;
-    down) cmd_down "$2" ;;
   esac
 }
 
