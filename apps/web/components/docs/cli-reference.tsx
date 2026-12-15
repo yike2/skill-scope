@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
-import { DEFAULT_MAX_COST_USD } from '../../src/grading-options.ts';
+import { DEFAULT_MAX_COST_USD, GRADING_DEFAULTS } from '../../src/grading-options.ts';
 import { Code, DocLink, DocsArticle, DocsSection, TermTable } from './docs-ui.tsx';
+
+const { days, limit, skipChangedWithinMinutes } = GRADING_DEFAULTS;
 
 interface Command {
   name: string;
@@ -28,12 +30,12 @@ const COMMANDS: Command[] = [
         '--model <name>',
         'Grader model, such as haiku or sonnet (default: haiku, or sonnet when haiku is not available; a given model never falls back)',
       ],
-      ['--days <n>', 'Skip Sessions older than n days (default 7)'],
+      ['--days <n>', `Skip Sessions older than n days (default ${days})`],
       [
         '--skip-changed-within <minutes>',
-        'Skip Sessions changed in the last n minutes (default 30)',
+        `Skip Sessions changed in the last n minutes (default ${skipChangedWithinMinutes})`,
       ],
-      ['--limit <n>', 'Grade at most n Sessions (default 20)'],
+      ['--limit <n>', `Grade at most n Sessions (default ${limit})`],
       [
         '--max-cost <usd>',
         `Stop starting Sessions once the run's estimated cost reaches this many US dollars (default ${DEFAULT_MAX_COST_USD})`,
