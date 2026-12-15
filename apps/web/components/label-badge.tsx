@@ -79,7 +79,10 @@ function DescribedBadge({
               touch.current = event.pointerType === 'touch';
             }}
             onClick={(event) => {
-              if (!touch.current) return;
+              const tapped = touch.current;
+              // A later Enter or Space on the focused badge is not a tap.
+              touch.current = false;
+              if (!tapped) return;
               event.preventDefault();
               setOpen(true);
             }}

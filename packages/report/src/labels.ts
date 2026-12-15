@@ -8,7 +8,7 @@ import type { Adherence, Execution } from './build.ts';
 
 export type LabelField = 'invocation' | 'execution' | 'adherence';
 
-export interface LabelDescriptions {
+interface LabelDescriptions {
   invocation: Record<Invocation, string>;
   execution: Record<Execution, string>;
   adherence: Record<Adherence, string>;
