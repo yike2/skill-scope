@@ -20,8 +20,6 @@ vi.mock('next/navigation', () => ({
 
 const TZ = process.env.TZ;
 const HTML_NAME = '<img src=x onerror=alert(1)>';
-const COST_NOTE =
-  'Costs are the estimated cost of the graded Sessions. It is the API price of the tokens; with a Claude subscription it is not money charged.';
 const EMPTY_NOTE = 'No Evaluation Results yet. They appear after the first grading run.';
 const LOAD_ERROR = 'Could not load the Evaluation Results. Try again.';
 const CLAUDE_MD = '/home/user/example/CLAUDE.md';
@@ -201,15 +199,6 @@ function machineNamed(container: HTMLElement, index: number): HTMLElement {
   return section;
 }
 
-/** The "Estimated cost $x" lines inside `root` that are not inside a nested details of it. */
-function ownCostLines(root: HTMLDetailsElement): string[] {
-  return Array.from(root.querySelectorAll('*'))
-    .filter((el) => /^Estimated cost \$\d+\.\d\d$/.test(seen(el)))
-    .filter((el) => !Array.from(el.children).some((child) => seen(child) === seen(el)))
-    .filter((el) => el.closest('details') === root)
-    .map(seen);
-}
-
 function badges(el: Element): string[] {
   return Array.from(el.querySelectorAll('[data-slot="badge"]')).map(seen);
 }
@@ -268,27 +257,10 @@ describe('ResultsPage', () => {
     expect(days[0]?.querySelector('table')).not.toBeNull();
   });
 
-  it('RES-04: machine and day costs', async () => {
-    const { container } = await renderWith(UPLOADS);
-    const [work, old, none] = machines(container);
-    if (work === undefined || old === undefined || none === undefined) throw new Error('machines');
-    expect(ownCostLines(machineDetails(work))).toEqual(['Estimated cost $0.78']);
-    expect(dayDetails(work).map(ownCostLines)).toEqual([
-      ['Estimated cost $0.47'],
-      ['Estimated cost $0.00'],
-      ['Estimated cost $0.31'],
-    ]);
-    expect(ownCostLines(machineDetails(old))).toEqual(['Estimated cost $0.31']);
-    expect(ownCostLines(machineDetails(none))).toEqual(['Estimated cost $0.05']);
-  });
-
-  it('RES-05: the cost note shows once; with no outputs, no note, no tree and the empty sentence', async () => {
-    const { unmount } = await renderWith(UPLOADS);
-    expect(screen.getAllByText(COST_NOTE)).toHaveLength(1);
-    unmount();
-
+  it('RES-05: with no outputs, no tree and the empty sentence', async () => {
     const empty = await renderWith([]);
-    expect(screen.queryByText(COST_NOTE)).toBeNull();
+    expect(seen(empty.container)).not.toContain('Estimated cost');
+    expect(seen(empty.container)).not.toContain('Costs are');
     expect(empty.container.querySelectorAll('section')).toHaveLength(0);
     expect(empty.container.querySelectorAll('details')).toHaveLength(0);
     expect(screen.getByText(EMPTY_NOTE)).toBeDefined();

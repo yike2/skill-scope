@@ -288,7 +288,7 @@ describe('ResultsPage deletes', () => {
     ]);
   });
 
-  it('RES-D-03: after a delete the answer is read again; empty days and machines go, costs update', async () => {
+  it('RES-D-03: after a delete the answer is read again; empty days and machines go', async () => {
     current = ALL;
     const container = await renderPage();
     expect(uploadsGets()).toBe(1);
@@ -307,9 +307,6 @@ describe('ResultsPage deletes', () => {
         '2026-12-01',
       ]);
     });
-    const [workAfter] = Array.from(container.querySelectorAll('section'));
-    expect(seen(workAfter ?? document.body)).toContain('Estimated cost $0.31');
-    expect(seen(workAfter ?? document.body)).not.toContain('Estimated cost $0.78');
 
     current = [U4];
     const none = Array.from(container.querySelectorAll('section'))[1];

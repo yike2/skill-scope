@@ -217,7 +217,7 @@ test.describe('with a dark system colour scheme', () => {
 test.describe('the results tree', () => {
   test.use({ timezoneId: 'UTC' });
 
-  test('E2E-22: machines with costs and days, a revoked machine marked, per-day detail links', async ({
+  test('E2E-22: machines and days, a revoked machine marked, per-day detail links', async ({
     page,
   }) => {
     await logIn(page);
@@ -227,8 +227,6 @@ test.describe('the results tree', () => {
     const old = machine(page, 'old-laptop');
     await expect(sections.nth(0)).toContainText('work-laptop');
     await expect(sections.nth(1)).toContainText('old-laptop');
-    await expect(work.getByText('Estimated cost $0.47', { exact: true }).first()).toBeVisible();
-    await expect(old.getByText('Estimated cost $0.31', { exact: true }).first()).toBeVisible();
     await expect(work.getByRole('heading', { level: 3, name: '2026-12-10' })).toBeVisible();
     await expect(old.getByRole('heading', { level: 3, name: '2026-12-03' })).toBeVisible();
     await expect(

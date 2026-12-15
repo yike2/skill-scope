@@ -119,8 +119,6 @@ test('E2E-24: delete one Skill in a day, then the day; other users keep their re
   await expect(mine.getByRole('link', { name: 'made-up-drop', exact: true })).toHaveCount(0);
   await expect(mine.getByRole('link', { name: 'made-up-keep', exact: true })).toBeVisible();
   await expect(mine.getByRole('heading', { level: 3, name: today })).toBeVisible();
-  // The outputs stay, so their costs stay.
-  await expect(mine.getByText('Estimated cost $0.30', { exact: true }).first()).toBeVisible();
 
   await mine.getByRole('button', { name: `Delete results of e2e-deleter on ${today}` }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
