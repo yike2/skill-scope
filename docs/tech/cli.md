@@ -77,7 +77,7 @@ The first argument is the command. The rest goes to `parseArgs` with `strict: tr
 
 - The defaults are the PRD's (US1, §5): the last 7 days, skip logs changed in the last 30 minutes, at most 20 Sessions per run. The CLI always passes all three values to `runGrading`, so its defaults table is the one the user sees.
 - `--model` has no default, so no one spends on a model they did not choose (PRD US4). A missing `--model` is a usage error.
-- `--max-cost` caps the estimated cost of one `grade` run, in US dollars; without it the cap is $5. The estimated cost is the API price of the tokens as `claude -p` reports it; with a Claude subscription it is not money charged. Once the run's estimated cost reaches the cap, no new Session starts (`docs/tech/core.md` 1.4); the Session in progress finishes, so a run can go over the cap by at most one Session's cost. `0`, `0.00`, `-1`, `1e3`, `.5`, `5.`, `5.123`, `$5`, `+5`, ` 5`, `5 `, `0x10`, `Infinity`, `NaN`, `1,5`, an empty value and a value too large to be finite are rejected. `--max-cost -1` as two arguments is refused by `parseArgs` as a missing value. The usage text ends the grade options with this note.
+- `--max-cost` caps the estimated cost of one `grade` run, in US dollars; without it the cap is $5 (`DEFAULT_MAX_COST_USD` in `args.ts`, which the daemon also passes for every web-started run, `docs/tech/daemon.md` 1.5). The estimated cost is the API price of the tokens as `claude -p` reports it; with a Claude subscription it is not money charged. Once the run's estimated cost reaches the cap, no new Session starts (`docs/tech/core.md` 1.4); the Session in progress finishes, so a run can go over the cap by at most one Session's cost. `0`, `0.00`, `-1`, `1e3`, `.5`, `5.`, `5.123`, `$5`, `+5`, ` 5`, `5 `, `0x10`, `Infinity`, `NaN`, `1,5`, an empty value and a value too large to be finite are rejected. `--max-cost -1` as two arguments is refused by `parseArgs` as a missing value. The usage text ends the grade options with this note.
 - An integer is written in plain decimal digits (`/^\d+$/`), within `Number.MAX_SAFE_INTEGER`. `1.5`, `-1`, `1e3`, `0x10`, ` 7` and an empty value are rejected. `core` does not check option values (`docs/tech/core.md` 1.1), so the CLI does.
 
 **`report`**
@@ -270,7 +270,7 @@ process.exitCode = await main(process.argv.slice(2), {
 | ------ | -------------- |
 | `bin.ts` | Calls `main` with `process.argv` and the process streams, sets `process.exitCode` |
 | `main.ts` | `main()`: strips control characters from all output (1.6), picks the command, turns errors into exit codes, closes the store |
-| `args.ts` | `parseArgs` configs per command, value checks, usage text, `VERSION` |
+| `args.ts` | `parseArgs` configs per command, value checks, usage text, `VERSION`, `DEFAULT_MAX_COST_USD` |
 | `grade.ts` | The `grade` command: the grading lock, `runGrading` and the summary text |
 | `report.ts` | The `report` command: `list`, the empty-store message, `buildReport` and `renderMarkdown` |
 | `connect.ts`, `daemon.ts`, `config.ts`, `terminal.ts`, `allowlist.ts`, `upload.ts`, `grading-request.ts` | The Runtime daemon (`docs/tech/daemon.md` 4.1) |

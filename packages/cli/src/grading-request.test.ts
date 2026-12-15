@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import type { GradeOptions, GradeOutput, SkippedSession } from '@skill-scope/grader';
+import type { GradedSession, GradeOptions, GradeOutput, SkippedSession } from '@skill-scope/grader';
 import type { Session } from '@skill-scope/session-reader';
 import type * as StoreModule from '@skill-scope/store';
 import type { SqliteStorage } from '@skill-scope/store';
@@ -182,7 +182,30 @@ function skipped(sessionId: string): SkippedSession {
   };
 }
 
-type Behaviour = 'graded' | 'skipped' | 'grade_rejects' | 'read_rejects' | 'planted';
+/** A graded output whose only result is a grader_failed Skill result, with a made-up cost. */
+function graderFailed(sessionId: string, cost = 0.125): GradedSession {
+  return {
+    status: 'graded',
+    sessionId,
+    grader: { model: 'made-up-model', promptVersion: 'v-test' },
+    usage: [],
+    estimatedCostUsd: cost,
+    results: [
+      {
+        target: { kind: 'skill', name: 'tdd' },
+        reason: '',
+        invocation: 'cannot_judge',
+        execution: 'cannot_judge',
+        evidence: [],
+        cannotJudgeCause: 'grader_failed',
+        failure: 'invalid output',
+      },
+    ],
+  };
+}
+
+type Behaviour =
+  'graded' | 'skipped' | 'grade_rejects' | 'read_rejects' | 'planted' | 'costly' | 'grader_failed';
 
 interface Fakes {
   steps: NonNullable<CliIo['steps']>;
@@ -194,7 +217,7 @@ interface Fakes {
 function fakes(
   paths: string[],
   behaviour: Record<string, Behaviour> = {},
-  options: { listing?: unknown; wait?: Deferred<void> } = {},
+  options: { listing?: unknown; wait?: Deferred<void>; costs?: Record<string, number> } = {},
 ): Fakes {
   const fake: Fakes = {
     listCalls: 0,
@@ -226,6 +249,10 @@ function fakes(
             throw new Error(ERROR_MARKER);
           case 'planted':
             return plantedOutput(s.sessionId, join(home, 'proj', 'CLAUDE.md'));
+          case 'costly':
+            return { ...plainOutput(s.sessionId), estimatedCostUsd: options.costs?.[s.sessionId] };
+          case 'grader_failed':
+            return graderFailed(s.sessionId, options.costs?.[s.sessionId]);
           default:
             return plainOutput(s.sessionId);
         }
@@ -364,6 +391,7 @@ describe('checkGradingOptions', () => {
     ['no skipChangedWithinMinutes', noSkip],
     ['no limit', noLimit],
     ['an extra key', { ...VALID, extra: 1 }],
+    ['a maxCostUsd key', { ...VALID, maxCostUsd: 1000 }],
     ['days 0', { ...VALID, days: 0 }],
     ['days -1', { ...VALID, days: -1 }],
     ['days 1.5', { ...VALID, days: 1.5 }],
@@ -419,7 +447,11 @@ describe('runGradeRequest: a full run', () => {
 
     expect(result.sent).toEqual([
       { type: 'started', requestId: 'r1' },
-      { type: 'done', requestId: 'r1', counts: { graded: 1, skipped: 1, failed: 1 } },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 1, skipped: 1, failed: 1, estimatedCostUsd: 0 },
+      },
     ]);
     expect(server.timeline).toEqual(['started', 'upload', 'done']);
     expect(uploadedIds(server).flat().sort()).toEqual(['g1', 'long']);
@@ -453,7 +485,7 @@ describe('runGradeRequest: a full run', () => {
     expect(result.sent.at(-1)).toEqual({
       type: 'done',
       requestId: 'r1',
-      counts: { graded: 2, skipped: 0, failed: 0 },
+      counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 0 },
     });
     expectStoresClosed();
   });
@@ -487,6 +519,284 @@ describe('runGradeRequest: a full run', () => {
 
     expect(uploadedIds(server)).toEqual([['new-1']]);
     expectStoresClosed();
+  });
+
+  it('REQ-25 done carries the estimated cost of this run, not that of the uploaded outputs', async () => {
+    const seed = openReal();
+    await seed.save({ ...plainOutput('prev'), estimatedCostUsd: 0.125 });
+    seed.close();
+    const paths = [
+      await log('c1', 1 * HOUR),
+      await log('c2', 2 * HOUR),
+      await log('prev', 3 * HOUR),
+      await log('long', 4 * HOUR),
+      await log('bad', 5 * HOUR),
+      await log('unread', 6 * HOUR),
+      await log('old', 8 * DAY),
+      await log('fresh', 10 * MINUTE),
+    ];
+    const fake = fakes(
+      paths,
+      { c1: 'costly', c2: 'costly', long: 'skipped', bad: 'grade_rejects', unread: 'read_rejects' },
+      { costs: { c1: 0.25, c2: 0.5 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 2, skipped: 1, failed: 2, estimatedCostUsd: 0.75 },
+      },
+    ]);
+    expect(fake.gradeCalls.map(([id]) => id)).not.toContain('prev');
+    expect(uploadedIds(server).flat().sort()).toEqual(['c1', 'c2', 'long', 'prev']);
+    const uploaded = new Map<string, Record<string, unknown>>();
+    for (const upload of server.uploads) {
+      for (const output of (upload.body as { outputs: Record<string, unknown>[] }).outputs) {
+        uploaded.set(String(output.sessionId), output);
+      }
+    }
+    expect(uploaded.get('c1')?.estimatedCostUsd).toBe(0.25);
+    expect(uploaded.get('c2')?.estimatedCostUsd).toBe(0.5);
+    expect(uploaded.get('prev')?.estimatedCostUsd).toBe(0.125);
+    expect(Object.keys(uploaded.get('long') ?? {})).not.toContain('estimatedCostUsd');
+    expect(server.violations).toEqual([]);
+    expect(result.stdout).toBe(
+      'Grading request r1: done (2 graded, 1 skipped, 2 failed, 4 uploaded).\n',
+    );
+    expectStoresClosed();
+  });
+
+  it('REQ-26 a Session whose results are all grader_failed adds its cost but is never uploaded', async () => {
+    const fake = fakes(
+      [await log('c1', 1 * HOUR), await log('gf', 2 * HOUR)],
+      { c1: 'costly', gf: 'grader_failed' },
+      { costs: { c1: 0.25 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 1, skipped: 0, failed: 1, estimatedCostUsd: 0.375 },
+    });
+    expect(uploadedIds(server).flat()).toEqual(['c1']);
+    expect(await openReal().isGraded('gf')).toBe(false);
+    expect(result.stderr).not.toContain('could not upload');
+    expect(JSON.stringify(result.sent)).not.toContain('gf');
+    expectStoresClosed();
+  });
+});
+
+describe('runGradeRequest: the default spending cap', () => {
+  /** The ids of the given paths, in order. */
+  function ids(paths: string[]): string[] {
+    return paths.map((p) => basename(p, '.jsonl'));
+  }
+
+  /** c1..c4, newest first, costs 3, 2.5, 1, 1 (as in REQ-27). */
+  async function fourCostly(): Promise<{ paths: string[]; fake: Fakes }> {
+    const paths = [
+      await log('c1', 1 * HOUR),
+      await log('c2', 2 * HOUR),
+      await log('c3', 3 * HOUR),
+      await log('c4', 4 * HOUR),
+    ];
+    const fake = fakes(
+      paths,
+      { c1: 'costly', c2: 'costly', c3: 'costly', c4: 'costly' },
+      { costs: { c1: 3, c2: 2.5, c3: 1, c4: 1 } },
+    );
+    return { paths, fake };
+  }
+
+  it('REQ-27 the $5 cap leaves the rest unread, not failed, and says so on stdout', async () => {
+    const seed = openReal();
+    await seed.save({ ...plainOutput('prev'), estimatedCostUsd: 4 });
+    await seed.markUploaded(server.url, ['prev']);
+    seed.close();
+    const paths = [
+      await log('c1', 1 * HOUR),
+      await log('c2', 2 * HOUR),
+      await log('prev', 2.5 * HOUR),
+      await log('c3', 3 * HOUR),
+      await log('c4', 4 * HOUR),
+      await log('old', 8 * DAY),
+      await log('fresh', 10 * MINUTE),
+    ];
+    const fake = fakes(
+      paths,
+      { c1: 'costly', c2: 'costly', c3: 'costly', c4: 'costly' },
+      { costs: { c1: 3, c2: 2.5, c3: 1, c4: 1 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(fake.readPaths).toEqual([paths[0], paths[1]]);
+    expect(fake.gradeCalls.map(([id]) => id)).toEqual(['c1', 'c2']);
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      {
+        type: 'done',
+        requestId: 'r1',
+        counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 5.5 },
+      },
+    ]);
+    expect(uploadedIds(server).flat().sort()).toEqual(['c1', 'c2']);
+    const store = openReal();
+    expect(await store.isGraded('c3')).toBe(false);
+    expect(await store.isGraded('c4')).toBe(false);
+    expect(JSON.stringify(result.sent)).not.toMatch(/c3|c4/);
+    expect(result.stdout).toBe(
+      'Grading request r1: done (2 graded, 0 skipped, 0 failed, 2 uploaded); ' +
+        '2 Sessions not started at the $5.00 cap, left for a later run.\n',
+    );
+    expect(result.stderr).toBe('');
+    expectStoresClosed();
+    expect(lockIsFree()).toBe(true);
+  });
+
+  it('REQ-28 an exact $5.00 reaches the cap; $4.99 does not; singular clause', async () => {
+    const paths = [
+      await log('a', 1 * HOUR),
+      await log('b', 2 * HOUR),
+      await log('c', 3 * HOUR),
+      await log('d', 4 * HOUR),
+      await log('e', 5 * HOUR),
+    ];
+    const fake = fakes(
+      paths,
+      { a: 'costly', b: 'costly', c: 'costly', d: 'costly' },
+      { costs: { a: 2, b: 2.99, c: 0.01, d: 1 } },
+    );
+
+    const result = await request({ ...VALID, limit: 4 }, fake);
+
+    expect(ids(fake.readPaths)).toEqual(['a', 'b', 'c']);
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 3, skipped: 0, failed: 0, estimatedCostUsd: 5 },
+    });
+    expect(result.stdout).toBe(
+      'Grading request r1: done (3 graded, 0 skipped, 0 failed, 3 uploaded); ' +
+        '1 Session not started at the $5.00 cap, left for a later run.\n',
+    );
+    expect(result.stderr).toBe('');
+    expectStoresClosed();
+    expect(lockIsFree()).toBe(true);
+  });
+
+  it('REQ-29 Sessions left out by the cap are graded by a later request', async () => {
+    const { paths, fake } = await fourCostly();
+
+    const first = await request(VALID, fake);
+
+    expect(ids(fake.readPaths)).toEqual(['c1', 'c2']);
+    expect(first.stdout).toBe(
+      'Grading request r1: done (2 graded, 0 skipped, 0 failed, 2 uploaded); ' +
+        '2 Sessions not started at the $5.00 cap, left for a later run.\n',
+    );
+    const later = fakes(
+      paths,
+      { c1: 'costly', c2: 'costly', c3: 'costly', c4: 'costly' },
+      { costs: { c3: 0.25, c4: 0.25 } },
+    );
+
+    const second = await request(VALID, later, config(), 'r2');
+
+    expect(ids(later.readPaths)).toEqual(['c3', 'c4']);
+    expect(later.gradeCalls.map(([id]) => id)).toEqual(['c3', 'c4']);
+    expect(second.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r2',
+      counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 0.5 },
+    });
+    expect(second.stdout).toBe(
+      'Grading request r2: done (2 graded, 0 skipped, 0 failed, 2 uploaded).\n',
+    );
+    expect(uploadedIds(server).flat().sort()).toEqual(['c1', 'c2', 'c3', 'c4']);
+    expectStoresClosed();
+    expect(lockIsFree()).toBe(true);
+  });
+
+  it("REQ-30 a grader_failed Session's cost counts toward the cap while it counts as failed", async () => {
+    const fake = fakes(
+      [
+        await log('c1', 1 * HOUR),
+        await log('gf', 2 * HOUR),
+        await log('c3', 3 * HOUR),
+        await log('c4', 4 * HOUR),
+      ],
+      { c1: 'costly', gf: 'grader_failed' },
+      { costs: { c1: 3, gf: 2.5 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(ids(fake.readPaths)).toEqual(['c1', 'gf']);
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 1, skipped: 0, failed: 1, estimatedCostUsd: 5.5 },
+    });
+    expect(uploadedIds(server).flat()).toEqual(['c1']);
+    const store = openReal();
+    for (const id of ['gf', 'c3', 'c4']) expect(await store.isGraded(id)).toBe(false);
+    expect(result.stdout).toBe(
+      'Grading request r1: done (1 graded, 0 skipped, 1 failed, 1 uploaded); ' +
+        '2 Sessions not started at the $5.00 cap, left for a later run.\n',
+    );
+    expect(result.stderr).toBe('');
+    expectStoresClosed();
+    expect(lockIsFree()).toBe(true);
+  });
+
+  it('REQ-31 over the cap with no Session left is not a left-out run', async () => {
+    const fake = fakes(
+      [await log('a', 1 * HOUR), await log('b', 2 * HOUR)],
+      { a: 'costly', b: 'costly' },
+      { costs: { a: 3, b: 2.5 } },
+    );
+
+    const result = await request(VALID, fake);
+
+    expect(ids(fake.readPaths)).toEqual(['a', 'b']);
+    expect(result.sent.at(-1)).toEqual({
+      type: 'done',
+      requestId: 'r1',
+      counts: { graded: 2, skipped: 0, failed: 0, estimatedCostUsd: 5.5 },
+    });
+    expect(result.stdout).toBe(
+      'Grading request r1: done (2 graded, 0 skipped, 0 failed, 2 uploaded).\n',
+    );
+    expectStoresClosed();
+    expect(lockIsFree()).toBe(true);
+  });
+
+  it('REQ-32 a run that hits the cap and then fails to upload prints only the failed line', async () => {
+    server.onUpload = () => ({ status: 500 });
+    const { fake } = await fourCostly();
+
+    const result = await request(VALID, fake);
+
+    expect(result.sent).toEqual([
+      { type: 'started', requestId: 'r1' },
+      failed('Upload failed (HTTP 500)'),
+    ]);
+    expect(result.stdout).toBe('Grading request r1: failed (Upload failed (HTTP 500)).\n');
+    expect(ids(fake.readPaths)).toEqual(['c1', 'c2']);
+    expect((await openReal().listNotUploaded(server.url)).map((o) => o.sessionId).sort()).toEqual([
+      'c1',
+      'c2',
+    ]);
+    expectFixedFailures(result.sent);
+    expectStoresClosed();
+    expect(lockIsFree()).toBe(true);
   });
 });
 
@@ -646,7 +956,7 @@ describe('runGradeRequest: failures after started', () => {
     expect(result.sent.at(-1)).toEqual({
       type: 'done',
       requestId: 'r1',
-      counts: { graded: 1, skipped: 0, failed: 0 },
+      counts: { graded: 1, skipped: 0, failed: 0, estimatedCostUsd: 0 },
     });
     expect(result.stderr).toBe(
       'skill-scope: could not upload the output of Session big; it stays local\n' +

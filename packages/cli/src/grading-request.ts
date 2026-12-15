@@ -1,9 +1,11 @@
 // The daemon's grading request and its messages (docs/tech/web.md 3.2, docs/tech/daemon.md 1.5).
 import { runGrading } from '@skill-scope/core';
 import type { GradingRun } from '@skill-scope/core';
+import { formatUsd } from '@skill-scope/report';
 import { defaultStorePath, openSqliteStorage } from '@skill-scope/store';
 import type { SqliteStorage } from '@skill-scope/store';
 
+import { DEFAULT_MAX_COST_USD } from './args.ts';
 import type { DaemonConfig } from './config.ts';
 import type { CliIo } from './main.ts';
 import { uploadPending } from './upload.ts';
@@ -20,7 +22,7 @@ export type DaemonMessage =
   | {
       type: 'done';
       requestId: string;
-      counts: { graded: number; skipped: number; failed: number };
+      counts: { graded: number; skipped: number; failed: number; estimatedCostUsd: number };
     }
   | { type: 'failed'; requestId: string; error: FailedMessage };
 
@@ -75,9 +77,10 @@ export function checkGradingOptions(value: unknown): GradingOptions | undefined 
   return { model, days, skipChangedWithinMinutes, limit };
 }
 
+type DoneCounts = Extract<DaemonMessage, { type: 'done' }>['counts'];
+
 type Ending =
-  | { failed: FailedMessage }
-  | { counts: { graded: number; skipped: number; failed: number }; uploaded: number };
+  { failed: FailedMessage } | { counts: DoneCounts; uploaded: number; notStarted: number };
 
 /** Runs one grading request. Never throws: a lock release or store close that throws sends `Local store error`. The lock is released whenever this request took it, and the store is always closed. */
 export async function runGradeRequest(
@@ -101,9 +104,15 @@ export async function runGradeRequest(
   }
   send({ type: 'done', requestId, counts: ending.counts });
   const { graded, skipped, failed } = ending.counts;
+  const { notStarted } = ending;
+  const leftOut =
+    notStarted === 0
+      ? ''
+      : `; ${notStarted} ${notStarted === 1 ? 'Session' : 'Sessions'} not started at the ` +
+        `${formatUsd(DEFAULT_MAX_COST_USD)} cap, left for a later run`;
   io.stdout(
     `Grading request ${requestId}: done (${graded} graded, ${skipped} skipped, ` +
-      `${failed} failed, ${ending.uploaded} uploaded).\n`,
+      `${failed} failed, ${ending.uploaded} uploaded)${leftOut}.\n`,
   );
 }
 
@@ -135,7 +144,12 @@ async function grade(
       started();
       let run: GradingRun;
       try {
-        run = await runGrading({ ...options, storage, ...io.steps });
+        run = await runGrading({
+          ...options,
+          maxCostUsd: DEFAULT_MAX_COST_USD,
+          storage,
+          ...io.steps,
+        });
       } catch {
         return { failed: 'Grading failed' };
       }
@@ -151,8 +165,10 @@ async function grade(
           graded: run.saved.filter((s) => s.status === 'graded').length,
           skipped: run.saved.filter((s) => s.status === 'skipped').length,
           failed: run.failed.length,
+          estimatedCostUsd: run.estimatedCostUsd,
         },
         uploaded: upload.uploaded,
+        notStarted: run.notStarted.length,
       };
     } finally {
       storage.releaseGradingLock();

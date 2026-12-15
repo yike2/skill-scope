@@ -6,7 +6,7 @@ import type { WebSocket } from 'ws';
 import type { DaemonMessage } from '../api.ts';
 import { loggableError, query } from './db.ts';
 import { failRequests, markDone, markFailed, markStarted } from './grading-requests.ts';
-import { UUID_RE } from './http.ts';
+import { isCostUsd, UUID_RE } from './http.ts';
 import { runtimeForAuthorization, runtimeSockets } from './runtimes.ts';
 import type { RuntimeAuth, RuntimeSocket } from './runtimes.ts';
 
@@ -99,12 +99,16 @@ export function parseDaemonMessage(text: string): DaemonMessage | undefined {
   }
   if (type === 'done' && hasExactKeys(message, ['type', 'requestId', 'counts'])) {
     const { counts } = message;
-    if (!isObject(counts) || !hasExactKeys(counts, ['graded', 'skipped', 'failed'])) {
-      return undefined;
-    }
-    const { graded, skipped, failed } = counts;
+    if (!isObject(counts)) return undefined;
+    // A CLI v0.1.0 daemon sends done without the cost (docs/tech/web.md 1.4).
+    const hasCost = Object.hasOwn(counts, 'estimatedCostUsd');
+    const keys = ['graded', 'skipped', 'failed', ...(hasCost ? ['estimatedCostUsd'] : [])];
+    if (!hasExactKeys(counts, keys)) return undefined;
+    const { graded, skipped, failed, estimatedCostUsd } = counts;
     if (!isCount(graded) || !isCount(skipped) || !isCount(failed)) return undefined;
-    return { type, requestId, counts: { graded, skipped, failed } };
+    if (!hasCost) return { type, requestId, counts: { graded, skipped, failed } };
+    if (!isCostUsd(estimatedCostUsd)) return undefined;
+    return { type, requestId, counts: { graded, skipped, failed, estimatedCostUsd } };
   }
   if (type === 'failed' && hasExactKeys(message, ['type', 'requestId', 'error'])) {
     const { error } = message;
