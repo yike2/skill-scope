@@ -139,4 +139,4 @@ Closes #N (or: Part of #N)
 
 ## Merging
 
-Merge with a merge commit (no squash, no rebase), so the test → feat → refactor history survives.
+Merge with a merge commit (no squash, no rebase), so the test → feat → refactor history survives. A merge to `main` deploys production (`docs/dev/deploy.md`).

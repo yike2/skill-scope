@@ -28,10 +28,10 @@ function post(path: string, body: string): NextRequest {
   });
 }
 
-function withCookie(path: string, method: string, value: string): NextRequest {
+function withCookie(path: string, method: string, value: string, name = LOGIN_COOKIE): NextRequest {
   return new NextRequest(`${BASE}/${path}`, {
     method,
-    headers: { cookie: `${LOGIN_COOKIE}=${value}` },
+    headers: { cookie: `${name}=${value}` },
   });
 }
 
@@ -535,6 +535,19 @@ describe('me', () => {
         createdAt: found.createdAt,
       });
     }
+  });
+
+  it('ME-06: a login id under the old, unprefixed cookie name answers 401 and ends no login', async () => {
+    const value = loginCookieOf(
+      await registerWith({ email: freshEmail('me06'), password: VALID_PASSWORD }),
+    );
+    await expectError(me(withCookie('me', 'GET', value, 'skill_scope_login')), 401, 'unauthorized');
+    await expectError(
+      logout(withCookie('logout', 'POST', value, 'skill_scope_login')),
+      401,
+      'unauthorized',
+    );
+    expect(me(withCookie('me', 'GET', value)).status).toBe(200);
   });
 });
 
