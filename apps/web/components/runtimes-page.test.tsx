@@ -246,6 +246,33 @@ function times(row: HTMLElement): (string | null)[] {
   return Array.from(row.querySelectorAll('time')).map((t) => t.getAttribute('dateTime'));
 }
 
+/** The cell of a request row under the header with this text. */
+function cellUnder(row: HTMLElement, header: string): HTMLElement {
+  const headers = Array.from(row.closest('table')?.querySelectorAll('th') ?? []).map(
+    (th) => th.textContent,
+  );
+  const cell = row.querySelectorAll<HTMLElement>('td')[headers.indexOf(header)];
+  if (cell === undefined) throw new Error(`no ${header} cell`);
+  return cell;
+}
+
+/** The Cost cell: the last cell of a request row. */
+function costCell(row: HTMLElement): HTMLElement {
+  const cells = row.querySelectorAll<HTMLElement>('td');
+  const cell = cells[cells.length - 1];
+  if (cell === undefined) throw new Error('no cells');
+  return cell;
+}
+
+/** The dash for no cost: hidden from screen readers, which hear "No cost" instead. */
+function expectNoCost(cell: HTMLElement): void {
+  expect(within(cell).getByText('No cost', { exact: true }).className).toContain('sr-only');
+  const dash = within(cell).getByText('—', { exact: true });
+  expect(dash.getAttribute('aria-hidden')).toBe('true');
+  expect(dash.className).toContain('text-faint');
+  expect(cell.textContent ?? '').not.toContain('$');
+}
+
 function startButton(row: HTMLElement): HTMLButtonElement {
   return within(row).getByRole<HTMLButtonElement>('button', { name: 'Start grading' });
 }
@@ -375,14 +402,14 @@ describe('RuntimesPage', () => {
     }
   });
 
-  it('RTPAGE-04: a name, an error and a model holding HTML show as text', async () => {
+  it('RTPAGE-04: a name and an error holding HTML show as text; a model holding HTML is not shown', async () => {
     const htmlRuntime = { ...WORK, name: HTML };
     serve(
       [htmlRuntime],
       [
         gradingRequest('gr-html-1', 'failed', WORK.id, { error: HTML }),
         gradingRequest('gr-html-2', 'done', WORK.id, {
-          options: { model: HTML, days: 7, skipChangedWithinMinutes: 30, limit: 20 },
+          options: { model: '<b>model</b>', days: 7, skipChangedWithinMinutes: 30, limit: 20 },
           counts: { graded: 1, skipped: 0, failed: 0, uploaded: 1, estimatedCostUsd: 0.5 },
         }),
       ],
@@ -391,6 +418,8 @@ describe('RuntimesPage', () => {
     expect(runtimeRow(HTML)).toBeDefined();
     expect(requestRow(0).textContent ?? '').toContain(HTML);
     expect(requestRow(1).textContent ?? '').toContain(HTML);
+    expect(requestRow(1).querySelector('b')).toBeNull();
+    expect(requestRow(1).textContent ?? '').not.toContain('model');
     expect(document.querySelector('img')).toBeNull();
   });
 
@@ -403,7 +432,7 @@ describe('RuntimesPage', () => {
     expect(shown.closest('.break-all')).not.toBeNull();
   });
 
-  it('RTPAGE-06: request rows show status, result, options and the Runtime name', async () => {
+  it('RTPAGE-06: request rows show status, result and the Runtime name, and no options', async () => {
     serve([WORK, HOME], [WAITING, RUNNING, DONE, FAILED]);
     await renderPage();
     expect(requestRows()).toHaveLength(4);
@@ -421,12 +450,11 @@ describe('RuntimesPage', () => {
     expect(failed.textContent ?? '').toContain('Another grading run is using this database');
     expect(within(waiting).getByText('None yet')).toBeDefined();
     expect(within(running).getByText('None yet')).toBeDefined();
-    expect(waiting.textContent ?? '').toContain(
-      'sonnet · 7 days · skip changed within 30 min · limit 20',
-    );
-    expect(running.textContent ?? '').toContain(
-      'opus · 3 days · skip changed within 0 min · limit 5',
-    );
+    for (const row of requestRows()) {
+      for (const option of ['skip changed within', ' days', 'limit ', 'sonnet', 'opus']) {
+        expect(row.textContent ?? '', option).not.toContain(option);
+      }
+    }
     expect(waiting.textContent ?? '').toContain('home-desktop');
     expect(done.textContent ?? '').toContain('work-laptop');
     expect(done.textContent ?? '').not.toContain('home-desktop');
@@ -709,7 +737,9 @@ describe('RuntimesPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expectGets(2);
     expect(requestRows()).toHaveLength(3);
-    expect(requestRow(0).textContent ?? '').toContain('sonnet · 2 days');
+    expect(within(requestRow(0)).getByText('waiting', { exact: true })).toBeDefined();
+    expect(requestRow(0).textContent ?? '').toContain('work-laptop');
+    expect(times(requestRow(0))).toEqual([started.createdAt]);
   });
 
   it('RTPAGE-25: after a create, both lists reload once and the new Runtime shows', async () => {
@@ -733,14 +763,16 @@ describe('RuntimesPage', () => {
     expectGets(2);
   });
 
-  it('RTPAGE-26: a done request shows its estimated cost with the counts', async () => {
+  it('RTPAGE-26: a done request shows its counts in Result and its estimated cost in Cost', async () => {
     serve([WORK, HOME], [WAITING, RUNNING, DONE, FAILED]);
     await renderPage();
-    const result = within(requestRow(2)).getByText(
-      '12 graded, 3 skipped, 1 failed, 15 uploaded, estimated cost $1.84',
+    const result = within(cellUnder(requestRow(2), 'Result')).getByText(
+      '12 graded, 3 skipped, 1 failed, 15 uploaded',
       { exact: true },
     );
     expect(result.className).toContain('tabular-nums');
+    const cost = within(costCell(requestRow(2))).getByText('$1.84', { exact: true });
+    expect(cost.className).toContain('tabular-nums');
   });
 
   it('RTPAGE-27: a done request without an estimated cost shows its counts and no cost', async () => {
@@ -757,6 +789,8 @@ describe('RuntimesPage', () => {
     });
     expect(result.className).toContain('tabular-nums');
     expect(document.body.textContent).not.toContain('estimated cost');
+    expectNoCost(costCell(requestRow(2)));
+    expect(requestRow(2).textContent ?? '').not.toContain('$');
     expect(
       within(requestRow(3)).getByText('Another grading run is using this database', {
         exact: true,
@@ -1008,17 +1042,6 @@ describe('RuntimesPage', () => {
       (a) => a.textContent === 'the latest release',
     );
   }
-
-  it('RTPAGE-38: a request without a model shows default', async () => {
-    const noModel = gradingRequest('gr-default', 'waiting', HOME.id, {
-      options: { days: 7, skipChangedWithinMinutes: 30, limit: 20 },
-    });
-    serve([WORK, HOME], [noModel]);
-    await renderPage();
-    expect(requestRow(0).textContent ?? '').toContain(
-      'default · 7 days · skip changed within 30 min · limit 20',
-    );
-  });
 
   it.each(['Invalid grading options', 'Runtime disconnected'])(
     'RTPAGE-39: a failed request (%s) shows its error, then the update hint linking to the latest release',

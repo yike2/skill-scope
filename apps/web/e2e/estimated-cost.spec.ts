@@ -101,9 +101,8 @@ test('E2E-20: a done grading request from the daemon shows its estimated cost', 
       counts: { graded: 2, skipped: 1, failed: 0, estimatedCostUsd: 0.31 },
     });
     await expect(newest.getByText('done', { exact: true })).toBeVisible();
-    await expect(newest).toContainText(
-      '2 graded, 1 skipped, 0 failed, 0 uploaded, estimated cost $0.31',
-    );
+    await expect(newest).toContainText('2 graded, 1 skipped, 0 failed, 0 uploaded');
+    await expect(newest.locator('td').last()).toHaveText('$0.31', { useInnerText: true });
 
     // GET /api/grading-requests answers the cost on that request.
     const listed = await page.request.get('/api/grading-requests');
