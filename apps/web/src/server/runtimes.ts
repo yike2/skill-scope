@@ -15,7 +15,7 @@ const SOCKETS = Symbol.for('skill-scope.runtime-sockets');
 export interface RuntimeSocket {
   socket: WebSocket;
   sent: Set<string>; // request ids
-  progress?: Map<string, GradingProgress>; // request id → last report; `connect` always sets it
+  progress: Map<string, GradingProgress>; // request id → last report
 }
 
 /** The open sockets by Runtime id, one map on globalThis (Symbol.for('skill-scope.runtime-sockets')). */

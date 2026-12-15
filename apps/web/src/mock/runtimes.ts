@@ -140,13 +140,15 @@ export function revokeRuntime(request: NextRequest, id: string): NextResponse {
   current.requests = current.requests.map((r) => {
     if (r.runtimeId !== runtime.id) return r;
     if (!isOpen(r)) return { ...r, runtimeId: null };
-    // A failed request never carries progress.
-    const { progress, ...rest } = r;
-    void progress;
+    // Built field by field, so a failed request never carries progress.
+    const { id, userId, options, createdAt } = r;
     return {
-      ...rest,
+      id,
+      userId,
       runtimeId: null,
       status: 'failed',
+      options,
+      createdAt,
       finishedAt: now,
       error: 'Runtime revoked',
     };

@@ -132,7 +132,7 @@ async function handle(runtimeId: string, entry: RuntimeSocket, message: DaemonMe
   if (entry.sent.has(message.requestId)) {
     if (message.type === 'progress') {
       // In memory only, answered while the request is running (docs/tech/web.md 1.4).
-      entry.progress?.set(message.requestId, { done: message.done, total: message.total });
+      entry.progress.set(message.requestId, { done: message.done, total: message.total });
       applied = true;
     } else if (message.type === 'started') {
       applied = await markStarted(runtimeId, message.requestId);
@@ -144,7 +144,7 @@ async function handle(runtimeId: string, entry: RuntimeSocket, message: DaemonMe
       // An ignored one stays in the list, so a later close still fails the request.
       if (applied) {
         entry.sent.delete(message.requestId);
-        entry.progress?.delete(message.requestId);
+        entry.progress.delete(message.requestId);
       }
     }
   }

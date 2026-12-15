@@ -43,7 +43,7 @@ function toGradingRequest(row: RequestRow): GradingRequest {
   if (row.status === 'failed' && row.error !== null) request.error = row.error;
   // The last progress kept on the Runtime's open connection, only while running (1.4).
   if (row.status === 'running' && row.runtime_id !== null) {
-    const progress = runtimeSockets().get(row.runtime_id)?.progress?.get(row.id);
+    const progress = runtimeSockets().get(row.runtime_id)?.progress.get(row.id);
     if (progress !== undefined) request.progress = { done: progress.done, total: progress.total };
   }
   return request;
