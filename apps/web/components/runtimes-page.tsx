@@ -20,6 +20,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from './ui/alert-dialog.tsx';
 import { Badge } from './ui/badge.tsx';
 import { Button } from './ui/button.tsx';
@@ -106,34 +107,35 @@ function RevokeButton({ runtime, onRevoked }: { runtime: Runtime; onRevoked: () 
     } else setFailed(true);
   }
 
+  // The trigger inside the dialog, so focus goes back to it when the dialog closes.
   return (
-    <>
-      <Button variant="ghost" size="sm" onClick={() => change(true)}>
-        Revoke
-      </Button>
-      <AlertDialog open={open} onOpenChange={change}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="break-all">Revoke {runtime.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Its token stops working, and a grading run waiting or running on it fails. Evaluation
-              Results it uploaded are kept.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {failed && (
-            <p role="alert" className="text-sm text-destructive">
-              Could not revoke the Runtime. Try again.
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={busy} onClick={() => void revoke()}>
-              Revoke
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <AlertDialog open={open} onOpenChange={change}>
+      <AlertDialogTrigger asChild>
+        <Button variant="ghost" size="sm">
+          Revoke
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="break-all">Revoke {runtime.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Its token stops working, and a grading run waiting or running on it fails. Evaluation
+            Results it uploaded are kept.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {failed && (
+          <p role="alert" className="text-sm text-destructive">
+            Could not revoke the Runtime. Try again.
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button variant="destructive" disabled={busy} onClick={() => void revoke()}>
+            Revoke
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

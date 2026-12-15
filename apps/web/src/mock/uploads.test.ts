@@ -3,10 +3,11 @@ import type { GradeOutput, GradedSession } from '@skill-scope/grader';
 import { NextRequest } from 'next/server';
 import type { NextResponse } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ErrorBody, Upload } from '../api.ts';
+import type { ErrorBody, GradingRequest, Runtime, Upload } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { login, logout, register } from './auth.ts';
 import { MOCK_GRADE_OUTPUTS, MOCK_GRADE_OUTPUTS_WITHOUT_TEXT } from './grade-outputs.ts';
+import { listGradingRequests, listRuntimes, revokeRuntime, startGrading } from './runtimes.ts';
 import { listUploads } from './uploads.ts';
 import testAccounts from './test-accounts.json';
 
@@ -18,6 +19,9 @@ const S3 = '00000000-0000-4000-8000-000000000003';
 const HTML = '<img src=x onerror=alert(1)><script>alert(1)</script>';
 const WORK_UPLOAD = '2026-12-10T14:20:00.000Z';
 const REVOKED_UPLOAD = '2026-12-03T11:15:00.000Z';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RUNTIMES_URL = 'http://localhost/api/runtimes';
+const BASE = 'http://localhost/api';
 
 function account(email: string): (typeof testAccounts)[number] {
   const found = testAccounts.find((a) => a.email === email);
@@ -93,7 +97,15 @@ describe('Upload history mock', () => {
     expect(uploads.map((u) => u.sessionId)).toEqual([S3, S2, S1]);
     for (const upload of uploads) {
       expect(Object.keys(upload).sort(), upload.sessionId).toEqual(
-        ['output', 'runtimeName', 'sessionId', 'uploadedAt'].sort(),
+        [
+          'output',
+          'runtimeCreatedAt',
+          'runtimeId',
+          'runtimeName',
+          'runtimeRevoked',
+          'sessionId',
+          'uploadedAt',
+        ].sort(),
       );
       expect(upload.output).toEqual(mockOutput(upload.sessionId));
       expect(upload.sessionId).toBe(upload.output.sessionId);
@@ -111,7 +123,7 @@ describe('Upload history mock', () => {
     ).toEqual([
       { sessionId: S3, runtimeName: 'work-laptop', uploadedAt: WORK_UPLOAD },
       { sessionId: S2, runtimeName: 'work-laptop', uploadedAt: WORK_UPLOAD },
-      { sessionId: S1, runtimeName: null, uploadedAt: REVOKED_UPLOAD },
+      { sessionId: S1, runtimeName: 'old-laptop', uploadedAt: REVOKED_UPLOAD },
     ]);
   });
 
@@ -155,13 +167,20 @@ describe('Upload history mock', () => {
     expect(await uploadsOf(getUploads(empty))).toEqual([]);
   });
 
-  it('UPL-06: a user registered in this process gets the same three uploads', async () => {
+  it('UPL-06: a user registered in this process gets the same three uploads, with Runtime ids of its own', async () => {
     const registered = await register(
       post('register', { email: `upl06-${randomUUID()}@example.com`, password: 'valid-password' }),
     );
     expect(registered.status).toBe(201);
     const uploads = await uploadsOf(getUploads(loginCookieOf(registered)));
-    expect(uploads).toEqual(await fullUploads());
+    const full = await fullUploads();
+    const withoutId = (list: Upload[]) =>
+      list.map((upload) => ({ ...upload, runtimeId: 'ignored' }));
+    expect(withoutId(uploads)).toEqual(withoutId(full));
+    for (const [i, upload] of uploads.entries()) {
+      expect(upload.runtimeId, upload.sessionId).toMatch(UUID_RE);
+      expect(upload.runtimeId, upload.sessionId).not.toBe(full[i]?.runtimeId);
+    }
   });
 
   it('UPL-07: no cookie answers 401', async () => {
@@ -208,7 +227,7 @@ describe('Upload history mock', () => {
     expect(meta(uploads)).toEqual([
       { sessionId: S3, runtimeName: 'work-laptop', uploadedAt: WORK_UPLOAD },
       { sessionId: S2, runtimeName: 'work-laptop', uploadedAt: WORK_UPLOAD },
-      { sessionId: S1, runtimeName: null, uploadedAt: REVOKED_UPLOAD },
+      { sessionId: S1, runtimeName: 'old-laptop', uploadedAt: REVOKED_UPLOAD },
     ]);
     for (const upload of uploads) {
       const expected = MOCK_GRADE_OUTPUTS_WITHOUT_TEXT.find(
@@ -249,5 +268,138 @@ describe('Upload history mock', () => {
       vi.stubEnv('NODE_ENV', 'production');
       await expectError(getUploads(value), 404, 'not_found');
     });
+  });
+});
+
+// --- The Runtime of each upload (#126) ---
+
+const mockStore = globalThis as typeof globalThis & { skillScopeMockRuntimes?: unknown };
+
+async function runtimesOf(cookie: string): Promise<Runtime[]> {
+  const response = listRuntimes(withCookie(RUNTIMES_URL, 'GET', cookie));
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { runtimes: Runtime[] }).runtimes;
+}
+
+async function requestsOf(cookie: string): Promise<GradingRequest[]> {
+  const response = listGradingRequests(withCookie(`${BASE}/grading-requests`, 'GET', cookie));
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { requests: GradingRequest[] }).requests;
+}
+
+function idOf(runtimes: Runtime[], name: string): string {
+  const found = runtimes.find((r) => r.name === name);
+  if (found === undefined) throw new Error(`no Runtime named ${name}`);
+  return found.id;
+}
+
+async function registered(tag: string): Promise<string> {
+  const response = await register(
+    post('register', { email: `${tag}-${randomUUID()}@example.com`, password: 'valid-password' }),
+  );
+  expect(response.status).toBe(201);
+  return loginCookieOf(response);
+}
+
+describe('Upload history mock: Runtimes', () => {
+  it('MOCK-B-01: full@example.com rows carry the ids /runtimes lists, and old-laptop revoked', async () => {
+    const cookie = await loginCookie('full@example.com');
+    // The uploads first, before /runtimes was ever read.
+    const uploads = await uploadsOf(getUploads(cookie));
+    const runtimes = await runtimesOf(cookie);
+    const workId = idOf(runtimes, 'work-laptop');
+    expect(
+      uploads.map(({ sessionId, runtimeId, runtimeName, runtimeRevoked, runtimeCreatedAt }) => ({
+        sessionId,
+        runtimeId,
+        runtimeName,
+        runtimeRevoked,
+        runtimeCreatedAt,
+      })),
+    ).toEqual([
+      {
+        sessionId: S3,
+        runtimeId: workId,
+        runtimeName: 'work-laptop',
+        runtimeRevoked: false,
+        runtimeCreatedAt: '2026-12-05T09:00:00.000Z',
+      },
+      {
+        sessionId: S2,
+        runtimeId: workId,
+        runtimeName: 'work-laptop',
+        runtimeRevoked: false,
+        runtimeCreatedAt: '2026-12-05T09:00:00.000Z',
+      },
+      {
+        sessionId: S1,
+        runtimeId: expect.stringMatching(UUID_RE),
+        runtimeName: 'old-laptop',
+        runtimeRevoked: true,
+        runtimeCreatedAt: '2026-11-20T09:00:00.000Z',
+      },
+    ]);
+    const oldId = uploadOf(uploads, S1).runtimeId ?? '';
+    expect(runtimes.map((r) => r.name)).toEqual(['work-laptop', 'home-desktop']);
+    expect(runtimes.map((r) => r.id)).not.toContain(oldId);
+
+    // Filtered out: the revoked old-laptop can be neither revoked nor started.
+    const revoked = revokeRuntime(withCookie(`${RUNTIMES_URL}/${oldId}`, 'DELETE', cookie), oldId);
+    await expectError(revoked, 404, 'not_found');
+    const started = await startGrading(
+      new NextRequest(`${RUNTIMES_URL}/${oldId}/grading-requests`, {
+        method: 'POST',
+        body: JSON.stringify({ model: 'sonnet' }),
+        headers: { 'content-type': 'application/json', cookie: `${LOGIN_COOKIE}=${cookie}` },
+      }),
+      oldId,
+    );
+    await expectError(started, 404, 'not_found');
+
+    expect(await uploadsOf(getUploads(await loginCookie('empty@example.com')))).toEqual([]);
+  });
+
+  it('MOCK-B-02: revoking work-laptop hides it, nulls its requests and marks its uploads revoked', async () => {
+    const cookie = await registered('mock-b-02');
+    const other = await registered('mock-b-02-other');
+    const workId = idOf(await runtimesOf(cookie), 'work-laptop');
+    const before = await uploadsOf(getUploads(cookie));
+    const revoked = revokeRuntime(
+      withCookie(`${RUNTIMES_URL}/${workId}`, 'DELETE', cookie),
+      workId,
+    );
+    expect(revoked.status).toBe(204);
+
+    expect((await runtimesOf(cookie)).map((r) => r.name)).toEqual(['home-desktop']);
+    const requests = await requestsOf(cookie);
+    expect(requests.filter((r) => r.runtimeId === workId)).toEqual([]);
+    expect(requests.filter((r) => r.runtimeId === null)).toHaveLength(2);
+
+    const after = await uploadsOf(getUploads(cookie));
+    expect(after).toEqual(
+      before.map((u) =>
+        u.runtimeName === 'work-laptop' ? { ...u, runtimeId: workId, runtimeRevoked: true } : u,
+      ),
+    );
+    expect(uploadOf(after, S2)).toMatchObject({
+      runtimeId: workId,
+      runtimeName: 'work-laptop',
+      runtimeRevoked: true,
+    });
+    expect(uploadOf(await uploadsOf(getUploads(other)), S2).runtimeRevoked).toBe(false);
+  });
+
+  it('MOCK-B-03: Runtime ids derive from the user and the name, so a restart keeps them', async () => {
+    const cookie = await registered('mock-b-03');
+    const other = await registered('mock-b-03-other');
+    const ids = (await runtimesOf(cookie)).map((r) => [r.name, r.id]);
+    const uploadIds = (await uploadsOf(getUploads(cookie))).map((u) => u.runtimeId);
+    // Dropping the mock Runtimes' globalThis state is what a dev server restart does; derived ids
+    // come back the same, random ones would not.
+    delete mockStore.skillScopeMockRuntimes;
+    expect((await runtimesOf(cookie)).map((r) => [r.name, r.id])).toEqual(ids);
+    expect((await uploadsOf(getUploads(cookie))).map((u) => u.runtimeId)).toEqual(uploadIds);
+    const otherIds = (await runtimesOf(other)).map((r) => r.id);
+    for (const [, id] of ids) expect(otherIds).not.toContain(id);
   });
 });

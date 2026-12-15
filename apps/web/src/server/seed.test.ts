@@ -274,20 +274,24 @@ describe.skipIf(!TEST_DATABASE_URL)('seed on a throwaway database', { timeout: 3
     }
   });
 
-  it('SEED-I-04: empty@example.com gets only a user; the others two Runtimes with distinct hashes', async () => {
+  it('SEED-I-04: empty@example.com gets only a user; the others three Runtimes, one revoked', async () => {
     await seed(url());
     expect(await count('users', EMPTY)).toBe(1);
     for (const table of ['runtimes', 'grading_requests', 'grade_outputs'] as const) {
       expect(await count(table, EMPTY), table).toBe(0);
     }
-    expect(await count('runtimes', FULL)).toBe(2);
-    expect(await count('runtimes', NO_CONSENT)).toBe(2);
-    const hashes = (await query<{ token_hash: string }>('SELECT token_hash FROM runtimes')).map(
-      (r) => r.token_hash,
+    expect(await count('runtimes', FULL)).toBe(3);
+    expect(await count('runtimes', NO_CONSENT)).toBe(3);
+    const rows = await query<{ id: string; token_hash: string }>(
+      'SELECT id, token_hash FROM runtimes',
     );
-    expect(hashes).toHaveLength(4);
-    for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(new Set(hashes).size).toBe(4);
+    expect(rows).toHaveLength(6);
+    const live = rows.filter((r) => /^[0-9a-f]{64}$/.test(r.token_hash));
+    expect(live).toHaveLength(4);
+    expect(new Set(live.map((r) => r.token_hash)).size).toBe(4);
+    const revoked = rows.filter((r) => r.token_hash.startsWith('revoked:'));
+    expect(revoked).toHaveLength(2);
+    for (const row of revoked) expect(row.token_hash).toBe(`revoked:${row.id}`);
   });
 
   it('SEED-I-05: the server lists the mock’s Runtimes, all offline', async () => {
@@ -342,18 +346,36 @@ describe.skipIf(!TEST_DATABASE_URL)('seed on a throwaway database', { timeout: 3
     }
   });
 
-  it('SEED-I-07: the server’s Upload history equals the mock’s for each account', async () => {
+  it('SEED-I-07: the server’s Upload history equals the mock’s for each account, but for the Runtime ids', async () => {
     await seed(url());
     for (const email of EMAILS) {
-      const server = await bodyOf<{ uploads: Upload[] }>(
-        listUploads(get('uploads', await serverCookie(email))),
-      );
+      const cookie = await serverCookie(email);
+      const server = await bodyOf<{ uploads: Upload[] }>(listUploads(get('uploads', cookie)));
       const mock = await bodyOf<{ uploads: Upload[] }>(
         mockListUploads(get('uploads', await mockCookie(email))),
       );
-      expect(server, email).toEqual(mock);
-      if (email === EMPTY) expect(server.uploads).toEqual([]);
-      else expect(server.uploads.map((u) => u.runtimeName)).toContain(null);
+      const withoutId = (list: Upload[]) =>
+        list.map((upload) => ({ ...upload, runtimeId: 'ignored' }));
+      expect(withoutId(server.uploads), email).toEqual(withoutId(mock.uploads));
+      if (email === EMPTY) {
+        expect(server.uploads).toEqual([]);
+        continue;
+      }
+      const listed = await serverRuntimes(cookie);
+      const workId = listed.find((r) => r.name === 'work-laptop')?.id;
+      expect(workId).toMatch(UUID_RE);
+      for (const upload of server.uploads) {
+        if (upload.runtimeName === 'work-laptop') {
+          expect(upload.runtimeId).toBe(workId);
+          expect(upload.runtimeRevoked).toBe(false);
+        } else {
+          expect(upload.runtimeName, upload.sessionId).toBe('old-laptop');
+          expect(upload.runtimeRevoked).toBe(true);
+          expect(upload.runtimeId).toMatch(UUID_RE);
+          expect(listed.map((r) => r.id)).not.toContain(upload.runtimeId);
+        }
+      }
+      expect(server.uploads.map((u) => u.runtimeName)).toContain('old-laptop');
     }
   });
 
@@ -410,7 +432,7 @@ describe.skipIf(!TEST_DATABASE_URL)('seed on a throwaway database', { timeout: 3
     const [first, second] = await Promise.all([seed(url()), seed(url())]);
     expect([...first, ...second].sort()).toEqual([...EMAILS].sort());
     expect(await count('users')).toBe(3);
-    expect(await count('runtimes')).toBe(4);
+    expect(await count('runtimes')).toBe(6);
     expect(await count('grading_requests')).toBe(4);
     expect(await count('grade_outputs')).toBe(6);
   });
@@ -429,9 +451,46 @@ describe.skipIf(!TEST_DATABASE_URL)('seed on a throwaway database', { timeout: 3
     for (const table of ['runtimes', 'grading_requests', 'grade_outputs'] as const) {
       expect(await count(table, FULL), `${table} of ${FULL}`).toBe(0);
     }
-    expect(await count('runtimes', NO_CONSENT)).toBe(2);
+    expect(await count('runtimes', NO_CONSENT)).toBe(3);
     expect(await count('grading_requests', NO_CONSENT)).toBe(2);
     expect(await count('grade_outputs', NO_CONSENT)).toBe(3);
+  });
+
+  it('SEED-I-15: each seeded account has old-laptop, revoked, holding S1', async () => {
+    await seed(url());
+    for (const email of [FULL, NO_CONSENT]) {
+      const runtimes = await query<{
+        id: string;
+        name: string;
+        token_hash: string;
+        created_at: Date;
+        last_upload_at: Date | null;
+        revoked_at: Date | null;
+      }>(
+        'SELECT r.id, r.name, r.token_hash, r.created_at, r.last_upload_at, r.revoked_at ' +
+          'FROM runtimes r JOIN users u ON u.id = r.user_id WHERE u.email = $1 ORDER BY r.name',
+        [email],
+      );
+      expect(
+        runtimes.map((r) => [r.name, r.revoked_at?.toISOString() ?? null]),
+        email,
+      ).toEqual([
+        ['home-desktop', null],
+        ['old-laptop', '2026-12-04T09:00:00.000Z'],
+        ['work-laptop', null],
+      ]);
+      const old = runtimes.find((r) => r.name === 'old-laptop');
+      if (old === undefined) throw new Error('no old-laptop');
+      expect(old.created_at.toISOString()).toBe('2026-11-20T09:00:00.000Z');
+      expect(old.last_upload_at?.toISOString()).toBe('2026-12-03T11:15:00.000Z');
+      expect(old.token_hash).toBe(`revoked:${old.id}`);
+      const [s1] = await query<{ runtime_id: string | null }>(
+        'SELECT g.runtime_id FROM grade_outputs g JOIN users u ON u.id = g.user_id ' +
+          'WHERE u.email = $1 AND g.session_id = $2',
+        [email, '00000000-0000-4000-8000-000000000001'],
+      );
+      expect(s1?.runtime_id, email).toBe(old.id);
+    }
   });
 
   it('SEED-I-13: nothing the seed logs holds a test password, a password hash or the database URL', async () => {

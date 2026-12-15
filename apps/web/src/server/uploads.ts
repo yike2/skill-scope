@@ -292,20 +292,29 @@ export async function listUploads(request: NextRequest): Promise<NextResponse> {
   try {
     const user = await requireUser(request);
     if (user instanceof NextResponse) return user;
+    // The base table, not active_runtimes, so a revoked Runtime keeps its name (docs/tech/web.md 1.9).
     const rows = await query<{
       session_id: string;
+      runtime_id: string | null;
       runtime_name: string | null;
+      runtime_revoked: boolean;
+      runtime_created_at: Date | null;
       uploaded_at: Date;
       output: GradeOutput;
     }>(
-      'SELECT g.session_id, r.name AS runtime_name, g.uploaded_at, g.output FROM grade_outputs g ' +
-        'LEFT JOIN active_runtimes r ON r.id = g.runtime_id AND r.user_id = g.user_id ' +
+      'SELECT g.session_id, g.runtime_id, r.name AS runtime_name, ' +
+        'r.revoked_at IS NOT NULL AS runtime_revoked, r.created_at AS runtime_created_at, ' +
+        'g.uploaded_at, g.output FROM grade_outputs g ' +
+        'LEFT JOIN runtimes r ON r.id = g.runtime_id AND r.user_id = g.user_id ' +
         'WHERE g.user_id = $1 ORDER BY g.uploaded_at DESC, g.session_id DESC',
       [user.id],
     );
     const uploads: Upload[] = rows.map((row) => ({
       sessionId: row.session_id,
+      runtimeId: row.runtime_id,
       runtimeName: row.runtime_name,
+      runtimeRevoked: row.runtime_revoked,
+      runtimeCreatedAt: row.runtime_created_at?.toISOString() ?? null,
       uploadedAt: row.uploaded_at.toISOString(),
       output: row.output,
     }));

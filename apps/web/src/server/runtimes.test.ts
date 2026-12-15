@@ -940,7 +940,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(await wholeRow(runtime.id)).toEqual(row);
   });
 
-  it('RT-I-26: the lists leave a revoked Runtime out as before, while its rows keep runtime_id', async () => {
+  it('RT-I-26: the lists leave a revoked Runtime out, the Upload history names it revoked, its rows keep runtime_id', async () => {
     const { user, cookie } = await account('rt-i-26');
     const revoked = await created(cookie, 'made-up revoked');
     const kept = await created(cookie, 'made-up kept');
@@ -961,11 +961,13 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     const uploadsResponse = await listUploads(get('uploads', { cookie }));
     expect(uploadsResponse.status).toBe(200);
     const { uploads } = (await uploadsResponse.json()) as { uploads: Upload[] };
-    const names = new Map(uploads.map((item) => [item.sessionId, item.runtimeName]));
+    const names = new Map(
+      uploads.map((item) => [item.sessionId, [item.runtimeName, item.runtimeRevoked]]),
+    );
     expect(names).toEqual(
       new Map([
-        [sessionId, null],
-        [keptSession, 'made-up kept'],
+        [sessionId, ['made-up revoked', true]],
+        [keptSession, ['made-up kept', false]],
       ]),
     );
 

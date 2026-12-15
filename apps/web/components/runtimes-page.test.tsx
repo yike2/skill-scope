@@ -613,6 +613,19 @@ describe('RuntimesPage', () => {
     }
   });
 
+  it('RTPAGE-33: Cancel gives focus back to the Revoke button', async () => {
+    serve([WORK, HOME], CLOSED);
+    await renderPage();
+    const trigger = within(runtimeRow('work-laptop')).getByRole('button', { name: 'Revoke' });
+    trigger.focus();
+    const confirm = openRevoke('work-laptop');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('RTPAGE-20: confirming sends the DELETE, waits with the button disabled, then 204 closes and reloads', async () => {
     fakeInterval();
     const slashed = { ...WORK, id: 'rt/9', name: 'slash-laptop' };

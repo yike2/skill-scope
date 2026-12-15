@@ -438,4 +438,30 @@ describe('ReportList', () => {
     const note = screen.getByText(EMPTY_NOTE);
     expect(note.closest('[data-slot="empty"]')).not.toBeNull();
   });
+
+  it('LIST-16: with linkParam every row link carries it; without it, links are unchanged', () => {
+    const param = 'runtime=rt-1&day=2026-12-10';
+    const { unmount } = render(<ReportList report={MOCK_REPORT} linkParam={param} />);
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      `/skills/example-plugin%3Agrilling?${param}`,
+      `/skills/archify?${param}`,
+      `/skills/tdd?${param}`,
+      `/subagents/code-reviewer?${param}`,
+      `/subagents/Explore?${param}`,
+      `/rule-files?path=%2Fhome%2Fuser%2Fexample%2FCLAUDE.md&${param}`,
+      `/rule-files?path=%2Fhome%2Fuser%2Fexample%2FAGENTS.md&${param}`,
+    ]);
+    unmount();
+
+    render(<ReportList report={MOCK_REPORT} />);
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/skills/example-plugin%3Agrilling',
+      '/skills/archify',
+      '/skills/tdd',
+      '/subagents/code-reviewer',
+      '/subagents/Explore',
+      '/rule-files?path=%2Fhome%2Fuser%2Fexample%2FCLAUDE.md',
+      '/rule-files?path=%2Fhome%2Fuser%2Fexample%2FAGENTS.md',
+    ]);
+  });
 });

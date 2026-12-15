@@ -15,6 +15,7 @@ import * as logoutRoute from '../app/api/auth/logout/route.ts';
 import * as meRoute from '../app/api/auth/me/route.ts';
 import * as registerRoute from '../app/api/auth/register/route.ts';
 import * as gradingRequestsRoute from '../app/api/grading-requests/route.ts';
+import * as outputsRoute from '../app/api/outputs/route.ts';
 import * as reportRoute from '../app/api/report/route.ts';
 import * as startRoute from '../app/api/runtimes/[id]/grading-requests/route.ts';
 import * as runtimeRoute from '../app/api/runtimes/[id]/route.ts';
@@ -107,6 +108,14 @@ function jsonPost(
     method: 'POST',
     body: JSON.stringify(body),
     headers: headersOf(cookie, { 'content-type': 'application/json', ...extra }),
+  });
+}
+
+function jsonDelete(path: string, body: unknown, cookie?: string): NextRequest {
+  return new NextRequest(`${BASE}/${path}`, {
+    method: 'DELETE',
+    body: JSON.stringify(body),
+    headers: headersOf(cookie, { 'content-type': 'application/json' }),
   });
 }
 
@@ -318,6 +327,12 @@ describe('production', () => {
       ['listUploads', await b.listUploads(bare('GET', 'uploads', cookie))],
       ['storeUploads', await b.storeUploads(jsonPost('uploads', oneOutputBody(), cookie))],
       ['report', await b.report(bare('GET', 'report', cookie))],
+      [
+        'deleteOutputs',
+        await b.deleteOutputs(
+          jsonDelete('outputs', { sessionIds: ['00000000-0000-4000-8000-000000000002'] }, cookie),
+        ),
+      ],
       [
         'createAuthorization',
         await b.createAuthorization(jsonPost('authorizations', { name: 'laptop' })),
@@ -550,6 +565,19 @@ const ROUTES: [string, number, number, RouteCall][] = [
     async () => uploadsRoute.GET(bare('GET', 'uploads', await mockCookie())),
   ],
   ['GET report', 200, 401, async () => reportRoute.GET(bare('GET', 'report', await mockCookie()))],
+  [
+    'DELETE outputs',
+    204,
+    401,
+    async () =>
+      outputsRoute.DELETE(
+        jsonDelete(
+          'outputs',
+          { sessionIds: ['00000000-0000-4000-8000-000000000002'] },
+          await mockCookie(),
+        ),
+      ),
+  ],
   ['GET authorizations/[userCode]', 200, 401, async () => pageRoute('read', await mockCookie())],
   [
     'POST authorizations/[userCode]/authorize',
