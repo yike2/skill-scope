@@ -169,7 +169,7 @@ function connect(ws: WebSocket, runtime: RuntimeAuth): void {
 
   // A revoke during the token lookup found no socket to close (docs/dev/security.md A07).
   enqueue(async () => {
-    const rows = await query('SELECT 1 FROM runtimes WHERE id = $1', [runtimeId]);
+    const rows = await query('SELECT 1 FROM active_runtimes WHERE id = $1', [runtimeId]);
     if (rows.length > 0) return;
     console.warn('socket: revoked during upgrade', { runtimeId });
     ws.close(4401, 'Runtime revoked');

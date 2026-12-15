@@ -42,19 +42,20 @@ As a Skill author who codes with Claude Code every day, I want to connect my mac
 **US2 · Code and conversations never leak**
 As a Skill author, I want to be sure my code and my conversations with the agent are not uploaded anywhere, so that I can keep it running on work projects.
 - [ ] My raw conversations and code never leave my machine.
-- [ ] I can see what has been uploaded at any time.
 - [ ] No conversation excerpt and none of my personal files are uploaded without my approval.
+- [ ] I can delete results from the server, for one skill, subagent or rule file on one day, for one day of a machine, or for a whole machine; my machine keeps its own copy.
 
 **US3 · See how my work performs in real use**
 As someone who writes skills, subagents or rule files, I want to see an evaluation result for each skill, each subagent and each rule in real work, so that I know which ones help and which need changes.
 - [ ] Every skill, subagent and rule has its own evaluation result.
 - [ ] The evaluation result shows where the problem is.
 - [ ] I can trace a result back to the related conversation excerpts (those I approved).
+- [ ] Results are shown per machine and per day.
 
 **US4 · Controlled spending**
 As a Skill author, I want to choose the model used for grading and cap the spending, so that I never spend a lot without knowing.
 - [ ] Grading uses haiku by default, or sonnet when haiku is not available to my Claude Code, and stops with a clear message when neither is; I can choose another model for a run, which is then used without fallback.
-- [ ] I can set a spending cap for each grading run and see its estimated cost, per run and per Session.
+- [ ] I can set a spending cap for each grading run and see its estimated cost per run, and per machine and per day of results.
 
 ## 4. Success Metrics
 

@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { labelCounts } from '../src/report-view.ts';
+import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import type { FieldCounts, ObjectKind, Summary } from '../src/report-view.ts';
 import { EmptyState } from './empty-state.tsx';
 import { LabelBadge } from './label-badge.tsx';
+import { MachineName } from './machine-name.tsx';
 import { NotUploadedNote } from './not-uploaded-note.tsx';
 import { ProblemCount } from './report-list.tsx';
 import {
@@ -119,11 +121,37 @@ function Problems({ problems }: { problems: Problem[] }) {
   );
 }
 
-function Properties({ kindTitle, summary }: { kindTitle: string; summary: Summary }) {
+type Place = { machine: MachineNode; day: DayNode; clash: boolean } | 'all';
+
+function Properties({
+  kindTitle,
+  summary,
+  place,
+}: {
+  kindTitle: string;
+  summary: Summary;
+  place: Place | undefined;
+}) {
   return (
     <aside className="rounded-lg border bg-card p-4 lg:sticky lg:top-6 lg:order-last lg:w-70 lg:shrink-0">
       <h2 className="text-xs tracking-[0.08em] text-muted-foreground uppercase">Properties</h2>
       <dl className="mt-3 grid grid-cols-[90px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2.5">
+        {place === 'all' && (
+          <>
+            <dt className={TERM}>Runtime</dt>
+            <dd>All Runtimes</dd>
+          </>
+        )}
+        {place !== undefined && place !== 'all' && (
+          <>
+            <dt className={TERM}>Runtime</dt>
+            <dd className="min-w-0">
+              <MachineName runtime={place.machine.runtime} clash={place.clash} />
+            </dd>
+            <dt className={TERM}>Day</dt>
+            <dd className="font-mono">{place.day.day}</dd>
+          </>
+        )}
         <dt className={TERM}>Kind</dt>
         <dd>{kindTitle}</dd>
         <dt className={TERM}>Sessions</dt>
@@ -153,8 +181,10 @@ export function ObjectDetail(props: {
   kind: ObjectKind;
   name: string;
   summary: Summary | undefined;
+  /** The machine and day shown, or all Runtimes; without it, no Runtime or Day row. */
+  place?: Place;
 }): ReactNode {
-  const { kind, name, summary } = props;
+  const { kind, name, summary, place } = props;
   const kindTitle = KIND_TITLES[kind];
   return (
     <div className="flex flex-col gap-4.5">
@@ -182,7 +212,7 @@ export function ObjectDetail(props: {
         <>
           <h1 className="text-lg font-semibold break-all">{name}</h1>
           <div className="flex flex-col gap-4.5 lg:flex-row lg:items-start">
-            <Properties kindTitle={kindTitle} summary={summary} />
+            <Properties kindTitle={kindTitle} summary={summary} place={place} />
             <div className="flex min-w-0 flex-1 flex-col gap-4.5">
               <Problems problems={summary.problems} />
             </div>

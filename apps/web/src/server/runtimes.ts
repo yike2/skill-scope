@@ -107,7 +107,7 @@ export async function listRuntimes(request: NextRequest): Promise<NextResponse> 
     const user = await requireUser(request);
     if (user instanceof NextResponse) return user;
     const rows = await query<RuntimeRow>(
-      'SELECT id, name, created_at, last_upload_at FROM runtimes WHERE user_id = $1 ' +
+      'SELECT id, name, created_at, last_upload_at FROM active_runtimes WHERE user_id = $1 ' +
         'ORDER BY created_at DESC, id DESC',
       [user.id],
     );
@@ -124,11 +124,13 @@ export async function revokeRuntime(request: NextRequest, id: string): Promise<N
     if (user instanceof NextResponse) return user;
     // Postgres would refuse it as a uuid: no such Runtime, with no query.
     if (!UUID_RE.test(id)) return noSuchRuntime();
-    // One statement, so the delete and the failed requests commit together. The ON DELETE SET NULL
-    // of grading_requests and grade_outputs runs at its end: the outputs are kept.
+    // One statement, so the revoke and the failed requests commit together. The row is kept, so the
+    // outputs and requests keep its id; the replaced hash refuses its token even to code that does
+    // not read active_runtimes.
     const rows = await query<{ id: string }>(
       'WITH revoked AS (' +
-        'DELETE FROM runtimes WHERE id = $1 AND user_id = $2 RETURNING id' +
+        "UPDATE runtimes SET revoked_at = now(), token_hash = 'revoked:' || id " +
+        'WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL RETURNING id' +
         '), failed AS (' +
         "UPDATE grading_requests SET status = 'failed', error = 'Runtime revoked', finished_at = now() " +
         'WHERE user_id = $2 AND runtime_id IN (SELECT id FROM revoked) ' +
@@ -162,7 +164,7 @@ export async function runtimeForAuthorization(
   const token = BEARER_RE.exec(header)?.[1];
   if (token === undefined) return invalidToken();
   const [row] = await query<{ id: string; user_id: string }>(
-    'SELECT id, user_id FROM runtimes WHERE token_hash = $1',
+    'SELECT id, user_id FROM active_runtimes WHERE token_hash = $1',
     [tokenHash(token)],
   );
   if (row === undefined) return invalidToken();

@@ -4,10 +4,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 import type { WebSocket } from 'ws';
-import type { ErrorBody, Runtime, User } from '../api.ts';
+import type { ErrorBody, GradingRequest, Runtime, Upload, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { register } from './auth.ts';
 import { closeDb, query } from './db.ts';
+import { listGradingRequests } from './grading-requests.ts';
 import {
   createRuntime,
   listRuntimes,
@@ -18,6 +19,7 @@ import {
 } from './runtimes.ts';
 import type { RuntimeAuth, RuntimeSocket } from './runtimes.ts';
 import { TEST_DATABASE_URL, usePostgres } from './test-db.ts';
+import { listUploads } from './uploads.ts';
 
 const BASE = 'http://localhost/api';
 const VALID_PASSWORD = 'valid-password';
@@ -363,6 +365,26 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     return row;
   }
 
+  /**
+   * Every column of the Runtime's row, read with SELECT * so a missing revoked_at column shows as
+   * a missing value, not as a query error.
+   */
+  async function wholeRow(id: string): Promise<Record<string, unknown> | undefined> {
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      id,
+    ]);
+    return row;
+  }
+
+  /** The row is still there after a revoke: revoked_at set, the token hash replaced. */
+  async function expectRevokedRow(id: string): Promise<Record<string, unknown> | undefined> {
+    const row = await wholeRow(id);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
+    expect(row?.token_hash).toBe(`revoked:${id}`);
+    return row;
+  }
+
   async function insertRequest(
     userId: string,
     runtimeId: string,
@@ -627,13 +649,13 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
 
   // Revoke
 
-  it('RT-I-11: revoking one’s own Runtime answers 204; its row, list item and token are gone', async () => {
+  it('RT-I-11: revoking one’s own Runtime answers 204; its row stays, revoked; its list item and token are gone', async () => {
     const { cookie } = await account('rt-i-11');
     const { runtime, token } = await created(cookie);
     const response = await revoke(cookie, runtime.id);
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
-    expect(await runtimeRow(runtime.id)).toBeUndefined();
+    await expectRevokedRow(runtime.id);
     expect((await list(cookie)).map((item) => item.id)).not.toContain(runtime.id);
     await expectInvalidToken(await requireRuntime(bearer(token)));
   });
@@ -646,9 +668,16 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     const running = await insertRequest(user.id, b.runtime.id, 'running');
     expect((await revoke(cookie, a.runtime.id)).status).toBe(204);
     expect((await revoke(cookie, b.runtime.id)).status).toBe(204);
-    for (const id of [waiting, running]) {
+    for (const [id, runtimeId] of [
+      [waiting, a.runtime.id],
+      [running, b.runtime.id],
+    ] as const) {
       const row = await requestRow(id);
-      expect(row).toMatchObject({ status: 'failed', error: 'Runtime revoked', runtime_id: null });
+      expect(row).toMatchObject({
+        status: 'failed',
+        error: 'Runtime revoked',
+        runtime_id: runtimeId,
+      });
       expect(row?.finished_at).toBeInstanceOf(Date);
     }
   });
@@ -677,7 +706,8 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect((await revoke(cookie, revoked.runtime.id)).status).toBe(204);
 
     for (const id of [done, failed]) {
-      expect(await requestRow(id)).toEqual({ ...before.get(id), runtime_id: null });
+      expect(await requestRow(id)).toEqual(before.get(id));
+      expect((await requestRow(id))?.runtime_id).toBe(revoked.runtime.id);
     }
     expect(await requestRow(done)).toMatchObject({ status: 'done', counts, error: null });
     expect(await requestRow(failed)).toMatchObject({ status: 'failed', error: 'made-up error' });
@@ -692,7 +722,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     });
   });
 
-  it('RT-I-14: revoke keeps the outputs the Runtime uploaded, with runtime_id NULL', async () => {
+  it('RT-I-14: revoke keeps the outputs the Runtime uploaded, with runtime_id kept', async () => {
     const { user, cookie } = await account('rt-i-14');
     const revoked = await created(cookie, 'made-up revoked');
     const kept = await created(cookie, 'made-up kept');
@@ -712,7 +742,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
       x.session_id < y.session_id ? -1 : 1;
     expect(rows.sort(bySession)).toEqual(
       [
-        ...revokedSessions.map((session_id) => ({ session_id, runtime_id: null })),
+        ...revokedSessions.map((session_id) => ({ session_id, runtime_id: revoked.runtime.id })),
         { session_id: keptSession, runtime_id: kept.runtime.id },
       ].sort(bySession),
     );
@@ -723,7 +753,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     const other = await account('rt-i-15-other');
     const theirs = await created(other.cookie);
     const waiting = await insertRequest(other.user.id, theirs.runtime.id, 'waiting');
-    const rowBefore = await runtimeRow(theirs.runtime.id);
+    const rowBefore = await wholeRow(theirs.runtime.id);
     const requestBefore = await requestRow(waiting);
     warn.mockClear();
 
@@ -732,7 +762,7 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(await response.json()).toEqual(NO_SUCH_RUNTIME_BODY);
     expect(warn).toHaveBeenCalledTimes(1);
 
-    expect(await runtimeRow(theirs.runtime.id)).toEqual(rowBefore);
+    expect(await wholeRow(theirs.runtime.id)).toEqual(rowBefore);
     expect(await requestRow(waiting)).toEqual(requestBefore);
     expect(await requireRuntime(bearer(theirs.token))).toEqual({
       id: theirs.runtime.id,
@@ -740,21 +770,29 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     });
   });
 
-  it('RT-I-16: an unknown uuid answers 404; revoking twice answers 204 then 404', async () => {
+  it('RT-I-16: an unknown uuid answers 404; revoking twice answers 204 then 404; and changes nothing', async () => {
     const { cookie } = await account('rt-i-16');
+    const { runtime } = await created(cookie);
+    const before = await wholeRow(runtime.id);
+    expect(before?.revoked_at).toBeNull();
     const unknown = await revoke(cookie, randomUUID());
     expect(unknown.status).toBe(404);
     expect(await unknown.json()).toEqual(NO_SUCH_RUNTIME_BODY);
-    const { runtime } = await created(cookie);
+    expect(await wholeRow(runtime.id)).toEqual(before);
+
     expect((await revoke(cookie, runtime.id)).status).toBe(204);
+    const afterFirst = await wholeRow(runtime.id);
+    expect(afterFirst?.revoked_at).toBeInstanceOf(Date);
     const again = await revoke(cookie, runtime.id);
     expect(again.status).toBe(404);
     expect(await again.json()).toEqual(NO_SUCH_RUNTIME_BODY);
+    expect(await wholeRow(runtime.id)).toEqual(afterFirst);
   });
 
-  it('RT-I-17: ids that are not a uuid answer 404, not 500, and delete nothing', async () => {
+  it('RT-I-17: ids that are not a uuid answer 404, not 500, and change nothing', async () => {
     const { user, cookie } = await account('rt-i-17');
     const { runtime } = await created(cookie);
+    const before = await wholeRow(runtime.id);
     for (const id of ['not-a-uuid', "' OR 1=1 --", `${runtime.id}0`, '']) {
       const response = await revoke(cookie, id);
       expect(response.status, id).toBe(404);
@@ -762,6 +800,10 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     }
     expect(error).not.toHaveBeenCalled();
     expect((await runtimeRows(user.id)).map((row) => row.id)).toEqual([runtime.id]);
+    const after = await wholeRow(runtime.id);
+    expect(after).toEqual(before);
+    expect(after?.revoked_at).toBeNull();
+    expect(after?.token_hash).not.toMatch(/^revoked:/);
   });
 
   // requireRuntime
@@ -883,5 +925,73 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 20_000 }, () 
     expect(await response.json()).toEqual(NO_SUCH_RUNTIME_BODY);
     expect(entry.close).not.toHaveBeenCalled();
     expect(await list(other.cookie)).toEqual([{ ...theirs.runtime, online: true }]);
+  });
+
+  // Soft delete (#127)
+
+  it('RT-I-24: revoke keeps the row with revoked_at and a revoked: hash; a second revoke answers 404 and changes nothing', async () => {
+    const { user, cookie } = await account('rt-i-24');
+    const { runtime, token } = await created(cookie, 'made-up kept name');
+    expect((await revoke(cookie, runtime.id)).status).toBe(204);
+    const row = await expectRevokedRow(runtime.id);
+    expect(row).toMatchObject({ id: runtime.id, user_id: user.id, name: 'made-up kept name' });
+    expect(row?.token_hash).not.toBe(sha256(token));
+
+    warn.mockClear();
+    const again = await revoke(cookie, runtime.id);
+    expect(again.status).toBe(404);
+    expect(await again.json()).toEqual(NO_SUCH_RUNTIME_BODY);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await wholeRow(runtime.id)).toEqual(row);
+  });
+
+  it('RT-I-26: the lists leave a revoked Runtime out, the Upload history names it revoked, its rows keep runtime_id', async () => {
+    const { user, cookie } = await account('rt-i-26');
+    const revoked = await created(cookie, 'made-up revoked');
+    const kept = await created(cookie, 'made-up kept');
+    const request = await insertRequest(user.id, revoked.runtime.id, 'waiting');
+    const sessionId = await insertOutput(user.id, revoked.runtime.id);
+    const keptSession = await insertOutput(user.id, kept.runtime.id);
+    expect((await revoke(cookie, revoked.runtime.id)).status).toBe(204);
+
+    expect((await list(cookie)).map((item) => item.id)).toEqual([kept.runtime.id]);
+
+    const requestsResponse = await listGradingRequests(get('grading-requests', { cookie }));
+    expect(requestsResponse.status).toBe(200);
+    const { requests } = (await requestsResponse.json()) as { requests: GradingRequest[] };
+    expect(requests.map(({ id, runtimeId }) => ({ id, runtimeId }))).toEqual([
+      { id: request, runtimeId: null },
+    ]);
+
+    const uploadsResponse = await listUploads(get('uploads', { cookie }));
+    expect(uploadsResponse.status).toBe(200);
+    const { uploads } = (await uploadsResponse.json()) as { uploads: Upload[] };
+    const names = new Map(
+      uploads.map((item) => [item.sessionId, [item.runtimeName, item.runtimeRevoked]]),
+    );
+    expect(names).toEqual(
+      new Map([
+        [sessionId, ['made-up revoked', true]],
+        [keptSession, ['made-up kept', false]],
+      ]),
+    );
+
+    expect((await requestRow(request))?.runtime_id).toBe(revoked.runtime.id);
+    const [output] = await query<{ runtime_id: string | null }>(
+      'SELECT runtime_id FROM grade_outputs WHERE user_id = $1 AND session_id = $2',
+      [user.id, sessionId],
+    );
+    expect(output?.runtime_id).toBe(revoked.runtime.id);
+  });
+
+  it('RT-I-27: after a revoke, the lookup of code from before the view finds no row for the token', async () => {
+    const { cookie } = await account('rt-i-27');
+    const { runtime, token } = await created(cookie);
+    expect((await revoke(cookie, runtime.id)).status).toBe(204);
+    expect(await wholeRow(runtime.id), 'the revoked Runtime’s row').toBeDefined();
+    // The token lookup as written before active_runtimes: it reads the base table.
+    expect(
+      await query('SELECT id, user_id FROM runtimes WHERE token_hash = $1', [sha256(token)]),
+    ).toEqual([]);
   });
 });

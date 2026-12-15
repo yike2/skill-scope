@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import type { GradedSession } from '@skill-scope/grader';
+import type { Runtime } from '../src/api.ts';
 import { MOCK_GRADE_OUTPUTS } from '../src/mock/grade-outputs.ts';
 
 interface TestAccount {
@@ -9,6 +12,18 @@ interface TestAccount {
 }
 
 const HTML_REASON = '<img src=x onerror=alert(1)><script>alert(1)</script>';
+const ORIGIN = 'http://localhost:3000';
+
+/** The section of the results tree whose h2 starts with this machine name. */
+function machine(page: Page, name: string): Locator {
+  return page.locator('section').filter({
+    has: page.getByRole('heading', { level: 2, name: new RegExp(`^${escapeRegExp(name)}`) }),
+  });
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function password(email: string): string {
   const accounts = JSON.parse(
@@ -52,11 +67,16 @@ test('E2E-01: log in, open the list page, open a Skill page with HTML shown as t
   await page.getByRole('button', { name: 'Log in' }).click();
 
   await expect(page).toHaveURL(/\/results$/);
-  const link = page.getByRole('link', { name: 'example-plugin:grilling', exact: true });
+  const link = machine(page, 'work-laptop').getByRole('link', {
+    name: 'example-plugin:grilling',
+    exact: true,
+  });
   await expect(link).toBeVisible();
   await link.click();
 
-  await expect(page).toHaveURL(/\/skills\/example-plugin%3Agrilling$/);
+  await expect(page).toHaveURL(
+    /\/skills\/example-plugin%3Agrilling\?runtime=[^&]+&day=\d{4}-\d{2}-\d{2}$/,
+  );
   expect(new URL(page.url()).pathname).toBe('/skills/example-plugin%3Agrilling');
   await expect(
     page.getByRole('heading', { level: 1, name: /example-plugin:grilling/ }),
@@ -104,14 +124,23 @@ test.describe('at 390 px', () => {
     await logIn(page);
 
     // The list page.
-    const nameLink = page.getByRole('link', { name: 'example-plugin:grilling', exact: true });
+    const nameLink = machine(page, 'work-laptop').getByRole('link', {
+      name: 'example-plugin:grilling',
+      exact: true,
+    });
     await expect(nameLink).toBeVisible();
     await expectNoSidewaysScroll(page, '/results');
-    const tableContainer = page.locator('[data-slot="table-container"]');
-    await expect(tableContainer).toHaveCount(1);
-    const tableFits = await tableContainer.evaluate((el) => el.scrollWidth <= el.clientWidth);
-    expect(tableFits, '/results: table container scroll width').toBe(true);
-    const row = page.locator('tr').filter({ has: nameLink });
+    // One table per day now: every container fits.
+    const tableContainers = page.locator('[data-slot="table-container"]');
+    expect(await tableContainers.count()).toBeGreaterThanOrEqual(2);
+    const wideTables = await tableContainers.evaluateAll(
+      (els) => els.filter((el) => el.scrollWidth > el.clientWidth).length,
+    );
+    expect(wideTables, '/results: table containers wider than their box').toBe(0);
+    // The row inside the machine: a has locator is matched inside the row, which holds no section.
+    const row = machine(page, 'work-laptop')
+      .locator('tr')
+      .filter({ has: page.getByRole('link', { name: 'example-plugin:grilling', exact: true }) });
     const name = await boxOf(nameLink, 'name link');
     const count = await boxOf(row.getByText('1 problem', { exact: true }), 'problem count');
     expect(name.y < count.y + count.height && count.y < name.y + name.height, 'one line').toBe(
@@ -182,5 +211,95 @@ test.describe('with a dark system colour scheme', () => {
     await logIn(page);
     await page.getByRole('radio', { name: 'System' }).click();
     await expect(html).toHaveClass(DARK_CLASS);
+  });
+});
+
+test.describe('the results tree', () => {
+  test.use({ timezoneId: 'UTC' });
+
+  test('E2E-22: machines with costs and days, a revoked machine marked, per-day detail links', async ({
+    page,
+  }) => {
+    await logIn(page);
+    const sections = page.locator('section');
+    await expect(sections).toHaveCount(2);
+    const work = machine(page, 'work-laptop');
+    const old = machine(page, 'old-laptop');
+    await expect(sections.nth(0)).toContainText('work-laptop');
+    await expect(sections.nth(1)).toContainText('old-laptop');
+    await expect(work.getByText('Estimated cost $0.47', { exact: true }).first()).toBeVisible();
+    await expect(old.getByText('Estimated cost $0.31', { exact: true }).first()).toBeVisible();
+    await expect(work.getByRole('heading', { level: 3, name: '2026-12-10' })).toBeVisible();
+    await expect(old.getByRole('heading', { level: 3, name: '2026-12-03' })).toBeVisible();
+    await expect(
+      old.locator('[data-slot="badge"]').getByText('revoked', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      work.locator('[data-slot="badge"]').getByText('revoked', { exact: true }),
+    ).toHaveCount(0);
+    for (const section of [work, old]) {
+      await expect(
+        section.getByRole('link', { name: 'example-plugin:grilling', exact: true }),
+      ).toBeVisible();
+    }
+
+    // Collapsing work-laptop hides its table; old-laptop's stays.
+    await work.locator('summary').first().click();
+    await expect(work.locator('table')).toBeHidden();
+    await expect(old.locator('table')).toBeVisible();
+
+    await old.getByRole('link', { name: 'example-plugin:grilling', exact: true }).click();
+    await expect(page).toHaveURL(/\?runtime=[^&]+&day=2026-12-03$/);
+    const panel = page.locator('aside');
+    await expect(panel.getByText('old-laptop')).toBeVisible();
+    await expect(panel.getByText('2026-12-03', { exact: true })).toBeVisible();
+  });
+
+  test('E2E-23: a revoked machine stays in the results, marked revoked, and leaves /runtimes', async ({
+    page,
+  }) => {
+    await page.goto('/register');
+    await page.getByLabel('Email').fill(`e2e23-${randomUUID()}@example.com`);
+    await page.getByLabel('Password').fill('valid-password');
+    await page.getByRole('button', { name: 'Register' }).click();
+    await expect(page).toHaveURL(/\/results$/);
+
+    const created = await page.request.post('/api/runtimes', { data: { name: 'e2e-revoked' } });
+    expect(created.status()).toBe(201);
+    const { runtime, token } = (await created.json()) as { runtime: Runtime; token: string };
+    const sessionId = randomUUID();
+    const output: GradedSession = {
+      status: 'graded',
+      sessionId,
+      grader: { model: 'sonnet', promptVersion: 'test00000001' },
+      usage: [],
+      estimatedCostUsd: 0.12,
+      results: [
+        {
+          target: { kind: 'skill', name: 'made-up-skill' },
+          reason: 'No made-up work came up in this made-up Session.',
+          invocation: 'not_relevant',
+          evidence: [],
+        },
+      ],
+    };
+    const stored = await page.request.post(`${ORIGIN}/api/uploads`, {
+      headers: { authorization: `Bearer ${token}` },
+      data: { outputs: [output] },
+    });
+    expect(stored.status()).toBe(200);
+    expect((await page.request.delete(`/api/runtimes/${runtime.id}`)).status()).toBe(204);
+
+    await page.goto('/results');
+    const revoked = machine(page, 'e2e-revoked');
+    await expect(revoked).toHaveCount(1);
+    await expect(
+      revoked.locator('[data-slot="badge"]').getByText('revoked', { exact: true }),
+    ).toBeVisible();
+    await expect(revoked.getByRole('link', { name: 'made-up-skill', exact: true })).toBeVisible();
+
+    await page.goto('/runtimes');
+    await expect(page.getByRole('heading', { level: 1, name: 'Runtimes' })).toBeVisible();
+    await expect(page.getByText('e2e-revoked', { exact: true })).toHaveCount(0);
   });
 });

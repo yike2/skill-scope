@@ -9,14 +9,10 @@ interface TestAccount {
 
 const ORIGIN = 'http://localhost:3000';
 const EMAIL = 'no-consent@example.com';
-const S2 = '00000000-0000-4000-8000-000000000002';
-const S3 = '00000000-0000-4000-8000-000000000003';
 const NOTE =
   'The text of these results was not uploaded. The detailed report is on the machine that graded them: give this prompt to your coding agent there.';
 const PROMPT =
   'The detailed report of this Skill Scope grading is on this machine, in ~/.skill-scope/skill-scope.db. Run `skill-scope report` to print it and show it to me.';
-const SKIPPED =
-  'Skipped: the Session was too long to grade (612,480 characters, over the limit of 400,000).';
 const DARK_CLASS = /(^|\s)dark(\s|$)/;
 
 function password(email: string): string {
@@ -56,37 +52,6 @@ async function openSkill(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
-async function openHistory(page: Page): Promise<void> {
-  await page.goto('/history');
-  await expect(page.getByRole('heading', { level: 1, name: 'Upload history' })).toBeVisible();
-}
-
-function rowButton(page: Page, sessionId: string): Locator {
-  return page.locator('table tbody tr').getByRole('button', { name: sessionId, exact: true });
-}
-
-async function openPanel(page: Page, sessionId: string): Promise<Locator> {
-  await rowButton(page, sessionId).click();
-  const panel = page.getByRole('dialog', { name: new RegExp(sessionId) });
-  await expect(panel).toBeVisible();
-  return panel;
-}
-
-async function closePanel(page: Page): Promise<void> {
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-}
-
-/** a comes before b in document order. */
-async function isBefore(a: Locator, b: Locator): Promise<boolean> {
-  const other = await b.elementHandle();
-  if (other === null) throw new Error('no element to compare with');
-  return a.evaluate(
-    (el, next) => (el.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-    other,
-  );
-}
-
 /** The preview's height is one line and its content is wider than its box. */
 async function expectOneCutLine(preview: Locator, where: string): Promise<void> {
   const { oneLine, cut } = await preview.evaluate((el) => {
@@ -105,10 +70,6 @@ async function expectOneCutLine(preview: Locator, where: string): Promise<void> 
 
 async function pageFits(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-}
-
-async function fitsWidth(locator: Locator): Promise<boolean> {
-  return locator.evaluate((el) => el.scrollWidth <= el.clientWidth);
 }
 
 test('E2E-17: results uploaded without consent show the note and a copyable prompt', async ({
@@ -149,28 +110,6 @@ test('E2E-17: results uploaded without consent show the note and a copyable prom
   await expect(noteIn(page)).toHaveCount(1);
   await expect(problemHeadings(page)).toHaveCount(0);
 
-  // The Upload history: S2's panel starts with the note; S3 (skipped) has none.
-  await openHistory(page);
-  const panel = await openPanel(page, S2);
-  const note = noteIn(panel);
-  await expect(note).toHaveCount(1);
-  await expect(note).toBeVisible();
-  const graderModel = panel.getByText('Grader model', { exact: true });
-  await expect(graderModel).toHaveCount(1);
-  expect(await isBefore(note, graderModel), 'the note before Grader model').toBe(true);
-  await expect(panel.getByRole('heading', { level: 4 })).toHaveCount(6);
-  await expect(
-    panel.getByRole('heading', { level: 4, name: '~/example/CLAUDE.md', exact: true }),
-  ).toHaveCount(1);
-  await expect(panel.locator('[data-slot="badge"]').getByText('unwarranted')).toHaveCount(1);
-  await expect(panel.locator('[data-slot="badge"]').getByText('violated')).toHaveCount(1);
-  await expect(panel.locator('pre')).toHaveCount(0);
-  await closePanel(page);
-
-  const skipped = await openPanel(page, S3);
-  await expect(skipped.getByText(SKIPPED, { exact: true })).toBeVisible();
-  await expect(noteIn(skipped)).toHaveCount(0);
-
   expect(dialogs, 'no browser dialog fired').toBe(0);
 });
 
@@ -187,16 +126,5 @@ test.describe('at 390 px with a dark system colour scheme', () => {
     await expect(previewIn(page)).toHaveCount(1);
     expect(await pageFits(page), 'Skill page scroll width at 390 px').toBe(true);
     await expectOneCutLine(previewIn(page), 'Skill page');
-
-    await openHistory(page);
-    const panel = await openPanel(page, S2);
-    await expect(previewIn(panel)).toHaveCount(1);
-    expect(await fitsWidth(panel), 'S2 panel scroll width at 390 px').toBe(true);
-    expect(await pageFits(page), 'History page scroll width at 390 px').toBe(true);
-    const wideQuotes = await panel
-      .locator('pre')
-      .evaluateAll((pres) => pres.filter((pre) => pre.scrollWidth > pre.clientWidth).length);
-    expect(wideQuotes, 'S2 panel quotes wider than their box').toBe(0);
-    await expectOneCutLine(previewIn(panel), 'S2 panel');
   });
 });

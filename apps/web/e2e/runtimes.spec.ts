@@ -485,7 +485,7 @@ function madeUpOutput(sessionId: string): GradedSession {
   };
 }
 
-test('E2E-19: a connected Runtime uploads with its token, and the upload shows on the page', async ({
+test('E2E-19: a connected Runtime uploads with its token, and the upload shows on /results', async ({
   page,
 }) => {
   let daemon: FakeDaemon | undefined;
@@ -544,17 +544,33 @@ test('E2E-19: a connected Runtime uploads with its token, and the upload shows o
     await expect(done).toContainText('1 graded, 0 skipped, 0 failed, 1 uploaded');
     await expect(done).not.toContainText('estimated cost');
 
-    // The upload shows in the Upload history with the Runtime's name.
-    await page.goto('/history');
-    const row = page.locator('table tbody tr').filter({
-      has: page.getByRole('button', { name: sessionId, exact: true }),
+    // The upload shows as a machine named after its Runtime on /results.
+    await page.goto('/results');
+    const machine = page.locator('section').filter({
+      has: page.getByRole('heading', { level: 2, name: /^e2e-uploader/ }),
     });
-    await expect(row).toHaveCount(1);
-    await expect(row.getByText('e2e-uploader', { exact: true })).toHaveCount(1);
+    await expect(machine).toHaveCount(1);
+    await expect(machine.getByRole('link', { name: 'made-up-skill', exact: true })).toBeVisible();
+    const runtime = await listedRuntime(page, 'e2e-uploader');
     const uploads = (await (await page.request.get('/api/uploads')).json()) as {
       uploads: Upload[];
     };
     expect(uploads.uploads.map((u) => u.sessionId)).toEqual([sessionId]);
+    expect(uploads.uploads[0]).toEqual({
+      sessionId,
+      runtimeId: runtime.id,
+      runtimeName: 'e2e-uploader',
+      runtimeRevoked: false,
+      runtimeCreatedAt: runtime.createdAt,
+      uploadedAt: expect.any(String),
+      output: madeUpOutput(sessionId),
+    });
+
+    // Without a login the list is refused; a login cookie is not a Runtime token.
+    const anonymous = await request.newContext({ baseURL: ORIGIN });
+    expect((await anonymous.get('/api/uploads')).status()).toBe(401);
+    await anonymous.dispose();
+    expect((await page.request.post('/api/uploads', { data: { outputs: [] } })).status()).toBe(401);
 
     // Another user sees none of it.
     const other = await loggedInContext('empty@example.com');

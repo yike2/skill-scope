@@ -12,6 +12,7 @@ import type { ObjectSummary, Occurrence, Report, RuleFileSummary } from '@skill-
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MOCK_GRADE_OUTPUTS } from '../src/mock/grade-outputs.ts';
+import type { DayNode, MachineNode } from '../src/report-tree.ts';
 import { ObjectDetail } from './object-detail.tsx';
 
 afterEach(() => {
@@ -1076,4 +1077,119 @@ describe('ObjectDetail: results uploaded without text', () => {
       expect(badgesIn(panelOf(container))).toEqual(badgesWithText);
     },
   );
+});
+
+// --- The machine and day of a detail page (#126) ---
+
+const DAY: DayNode = {
+  day: '2026-12-10',
+  report: MOCK_REPORT,
+  costUsd: 0.47,
+  sessionIds: [S2],
+};
+
+function machine(runtime: MachineNode['runtime']): MachineNode {
+  return { runtime, costUsd: 0.47, sessionIds: [S2], days: [DAY] };
+}
+
+const WORK = machine({
+  id: 'rt-w',
+  name: 'work-laptop',
+  createdAt: '2026-12-05T09:00:00.000Z',
+  revoked: false,
+});
+const OLD = machine({
+  id: 'rt-o',
+  name: 'old-laptop',
+  createdAt: '2026-11-20T09:00:00.000Z',
+  revoked: true,
+});
+
+/** The dt texts of the panel, in order. */
+function terms(container: HTMLElement): string[] {
+  return Array.from(panelOf(container).querySelectorAll('dt')).map(seen);
+}
+
+/** The dd that follows the dt with this exact text, in the panel. */
+function ddOf(container: HTMLElement, term: string): HTMLElement {
+  property(container, term);
+  const dt = Array.from(panelOf(container).querySelectorAll('dt')).find((d) => seen(d) === term);
+  const dd = dt?.nextElementSibling;
+  if (!(dd instanceof HTMLElement)) throw new Error(`no dd for ${term}`);
+  return dd;
+}
+
+describe('ObjectDetail: Runtime and Day', () => {
+  const summary = () => mockSkill('example-plugin:grilling');
+
+  it('DET-29: a day of a machine starts the panel with Runtime and Day, before Kind', () => {
+    const { container } = render(
+      <ObjectDetail
+        kind="skill"
+        name="example-plugin:grilling"
+        summary={summary()}
+        place={{ machine: WORK, day: DAY, clash: false }}
+      />,
+    );
+    expect(terms(container).slice(0, 3)).toEqual(['Runtime', 'Day', 'Kind']);
+    expect(property(container, 'Runtime')).toBe('work-laptop');
+    expect(property(container, 'Day')).toBe('2026-12-10');
+  });
+
+  it('DET-30: a revoked Runtime has its badge, no Runtime reads Revoked Runtime, a clash adds the created time', () => {
+    const revoked = render(
+      <ObjectDetail
+        kind="skill"
+        name="example-plugin:grilling"
+        summary={summary()}
+        place={{ machine: OLD, day: DAY, clash: false }}
+      />,
+    );
+    const oldDd = ddOf(revoked.container, 'Runtime');
+    expect(seen(oldDd)).toContain('old-laptop');
+    expect(Array.from(oldDd.querySelectorAll('[data-slot="badge"]')).map(seen)).toEqual([
+      'revoked',
+    ]);
+    expect(seen(oldDd)).not.toContain('(created');
+    revoked.unmount();
+
+    const none = render(
+      <ObjectDetail
+        kind="skill"
+        name="example-plugin:grilling"
+        summary={summary()}
+        place={{ machine: machine(null), day: DAY, clash: false }}
+      />,
+    );
+    expect(property(none.container, 'Runtime')).toBe('Revoked Runtime');
+    none.unmount();
+
+    const clash = render(
+      <ObjectDetail
+        kind="skill"
+        name="example-plugin:grilling"
+        summary={summary()}
+        place={{ machine: WORK, day: DAY, clash: true }}
+      />,
+    );
+    const dd = ddOf(clash.container, 'Runtime');
+    expect(seen(dd)).toContain('work-laptop');
+    expect(seen(dd)).toContain('(created');
+    expect(dd.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-05T09:00:00.000Z');
+  });
+
+  it('DET-31: all Runtimes has no Day row; without place there is neither row', () => {
+    const all = render(
+      <ObjectDetail kind="skill" name="example-plugin:grilling" summary={summary()} place="all" />,
+    );
+    expect(property(all.container, 'Runtime')).toBe('All Runtimes');
+    expect(terms(all.container)).not.toContain('Day');
+    all.unmount();
+
+    const plain = render(
+      <ObjectDetail kind="skill" name="example-plugin:grilling" summary={summary()} />,
+    );
+    expect(terms(plain.container)).not.toContain('Runtime');
+    expect(terms(plain.container)).not.toContain('Day');
+  });
 });

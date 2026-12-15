@@ -923,6 +923,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     }
     expect(registryEntry(revoked.runtime.id)).toBeUndefined();
     expect(other).not.toHaveBeenCalled();
+    // The token is refused while the row stays (SELECT *: a missing column is a missing value).
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      revoked.runtime.id,
+    ]);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
   });
 
   it('SOCK-I-04: a valid token on an upgrade with no WebSocket key answers 400 and registers nothing', async () => {
@@ -1466,16 +1472,16 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     expect(await requestRow(request.id)).toMatchObject({
       status: 'failed',
       error: 'Runtime revoked',
-      runtime_id: null,
+      runtime_id: runtime.id,
     });
   });
 
-  it('SOCK-I-26: a close fails a request sent on it whose runtime_id a racing revoke nulled', async () => {
+  it('SOCK-I-26: a close fails a request sent on it, whatever its runtime_id (the close does not filter on it)', async () => {
     const { cookie } = await account('sock-i-26');
     const { runtime, token } = await created(cookie);
     const client = await connect(token, runtime.id);
     const request = await started(cookie, runtime.id);
-    // What a revoke committing between the start's lookup and its insert leaves (ON DELETE SET NULL).
+    // A NULL runtime_id, as on a row written before revoking kept the Runtime's row.
     await query('UPDATE grading_requests SET runtime_id = NULL WHERE id = $1', [request.id]);
 
     client.ws.close();
@@ -1503,6 +1509,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     await vi.waitFor(() => expect(registryEntry(runtime.id)).toBeUndefined(), { timeout: 5_000 });
     expect((await client.closed).code).toBe(4401);
     expect((await runtimesOf(cookie)).some((item) => item.id === runtime.id)).toBe(false);
+    // Read with SELECT *, so a missing revoked_at column shows as a missing value.
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      runtime.id,
+    ]);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
   });
 
   // Ping and pong (fake timers)

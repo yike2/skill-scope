@@ -1,5 +1,5 @@
 // Mock of the Runtime and grading request API for local development only (docs/tech/web.md 1.10).
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server.js';
 import { NextResponse } from 'next/server.js';
 import type { ErrorBody, GradingRequest, Runtime, User } from '../api.ts';
@@ -8,10 +8,16 @@ import { checkRuntimeName, RUNTIME_NAME_RULE } from '../runtime-name.ts';
 import { readJsonObject, UUID_RE } from '../server/http.ts';
 import { noSuchRuntime } from '../server/runtimes.ts';
 import { badRequest, requireUser } from './auth.ts';
-import { MOCK_GRADING_REQUESTS, MOCK_RUNTIMES, NO_SEED_EMAIL } from './seed-data.ts';
+import {
+  MOCK_GRADING_REQUESTS,
+  MOCK_REVOKED_RUNTIME,
+  MOCK_RUNTIMES,
+  NO_SEED_EMAIL,
+} from './seed-data.ts';
 
-interface MockRuntime extends Runtime {
+export interface MockRuntime extends Runtime {
   userId: string;
+  revokedAt: string | null; // a revoked Runtime stays, hidden from the lists
 }
 
 interface MockGradingRequest extends GradingRequest {
@@ -39,6 +45,19 @@ function conflict(code: string, message: string): NextResponse {
   return NextResponse.json(body, { status: 409 });
 }
 
+// A seeded Runtime's id, derived from the user and the name, so it stays the same after the state
+// is dropped (a dev server restart) and matches the mock uploads. Formatted like a v4 uuid.
+function seededId(userId: string, name: string): string {
+  const hex = createHash('sha256').update(`${userId}/${name}`).digest('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-');
+}
+
 // Once per user, except empty@example.com: the Runtimes and grading requests of seed-data.ts.
 function seed(user: User): void {
   const { runtimes, requests, seeded } = state();
@@ -47,10 +66,18 @@ function seed(user: User): void {
   const userId = user.id;
   const idOf = new Map<string, string>();
   for (const runtime of MOCK_RUNTIMES) {
-    const id = randomUUID();
+    const id = seededId(userId, runtime.name);
     idOf.set(runtime.name, id);
-    runtimes.push({ ...runtime, id, userId });
+    runtimes.push({ ...runtime, id, userId, revokedAt: null });
   }
+  const { revokedAt, ...revoked } = MOCK_REVOKED_RUNTIME;
+  runtimes.push({
+    ...revoked,
+    id: seededId(userId, revoked.name),
+    online: false,
+    userId,
+    revokedAt,
+  });
   for (const { runtimeName, ...request } of MOCK_GRADING_REQUESTS) {
     requests.push({
       ...request,
@@ -74,6 +101,12 @@ function newestFirst(a: { createdAt: string; id: string }, b: { createdAt: strin
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 }
 
+/** Every Runtime of the user, revoked ones included, for the mock uploads (docs/tech/web.md 1.10). */
+export function mockRuntimesOf(user: User): MockRuntime[] {
+  seed(user);
+  return state().runtimes.filter((r) => r.userId === user.id);
+}
+
 function toRuntime({ id, name, online, createdAt, lastUploadAt }: MockRuntime): Runtime {
   return { id, name, online, createdAt, lastUploadAt };
 }
@@ -85,12 +118,14 @@ function toRequest(request: MockGradingRequest): GradingRequest {
   return { id, runtimeId, status, options, createdAt, finishedAt, counts, error, progress };
 }
 
-// Mock ids are lower-case randomUUID()s; an id in another case names the same Runtime, as on the
+// Mock ids are lower-case uuids; an id in another case names the same Runtime, as on the
 // server, where Postgres compares uuid values.
 function findRuntime(user: User, id: string): MockRuntime | undefined {
   if (!UUID_RE.test(id)) return undefined;
   const lower = id.toLowerCase();
-  return state().runtimes.find((r) => r.id === lower && r.userId === user.id);
+  return state().runtimes.find(
+    (r) => r.id === lower && r.userId === user.id && r.revokedAt === null,
+  );
 }
 
 function isOpen(request: GradingRequest): boolean {
@@ -101,7 +136,7 @@ export function listRuntimes(request: NextRequest): NextResponse {
   const user = signedIn(request);
   if (user instanceof NextResponse) return user;
   const runtimes = state()
-    .runtimes.filter((r) => r.userId === user.id)
+    .runtimes.filter((r) => r.userId === user.id && r.revokedAt === null)
     .sort(newestFirst)
     .map(toRuntime);
   return NextResponse.json({ runtimes });
@@ -122,6 +157,7 @@ export async function createRuntime(request: NextRequest): Promise<NextResponse>
     createdAt: new Date().toISOString(),
     lastUploadAt: null,
     userId: user.id,
+    revokedAt: null,
   };
   state().runtimes.push(runtime);
   const token = `ssr_${randomBytes(32).toString('base64url')}`;
@@ -135,8 +171,8 @@ export function revokeRuntime(request: NextRequest, id: string): NextResponse {
   const runtime = findRuntime(user, id);
   if (runtime === undefined) return noSuchRuntime();
   const current = state();
-  current.runtimes = current.runtimes.filter((r) => r !== runtime);
   const now = new Date().toISOString();
+  runtime.revokedAt = now;
   current.requests = current.requests.map((r) => {
     if (r.runtimeId !== runtime.id) return r;
     if (!isOpen(r)) return { ...r, runtimeId: null };

@@ -8,6 +8,7 @@ import * as mockUploads from './mock/uploads.ts';
 import * as serverAuth from './server/auth.ts';
 import * as serverAuthorizations from './server/authorizations.ts';
 import * as serverGradingRequests from './server/grading-requests.ts';
+import * as serverOutputs from './server/outputs.ts';
 import * as serverRuntimes from './server/runtimes.ts';
 import * as serverUploads from './server/uploads.ts';
 
@@ -26,6 +27,7 @@ export interface Backend {
   listUploads(request: NextRequest): Answer;
   storeUploads(request: NextRequest): Answer;
   report(request: NextRequest): Answer;
+  deleteOutputs(request: NextRequest): Answer;
   createAuthorization(request: NextRequest): Answer;
   pollToken(request: NextRequest): Answer;
   readAuthorization(request: NextRequest, userCode: string): Answer;
@@ -47,6 +49,7 @@ const MOCK: Backend = {
   // The daemon never points at a mock.
   storeUploads: () => mockAuth.notFound(),
   report: mockReport.report,
+  deleteOutputs: mockUploads.deleteOutputs,
   createAuthorization: mockAuthorizations.createAuthorization,
   pollToken: mockAuthorizations.pollToken,
   readAuthorization: mockAuthorizations.readAuthorization,
@@ -67,6 +70,7 @@ const SERVER: Backend = {
   listUploads: serverUploads.listUploads,
   storeUploads: serverUploads.storeUploads,
   report: serverUploads.report,
+  deleteOutputs: serverOutputs.deleteOutputs,
   createAuthorization: serverAuthorizations.createAuthorization,
   pollToken: serverAuthorizations.pollToken,
   readAuthorization: serverAuthorizations.readAuthorization,

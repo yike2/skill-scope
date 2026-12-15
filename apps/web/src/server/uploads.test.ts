@@ -14,10 +14,11 @@ import { SignJWT } from 'jose';
 import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import type { ErrorBody, Runtime, Upload, UploadResult, User } from '../api.ts';
+import type { ErrorBody, GradingRequest, Runtime, Upload, UploadResult, User } from '../api.ts';
 import { LOGIN_COOKIE } from '../login-check.ts';
 import { register } from './auth.ts';
 import { closeDb, query } from './db.ts';
+import { listGradingRequests } from './grading-requests.ts';
 import { createRuntime, listRuntimes, requireRuntime, revokeRuntime } from './runtimes.ts';
 import { TEST_DATABASE_URL, usePostgres } from './test-db.ts';
 import { listUploads, readOutputs, report, storeUploads } from './uploads.ts';
@@ -1194,6 +1195,12 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       );
     }
     expect(await rows(user.id)).toEqual([]);
+    // The token is refused while the row stays (SELECT *: a missing column is a missing value).
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      runtime.id,
+    ]);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
   });
 
   it('UP-I-10: a body not sent as JSON, or not a JSON object, answers 400 naming body', async () => {
@@ -1268,9 +1275,10 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
 
   it('UP-I-14: a Runtime revoked after the token check answers the token 401 and stores nothing', async () => {
     const { user, cookie } = await account('up-i-14');
-    const { token } = await created(cookie);
-    afterTokenCheck(async (runtime) => {
-      await query('DELETE FROM runtimes WHERE id = $1', [runtime.id]);
+    const { runtime, token } = await created(cookie);
+    // The real revoke, so the row stays (soft delete) and only active_runtimes leaves it out.
+    afterTokenCheck(async (checked) => {
+      await revoke(cookie, checked.id);
     });
     warn.mockClear();
     await expectInvalidToken(await upload(token, [graded(sessionId('up-i-14'))]));
@@ -1279,6 +1287,11 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     expect(allLogs()).not.toContain(token);
     expect(allLogs()).not.toContain(sha256(token));
     expect(await rows(user.id)).toEqual([]);
+    const [row] = await query<Record<string, unknown>>('SELECT * FROM runtimes WHERE id = $1', [
+      runtime.id,
+    ]);
+    expect(row, 'the revoked Runtime’s row').toBeDefined();
+    expect(row?.revoked_at).toBeInstanceOf(Date);
   });
 
   it('UP-I-15: any other error of the upload statement answers 500 and logs no detail, token or body', async () => {
@@ -1313,9 +1326,9 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
 
   // listUploads and report
 
-  it('UP-I-16: listUploads answers each upload with its Session id, Runtime name, time and output', async () => {
+  it('UP-I-16: listUploads answers each upload with its Session id, Runtime, time and output', async () => {
     const { cookie } = await account('up-i-16');
-    const { token } = await created(cookie, 'made-up named runtime');
+    const { runtime, token } = await created(cookie, 'made-up named runtime');
     const a = graded(sessionId('up-i-16'));
     await stored(token, [a]);
     const response = await listUploads(get('uploads', { cookie }));
@@ -1326,17 +1339,107 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     const [item] = body.uploads;
     expect(Object.keys(item ?? {}).sort()).toEqual([
       'output',
+      'runtimeCreatedAt',
+      'runtimeId',
       'runtimeName',
+      'runtimeRevoked',
       'sessionId',
       'uploadedAt',
     ]);
     expect(item).toEqual({
       sessionId: a.sessionId,
+      runtimeId: runtime.id,
       runtimeName: 'made-up named runtime',
+      runtimeRevoked: false,
+      runtimeCreatedAt: runtime.createdAt,
       uploadedAt: expect.any(String),
       output: a,
     });
+    expect((await runtimeOf(cookie, runtime.id))?.createdAt).toBe(item?.runtimeCreatedAt);
     expect(new Date(item?.uploadedAt ?? '').toISOString()).toBe(item?.uploadedAt);
+  });
+
+  it('INT-126-01: two Runtimes of one user with the same name each name their own id and created time', async () => {
+    const { cookie } = await account('int-126-01');
+    const first = await created(cookie, 'made-up twin');
+    const second = await created(cookie, 'made-up twin');
+    expect(first.runtime.id).not.toBe(second.runtime.id);
+    const a = graded(sessionId('int-126-01-a'));
+    const b = graded(sessionId('int-126-01-b'));
+    await stored(first.token, [a]);
+    await stored(second.token, [b]);
+    const items = await history(cookie);
+    const fields = ({
+      sessionId,
+      runtimeId,
+      runtimeName,
+      runtimeRevoked,
+      runtimeCreatedAt,
+    }: Upload) => ({
+      sessionId,
+      runtimeId,
+      runtimeName,
+      runtimeRevoked,
+      runtimeCreatedAt,
+    });
+    expect(items.map(fields)).toEqual([
+      {
+        sessionId: b.sessionId,
+        runtimeId: second.runtime.id,
+        runtimeName: 'made-up twin',
+        runtimeRevoked: false,
+        runtimeCreatedAt: second.runtime.createdAt,
+      },
+      {
+        sessionId: a.sessionId,
+        runtimeId: first.runtime.id,
+        runtimeName: 'made-up twin',
+        runtimeRevoked: false,
+        runtimeCreatedAt: first.runtime.createdAt,
+      },
+    ]);
+  });
+
+  it('INT-126-02: a legacy row with no Runtime answers null id, name and created time, not revoked', async () => {
+    const { user, cookie } = await account('int-126-02');
+    const legacy = graded(sessionId('int-126-02'));
+    await query(
+      'INSERT INTO grade_outputs (user_id, session_id, runtime_id, output, uploaded_at) ' +
+        'VALUES ($1, $2, NULL, $3::jsonb, now())',
+      [user.id, legacy.sessionId, JSON.stringify(legacy)],
+    );
+    const items = await history(cookie);
+    expect(items).toEqual([
+      {
+        sessionId: legacy.sessionId,
+        runtimeId: null,
+        runtimeName: null,
+        runtimeRevoked: false,
+        runtimeCreatedAt: null,
+        uploadedAt: expect.any(String),
+        output: legacy,
+      },
+    ]);
+  });
+
+  it('INT-126-03: another user’s outputs and Runtimes never appear, also with the same Runtime name', async () => {
+    const { cookie } = await account('int-126-03');
+    const other = await account('int-126-03-other');
+    const none = await account('int-126-03-none');
+    const mine = await created(cookie, 'made-up shared name');
+    const theirs = await created(other.cookie, 'made-up shared name');
+    const a = graded(sessionId('int-126-03-a'));
+    const b = graded(sessionId('int-126-03-b'));
+    await stored(mine.token, [a]);
+    await stored(theirs.token, [b]);
+    const items = await history(cookie);
+    expect(items.map((item) => [item.sessionId, item.runtimeId])).toEqual([
+      [a.sessionId, mine.runtime.id],
+    ]);
+    const text = JSON.stringify(items);
+    expect(text).not.toContain(theirs.runtime.id);
+    expect(text).not.toContain(b.sessionId);
+    expect(await history(none.cookie)).toEqual([]);
   });
 
   it('UP-I-17: the history lists the newest upload first, ties by Session id descending', async () => {
@@ -1352,23 +1455,6 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
       z.sessionId,
       a.sessionId,
     ]);
-  });
-
-  it('UP-I-18: outputs of a revoked Runtime stay, with runtimeName null', async () => {
-    const { cookie } = await account('up-i-18');
-    const revoked = await created(cookie, 'made-up revoked');
-    const kept = await created(cookie, 'made-up kept');
-    const a = graded(sessionId('up-i-18-a'));
-    const b = graded(sessionId('up-i-18-b'));
-    await stored(revoked.token, [a]);
-    await stored(kept.token, [b]);
-    await revoke(cookie, revoked.runtime.id);
-    const items = await history(cookie);
-    expect(items.map(({ sessionId, runtimeName }) => ({ sessionId, runtimeName }))).toEqual([
-      { sessionId: b.sessionId, runtimeName: 'made-up kept' },
-      { sessionId: a.sessionId, runtimeName: null },
-    ]);
-    expect(await reportOf(cookie)).toEqual(buildReport([a, b]));
   });
 
   it('UP-I-19: report is buildReport over the outputs in upload order, the reverse of the history', async () => {
@@ -1471,5 +1557,143 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     expect(items.map((item) => item.output)).toEqual([output]);
     const answered = (await reportOf(cookie)) as ReturnType<typeof buildReport>;
     expect(answered.conditions.gradedSessionCostsUsd).toEqual([0.31]);
+  });
+
+  it('UP-I-23: a live Runtime sending only Session ids already stored gets them all in alreadyStored, not 401 (regression guard)', async () => {
+    const { user, cookie } = await account('up-i-23');
+    const first = await created(cookie, 'made-up first');
+    const second = await created(cookie, 'made-up second');
+    const a = graded(sessionId('up-i-23-a'));
+    const b = skipped(sessionId('up-i-23-b'));
+    await stored(first.token, [a, b]);
+    const before = await rows(user.id);
+    warn.mockClear();
+
+    for (const token of [first.token, second.token]) {
+      const response = await upload(token, [a, b]);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        stored: [],
+        alreadyStored: [a.sessionId, b.sessionId],
+      });
+    }
+    expect(
+      warn.mock.calls.filter((call) => call[0] === 'uploads: Runtime revoked during upload'),
+    ).toEqual([]);
+    expect(await rows(user.id)).toEqual(before);
+  });
+
+  // The lock window is short, so one run may not hit it; several rounds make a deadlock likely.
+  it('UP-I-24: concurrent uploads from one Runtime with different Session ids all answer 200 and store every output', async () => {
+    const { user, cookie } = await account('up-i-24');
+    const runtime = await created(cookie);
+    const ids: string[] = [];
+    for (let round = 0; round < 5; round += 1) {
+      const outputs = [0, 1, 2, 3].map((i) => graded(sessionId(`up-i-24-${round}-${i}`)));
+      const responses = await Promise.all(outputs.map((o) => upload(runtime.token, [o])));
+      for (const [i, response] of responses.entries()) {
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          stored: [outputs[i]?.sessionId],
+          alreadyStored: [],
+        });
+      }
+      ids.push(...outputs.map((o) => o.sessionId));
+    }
+    expect((await rows(user.id)).map((row) => row.session_id).sort()).toEqual(ids.sort());
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  // --- On #127's soft-delete revoke (revoked_at, active_runtimes) ---
+
+  describe('the Upload history after a revoke (needs #127)', () => {
+    async function finishedRequest(userId: string, runtimeId: string): Promise<void> {
+      await query(
+        'INSERT INTO grading_requests ' +
+          '(id, user_id, runtime_id, status, options, counts, created_at, finished_at) ' +
+          "VALUES ($1, $2, $3, 'done', $4::jsonb, $5::jsonb, now(), now())",
+        [
+          randomUUID(),
+          userId,
+          runtimeId,
+          JSON.stringify({ model: 'sonnet', days: 7, skipChangedWithinMinutes: 30, limit: 20 }),
+          JSON.stringify({ graded: 1, skipped: 0, failed: 0, uploaded: 1 }),
+        ],
+      );
+    }
+
+    it('UP-I-18: outputs of a revoked Runtime stay, with its name, id and created time, marked revoked', async () => {
+      const { cookie } = await account('up-i-18');
+      const revoked = await created(cookie, 'made-up revoked');
+      const kept = await created(cookie, 'made-up kept');
+      const a = graded(sessionId('up-i-18-a'));
+      const b = graded(sessionId('up-i-18-b'));
+      await stored(revoked.token, [a]);
+      await stored(kept.token, [b]);
+      await revoke(cookie, revoked.runtime.id);
+      const items = await history(cookie);
+      expect(
+        items.map(({ sessionId, runtimeId, runtimeName, runtimeRevoked, runtimeCreatedAt }) => ({
+          sessionId,
+          runtimeId,
+          runtimeName,
+          runtimeRevoked,
+          runtimeCreatedAt,
+        })),
+      ).toEqual([
+        {
+          sessionId: b.sessionId,
+          runtimeId: kept.runtime.id,
+          runtimeName: 'made-up kept',
+          runtimeRevoked: false,
+          runtimeCreatedAt: kept.runtime.createdAt,
+        },
+        {
+          sessionId: a.sessionId,
+          runtimeId: revoked.runtime.id,
+          runtimeName: 'made-up revoked',
+          runtimeRevoked: true,
+          runtimeCreatedAt: revoked.runtime.createdAt,
+        },
+      ]);
+      expect(await reportOf(cookie)).toEqual(buildReport([a, b]));
+    });
+
+    it('INT-126-04: after a revoke only the Upload history names the Runtime; the other answers are unchanged', async () => {
+      const { user, cookie } = await account('int-126-04');
+      const { runtime, token } = await created(cookie, 'made-up gone');
+      const a = graded(sessionId('int-126-04'));
+      await stored(token, [a]);
+      await finishedRequest(user.id, runtime.id);
+      await revoke(cookie, runtime.id);
+
+      expect(await runtimeOf(cookie, runtime.id)).toBeUndefined();
+      const requests = await listGradingRequests(get('grading-requests', { cookie }));
+      expect(requests.status).toBe(200);
+      const { requests: listed } = (await requests.json()) as { requests: GradingRequest[] };
+      expect(listed.map((r) => r.runtimeId)).toEqual([null]);
+      expect(await reportOf(cookie)).toEqual(buildReport([a]));
+
+      const [item] = await history(cookie);
+      expect(item?.runtimeId).toBe(runtime.id);
+      expect(item?.runtimeName).toBe('made-up gone');
+      expect(item?.runtimeRevoked).toBe(true);
+    });
+
+    it('INT-126-05: a revoked and a live Runtime with one name stay apart', async () => {
+      const { cookie } = await account('int-126-05');
+      const old = await created(cookie, 'made-up laptop');
+      const a = graded(sessionId('int-126-05-a'));
+      await stored(old.token, [a]);
+      await revoke(cookie, old.runtime.id);
+      const fresh = await created(cookie, 'made-up laptop');
+      const b = graded(sessionId('int-126-05-b'));
+      await stored(fresh.token, [b]);
+      const items = await history(cookie);
+      expect(items.map((item) => [item.sessionId, item.runtimeId, item.runtimeRevoked])).toEqual([
+        [b.sessionId, fresh.runtime.id, false],
+        [a.sessionId, old.runtime.id, true],
+      ]);
+    });
   });
 });

@@ -1,7 +1,7 @@
 // The test accounts' data, shared by the mock and the seed of the real server (docs/tech/web.md
 // 1.10, 1.11). No next import, so plain Node can load it.
 import type { GradeOutput } from '@skill-scope/grader';
-import type { GradingRequest, Runtime, Upload } from '../api.ts';
+import type { GradingRequest, Runtime } from '../api.ts';
 import { mockOutputsOf } from './grade-outputs.ts';
 
 /** The account that gets no data. */
@@ -22,6 +22,14 @@ export const MOCK_RUNTIMES: Omit<Runtime, 'id'>[] = [
     lastUploadAt: null,
   },
 ];
+
+/** The revoked Runtime of a test account: never listed; S1 was uploaded from it. */
+export const MOCK_REVOKED_RUNTIME = {
+  name: 'old-laptop',
+  createdAt: '2026-11-20T09:00:00.000Z',
+  lastUploadAt: '2026-12-03T11:15:00.000Z',
+  revokedAt: '2026-12-04T09:00:00.000Z',
+};
 
 /** The grading requests of a test account, one in each status, naming their Runtime by name. Both
  *  open requests sit on the offline Runtime, so the online one can start a run. */
@@ -61,10 +69,18 @@ export const MOCK_GRADING_REQUESTS: (Omit<GradingRequest, 'id' | 'runtimeId'> & 
   },
 ];
 
-// Fixed upload time and Runtime name per mock Grader output; null is a Runtime revoked since.
-const UPLOADED: Record<string, { runtimeName: string | null; uploadedAt: string }> = {
+/** One upload of a test account, naming its Runtime by name. */
+export interface SeedUpload {
+  sessionId: string;
+  runtimeName: string;
+  uploadedAt: string;
+  output: GradeOutput;
+}
+
+// Fixed upload time and Runtime name per mock Grader output.
+const UPLOADED: Record<string, { runtimeName: string; uploadedAt: string }> = {
   '00000000-0000-4000-8000-000000000001': {
-    runtimeName: null,
+    runtimeName: 'old-laptop',
     uploadedAt: '2026-12-03T11:15:00.000Z',
   },
   '00000000-0000-4000-8000-000000000002': {
@@ -77,19 +93,19 @@ const UPLOADED: Record<string, { runtimeName: string | null; uploadedAt: string 
   },
 };
 
-function toUpload(output: GradeOutput): Upload {
+function toUpload(output: GradeOutput): SeedUpload {
   const uploaded = UPLOADED[output.sessionId];
   if (uploaded === undefined) throw new Error(`no mock upload for Session ${output.sessionId}`);
   return { sessionId: output.sessionId, ...uploaded, output };
 }
 
-// Upload time, then Session id, both descending (docs/tech/web.md 1.5).
-function newestFirst(a: Upload, b: Upload): number {
-  if (a.uploadedAt !== b.uploadedAt) return a.uploadedAt < b.uploadedAt ? 1 : -1;
-  return a.sessionId < b.sessionId ? 1 : a.sessionId > b.sessionId ? -1 : 0;
+// Upload time, then Session id, both ascending.
+function uploadOrder(a: SeedUpload, b: SeedUpload): number {
+  if (a.uploadedAt !== b.uploadedAt) return a.uploadedAt < b.uploadedAt ? -1 : 1;
+  return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0;
 }
 
-/** The mock Grader outputs of a user as their Upload history, newest first. */
-export function mockUploadsOf(email: string): Upload[] {
-  return mockOutputsOf(email).map(toUpload).sort(newestFirst);
+/** The mock Grader outputs of a user as their uploads, in upload order. */
+export function mockUploadsOf(email: string): SeedUpload[] {
+  return mockOutputsOf(email).map(toUpload).sort(uploadOrder);
 }

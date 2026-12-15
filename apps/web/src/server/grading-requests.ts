@@ -10,7 +10,7 @@ import type {
 } from '../api.ts';
 import { checkGradingOptions } from '../grading-options.ts';
 import { requireUser } from './auth.ts';
-import { isForeignKeyViolation, isUniqueViolation, query } from './db.ts';
+import { isUniqueViolation, query } from './db.ts';
 import { badRequest, error, internalError, readJsonObject, UUID_RE } from './http.ts';
 import { noSuchRuntime, openSocket, runtimeSockets } from './runtimes.ts';
 
@@ -64,7 +64,7 @@ export async function startGradingRequest(
     const options = checkGradingOptions(body);
     if (typeof options === 'string') return badRequest(options);
 
-    const runtimes = await query('SELECT id FROM runtimes WHERE id = $1 AND user_id = $2', [
+    const runtimes = await query('SELECT id FROM active_runtimes WHERE id = $1 AND user_id = $2', [
       runtimeId,
       user.id,
     ]);
@@ -78,9 +78,12 @@ export async function startGradingRequest(
 
     let row: RequestRow | undefined;
     try {
+      // Inserted only while the Runtime is active; the lock makes a revoke wait for the commit.
       [row] = await query<RequestRow>(
         'INSERT INTO grading_requests (id, user_id, runtime_id, status, options, created_at) ' +
-          `VALUES ($1, $2, $3, 'waiting', $4::jsonb, now()) RETURNING ${COLUMNS}`,
+          "SELECT $1, $2, $3, 'waiting', $4::jsonb, now() WHERE EXISTS (" +
+          'SELECT 1 FROM active_runtimes WHERE id = $3 AND user_id = $2 FOR SHARE' +
+          `) RETURNING ${COLUMNS}`,
         [randomUUID(), user.id, runtimeId, JSON.stringify(options)],
       );
     } catch (cause) {
@@ -91,11 +94,10 @@ export async function startGradingRequest(
           'The Runtime already has a grading request waiting or running',
         );
       }
-      // Revoked since the lookup above.
-      if (isForeignKeyViolation(cause)) return noSuchRuntime();
       throw cause;
     }
-    if (row === undefined) throw new Error('INSERT answered no row');
+    // Revoked since the lookup above.
+    if (row === undefined) return noSuchRuntime();
 
     // Only these three keys, options built from the checked fields (docs/dev/security.md A06).
     const message: ServerMessage = { type: 'grade', requestId: row.id, options };
@@ -129,9 +131,11 @@ export async function listGradingRequests(request: NextRequest): Promise<NextRes
   try {
     const user = await requireUser(request);
     if (user instanceof NextResponse) return user;
+    // A request on a revoked Runtime answers runtimeId null; the stored runtime_id keeps its id.
     const rows = await query<RequestRow>(
-      `SELECT ${COLUMNS} FROM grading_requests WHERE user_id = $1 ` +
-        'ORDER BY created_at DESC, id DESC LIMIT $2',
+      'SELECT g.id, a.id AS runtime_id, g.status, g.options, g.counts, g.error, g.created_at, ' +
+        'g.finished_at FROM grading_requests g LEFT JOIN active_runtimes a ON a.id = g.runtime_id ' +
+        'WHERE g.user_id = $1 ORDER BY g.created_at DESC, g.id DESC LIMIT $2',
       [user.id, MAX_REQUESTS],
     );
     return NextResponse.json({ requests: rows.map(toGradingRequest) });
@@ -192,8 +196,8 @@ export async function markFailed(
 }
 
 /**
- * Every listed request still waiting or running → failed with `error`. The ids come only from one
- * connection's sent list, so runtime_id is not checked: a start racing a revoke leaves it NULL.
+ * Every listed request still waiting or running → failed with `error`. The ids come only from this
+ * connection's sent list, so `runtime_id` is not checked.
  */
 export async function failRequests(requestIds: string[], error: string): Promise<void> {
   if (requestIds.length === 0) return;
