@@ -1508,4 +1508,25 @@ describe.skipIf(!TEST_DATABASE_URL)('against Postgres', { timeout: 30_000 }, () 
     ).toEqual([]);
     expect(await rows(user.id)).toEqual(before);
   });
+
+  // The lock window is short, so one run may not hit it; several rounds make a deadlock likely.
+  it('UP-I-24: concurrent uploads from one Runtime with different Session ids all answer 200 and store every output', async () => {
+    const { user, cookie } = await account('up-i-24');
+    const runtime = await created(cookie);
+    const ids: string[] = [];
+    for (let round = 0; round < 5; round += 1) {
+      const outputs = [0, 1, 2, 3].map((i) => graded(sessionId(`up-i-24-${round}-${i}`)));
+      const responses = await Promise.all(outputs.map((o) => upload(runtime.token, [o])));
+      for (const [i, response] of responses.entries()) {
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          stored: [outputs[i]?.sessionId],
+          alreadyStored: [],
+        });
+      }
+      ids.push(...outputs.map((o) => o.sessionId));
+    }
+    expect((await rows(user.id)).map((row) => row.session_id).sort()).toEqual(ids.sort());
+    expect(error).not.toHaveBeenCalled();
+  });
 });
