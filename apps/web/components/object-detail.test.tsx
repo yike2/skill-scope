@@ -90,13 +90,18 @@ function mainText(container: HTMLElement): string {
   return text.slice(at + panel.length);
 }
 
-/** The texts of the dds that follow each dt whose text is exactly this term, in order. */
+/** The text under each h4 heading whose text is exactly this term (its following siblings), in
+ *  order. */
 function termValues(container: HTMLElement, term: string): string[] {
-  return Array.from(container.querySelectorAll('dt'))
-    .filter((dt) => seen(dt) === term)
-    .map((dt) => {
-      const dd = dt.nextElementSibling;
-      return dd?.tagName === 'DD' ? seen(dd) : '';
+  return Array.from(container.querySelectorAll('h4'))
+    .filter((h4) => seen(h4) === term)
+    .map((h4) => {
+      const parts: string[] = [];
+      for (let el = h4.nextElementSibling; el !== null; el = el.nextElementSibling) {
+        if (/^H[1-6]$/.test(el.tagName)) break;
+        parts.push(seen(el));
+      }
+      return parts.join(' ');
     });
 }
 

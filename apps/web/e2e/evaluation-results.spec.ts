@@ -52,7 +52,7 @@ function grillingQuote(): string {
   throw new Error('no quote for example-plugin:grilling in the mock Grader outputs');
 }
 
-test('E2E-01: log in, open the list page, open a Skill page with HTML shown as text', async ({
+test('E2E-01: log in, open a Skill in the drawer, then its page, with HTML shown as text', async ({
   page,
 }) => {
   const dialogs: string[] = [];
@@ -74,6 +74,19 @@ test('E2E-01: log in, open the list page, open a Skill page with HTML shown as t
   await expect(link).toBeVisible();
   await link.click();
 
+  // A plain click opens the drawer and stays on /results.
+  const drawer = page.getByRole('dialog');
+  await expect(
+    drawer.getByRole('heading', { level: 1, name: 'example-plugin:grilling' }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/results$/);
+  await expect(drawer.getByText(grillingQuote(), { exact: true })).toBeVisible();
+  await expect(drawer.getByText(HTML_REASON)).toBeVisible();
+
+  // The name is still a link to the detail page of that machine and day.
+  const href = await link.getAttribute('href');
+  if (href === null) throw new Error('the name has no href');
+  await page.goto(href);
   await expect(page).toHaveURL(
     /\/skills\/example-plugin%3Agrilling\?runtime=[^&]+&day=\d{4}-\d{2}-\d{2}$/,
   );
@@ -217,7 +230,7 @@ test.describe('with a dark system colour scheme', () => {
 test.describe('the results tree', () => {
   test.use({ timezoneId: 'UTC' });
 
-  test('E2E-22: machines and days, a revoked machine marked, per-day detail links', async ({
+  test('E2E-22: machines and days, a revoked machine marked, per-day details in the drawer', async ({
     page,
   }) => {
     await logIn(page);
@@ -246,9 +259,11 @@ test.describe('the results tree', () => {
     await expect(work.locator('table')).toBeHidden();
     await expect(old.locator('table')).toBeVisible();
 
-    await old.getByRole('link', { name: 'example-plugin:grilling', exact: true }).click();
-    await expect(page).toHaveURL(/\?runtime=[^&]+&day=2026-12-03$/);
-    const panel = page.locator('aside');
+    const link = old.getByRole('link', { name: 'example-plugin:grilling', exact: true });
+    await expect(link).toHaveAttribute('href', /\?runtime=[^&]+&day=2026-12-03$/);
+    await link.click();
+    await expect(page).toHaveURL(/\/results$/);
+    const panel = page.getByRole('dialog').locator('aside');
     await expect(panel.getByText('old-laptop')).toBeVisible();
     await expect(panel.getByText('2026-12-03', { exact: true })).toBeVisible();
   });
