@@ -221,6 +221,15 @@ const EXAMPLE_TEXT = [
   '### Without problems',
   '',
   '- `/home/user/example/CLAUDE.md`: 2 Sessions. adherence: followed 14, not_applicable 9.',
+  '',
+  '## Labels',
+  '',
+  '- used_as_needed (invocation): Used, and the task called for it.',
+  '- missed (invocation): Not used, but the task called for it.',
+  '- not_relevant (invocation): Not used, and the task did not call for it.',
+  '- done_well (execution): The delegated subtask was done well.',
+  '- followed (adherence): The agent followed the instruction.',
+  '- not_applicable (adherence): The instruction never applied.',
 ].join('\n');
 
 describe('layout', () => {
