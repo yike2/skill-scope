@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": { "configFile": "vitest.stryker.config.ts", "related": true, "pool": "forks" },
+  "coverageAnalysis": "perTest",
+  "mutate": [
+    "packages/core/src/select-sessions.ts",
+    "packages/core/src/run-grading.ts",
+    "packages/report/src/build.ts",
+    "packages/grader/src/mask.ts",
+    "packages/cli/src/allowlist.ts",
+    "packages/cli/src/upload.ts:1-45",
+    "apps/web/src/report-tree.ts",
+    "apps/web/src/improve-prompt.ts"
+  ],
+  "incremental": true,
+  "incrementalFile": "reports/stryker-incremental.json",
+  "reporters": ["clear-text", "progress", "html"]
+}

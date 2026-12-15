@@ -617,6 +617,23 @@ describe('improvePrompt: text not uploaded', () => {
     expect(count(text, NO_TEXT)).toBe(1);
   });
 
+  it('PROMPT-22b: one Skill with a problem with text and another problem without gives the note', () => {
+    const r = report(
+      graded('sess-0001', [badSkill('tdd', { quote: 'Made-up quote one.' })]),
+      graded('sess-0002', [
+        badSkill('tdd', {
+          quote: 'Made-up quote two.',
+          reason: '',
+          cause: undefined,
+          suggestion: undefined,
+        }),
+      ]),
+    );
+    const text = improvePrompt(RT, [r]);
+    expect(parsed(text)[0]?.problems).toHaveLength(2);
+    expect(count(text, NO_TEXT)).toBe(1);
+  });
+
   it('PROMPT-23: a Skill with text and a Rule File without text in one Report', () => {
     const r = report(
       graded('sess-0001', [

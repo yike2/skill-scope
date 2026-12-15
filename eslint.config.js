@@ -14,6 +14,8 @@ export default tseslint.config(
       '.claude/skills/lucian-uxui/**',
       '**/.next/**',
       'apps/web/next-env.d.ts',
+      'reports/**',
+      '.stryker-tmp/**',
     ],
   },
   js.configs.recommended,

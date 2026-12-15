@@ -163,6 +163,13 @@ describe('batchOutputs', () => {
     for (const batch of batches) expect(bodyBytes(batch)).toBeLessThanOrEqual(MAX_BATCH_BYTES);
   });
 
+  it('UPL-03b after a batch is full, the next batch counts the bytes of its first output: three outputs of 3 MB make three batches', () => {
+    const big = 'x'.repeat(3 * 1_048_576);
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => plainOutput(id, big));
+
+    expect(batchOutputs([a!, b!, c!]).batches).toEqual([[a], [b], [c]]);
+  });
+
   it('UPL-04 two outputs of exactly 5 MB together make one batch; one byte more makes two', () => {
     const exact = pairOfBytes(5 * 1_048_576);
     expect(bodyBytes(exact)).toBe(5 * 1_048_576);
