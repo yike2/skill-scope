@@ -133,6 +133,8 @@ export function ReportList({
   linkParam?: string;
   /** Rendered in each row's Problems cell before the chevron. */
   rowAction?: RowAction;
+  /** Rendered in its own Prompt column before Problems. */
+  rowPrompt?: RowAction;
 }): ReactNode {
   const { skills, subagents, ruleFiles } = report;
   const query = linkParam === undefined ? '' : `?${linkParam}`;
