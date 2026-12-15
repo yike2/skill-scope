@@ -48,7 +48,7 @@ export function DetailsDrawer({
         >
           <SheetHeader className="pr-12">
             <SheetTitle asChild>
-              <h1 className="text-lg font-semibold break-all">{open.name}</h1>
+              <h2 className="text-lg font-semibold break-all">{open.name}</h2>
             </SheetTitle>
             <SheetDescription>{KIND_TITLES[open.kind]}</SheetDescription>
           </SheetHeader>

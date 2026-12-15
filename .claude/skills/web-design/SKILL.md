@@ -271,7 +271,7 @@ Shown in place of text that was not uploaded (`components/not-uploaded-note.tsx`
 On `/results` only (`components/details-drawer.tsx`): a `Sheet` with `side="right"`, modal, opened by a plain left click on a row's name (section 9).
 
 - Width: `w-full` below `sm`, then `sm:max-w-2xl`, set with `data-[side=right]:` classes so they replace the shipped width; `gap-0`.
-- Header `pr-12`, so the title clears the close button: `SheetTitle asChild` around an `h1` with the name (`text-lg font-semibold break-all`), then `SheetDescription` with the kind ("Skill", "Subagent" or "Rule File").
+- Header `pr-12`, so the title clears the close button: `SheetTitle asChild` around an `h2` with the name (the page keeps its one `h1`; the body's Properties and Problem headings are `h2` too) (`text-lg font-semibold break-all`), then `SheetDescription` with the kind ("Skill", "Subagent" or "Rule File").
 - Body: `ObjectDetailBody` (section 10) for that machine and day in `min-h-0 flex-1 overflow-y-auto px-4 pb-4`, so it scrolls under the fixed header and always stacks; the Copy prompt button comes first when the object has problems. No breadcrumb.
 - Closing: Escape, the built-in Close button and a click on the overlay. There is no `SheetTrigger`: the clicked name is kept in a ref and focused in `onCloseAutoFocus`, because Safari does not focus a link on click.
 - Opening or closing never navigates or remounts the tree, so its scroll position and open and collapsed levels stay as they were.
