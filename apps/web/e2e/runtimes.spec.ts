@@ -162,6 +162,9 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await dialog.getByRole('button', { name: 'Copy token' }).click();
     await expect(dialog.getByText('Copied.', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
+    // The connect command is copied too; read from the clipboard, since two notes now say Copied.
+    await dialog.getByRole('button', { name: 'Copy connect command' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(COMMAND);
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await page.content()).not.toContain(token);
@@ -169,11 +172,19 @@ test('E2E-08: the Runtimes page: create with the token once, connect, start grad
     await expect(created.getByText('offline', { exact: true })).toBeVisible();
     await expect(created.getByRole('button', { name: 'Start grading' })).toBeDisabled();
 
-    // The fake daemon connects with the token: the Runtime is online.
+    // Offline, Reconnect shows the daemon command; Done closes it.
+    await created.getByRole('button', { name: 'Reconnect' }).click();
+    const reconnect = page.getByRole('dialog');
+    await expect(reconnect.locator('code')).toHaveText(['skill-scope daemon']);
+    await reconnect.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The fake daemon connects with the token: the Runtime is online, with no Reconnect.
     daemon = await connectFakeDaemon(token);
     await waitOnline(page, 'e2e-laptop');
     await expect(created.getByText('online', { exact: true })).toBeVisible();
     await expect(created.getByRole('button', { name: 'Start grading' })).toBeEnabled();
+    await expect(created.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
 
     // Start grading with another model and the default limits: the daemon gets exactly that.
     await created.getByRole('button', { name: 'Start grading' }).click();
@@ -310,6 +321,13 @@ test.describe('at 390 px with a dark system colour scheme', () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
       await expect(runtimeRow(page, LONG_NAME)).toHaveCount(1);
       await expectNoSidewaysScroll(page, '/runtimes with a 100-character name');
+
+      await runtimeRow(page, LONG_NAME).getByRole('button', { name: 'Reconnect' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(html).toHaveClass(DARK_CLASS);
+      await expectNoSidewaysScroll(page, 'the Reconnect dialog with a 100-character name');
+      await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
 
       daemon = await connectFakeDaemon(token);
       await waitOnline(page, LONG_NAME);

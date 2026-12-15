@@ -25,6 +25,7 @@ const ONCE = 'Copy this token now. It is shown only once.';
 const PASTE = 'Paste the token when it asks for it.';
 const COPIED = 'Copied.';
 const COPY_FAILED = 'Could not copy. Select the token and copy it.';
+const COMMAND_COPY_FAILED = 'Could not copy. Select the command and copy it.';
 const RUNTIME: Runtime = {
   id: '0d1e2f30-4a5b-4c6d-8e7f-9a0b1c2d3e4f',
   name: 'work-laptop',
@@ -160,6 +161,33 @@ function oneCode(text: string, what: string): HTMLElement {
   expect(found, `${what} in one code element`).toHaveLength(1);
   const [el] = found;
   if (el === undefined) throw new Error(`no ${what} element`);
+  return el;
+}
+
+/** The nearest ancestor of the button that holds a code element: its block. */
+function blockOf(button: HTMLElement): HTMLElement {
+  let el = button.parentElement;
+  while (el !== null && el.querySelector('code') === null) el = el.parentElement;
+  if (el === null) throw new Error('no block holding a code element');
+  return el;
+}
+
+/** The one code element in the button's block. */
+function codeOf(button: HTMLElement): HTMLElement {
+  const found = Array.from(blockOf(button).querySelectorAll<HTMLElement>('code'));
+  expect(found, 'one code in the block').toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error('no code in the block');
+  return el;
+}
+
+/** The one aria-live="polite" element in the button's block, which holds one code. */
+function noteOf(button: HTMLElement): HTMLElement {
+  codeOf(button);
+  const found = Array.from(blockOf(button).querySelectorAll<HTMLElement>('[aria-live="polite"]'));
+  expect(found, 'one aria-live="polite" element in the block').toHaveLength(1);
+  const [el] = found;
+  if (el === undefined) throw new Error('no note in the block');
   return el;
 }
 
@@ -375,7 +403,7 @@ describe('CreateRuntimeDialog', () => {
     expect(follows(connectLabel, connect), 'connect command after its label').toBe(true);
   });
 
-  it('CRDLG-14: after create no pnpm text and no copy button for either command', async () => {
+  it('CRDLG-14: after create no pnpm text, and the copy buttons are Copy token, Copy install command, Copy connect command in that order', async () => {
     await createdStep();
     const shown = dialog();
     for (const el of [shown, ...Array.from(shown.querySelectorAll('*'))]) {
@@ -385,6 +413,72 @@ describe('CreateRuntimeDialog', () => {
     const copyButtons = within(shown)
       .queryAllByRole('button', { name: /copy/i })
       .map((button) => button.textContent);
-    expect(copyButtons).toEqual(['Copy token']);
+    expect(copyButtons).toEqual(['Copy token', 'Copy install command', 'Copy connect command']);
+  });
+
+  it('CRDLG-15: Copy install command and Copy connect command write their exact text, never the token, each note in its own block', async () => {
+    await createdStep();
+    const shown = dialog();
+    const tokenButton = within(shown).getByRole('button', { name: 'Copy token' });
+    const installButton = within(shown).getByRole('button', { name: 'Copy install command' });
+    const connectButton = within(shown).getByRole('button', { name: 'Copy connect command' });
+    expect(codeOf(tokenButton).textContent).toBe(TOKEN);
+    expect(codeOf(installButton).textContent).toBe(INSTALL_COMMAND);
+    expect(codeOf(connectButton).textContent).toBe(COMMAND);
+
+    fireEvent.click(installButton);
+    await waitFor(() => {
+      expect(noteOf(installButton).textContent).toBe(COPIED);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenLastCalledWith(INSTALL_COMMAND);
+    expect(noteOf(tokenButton).textContent).toBe('');
+    expect(noteOf(connectButton).textContent).toBe('');
+    expect(within(shown).getAllByText(COPIED)).toHaveLength(1);
+
+    fireEvent.click(connectButton);
+    await waitFor(() => {
+      expect(noteOf(connectButton).textContent).toBe(COPIED);
+    });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith(COMMAND);
+    expect(noteOf(tokenButton).textContent).toBe('');
+    for (const [text] of writeText.mock.calls) expect(text).not.toContain(TOKEN);
+  });
+
+  it('CRDLG-16: a failed command copy shows the command fail note; the token keeps its own', async () => {
+    writeText.mockImplementation(() => Promise.reject(new Error('denied')));
+    await createdStep();
+    const shown = dialog();
+    const tokenButton = within(shown).getByRole('button', { name: 'Copy token' });
+    const installButton = within(shown).getByRole('button', { name: 'Copy install command' });
+    fireEvent.click(tokenButton);
+    await waitFor(() => {
+      expect(noteOf(tokenButton).textContent).toBe(COPY_FAILED);
+    });
+    fireEvent.click(installButton);
+    await waitFor(() => {
+      expect(noteOf(installButton).textContent).toBe(COMMAND_COPY_FAILED);
+    });
+    expect(noteOf(tokenButton).textContent).toBe(COPY_FAILED);
+    expect(within(shown).queryByText(COPIED)).toBeNull();
+  });
+
+  it('CRDLG-17: a note does not survive closing the dialog', async () => {
+    await createdStep();
+    const installButton = within(dialog()).getByRole('button', { name: 'Copy install command' });
+    fireEvent.click(installButton);
+    await waitFor(() => {
+      expect(noteOf(installButton).textContent).toBe(COPIED);
+    });
+    await closeBy('Done');
+    open();
+    submit('work-laptop');
+    await within(dialog()).findByText(TOKEN);
+    const shown = dialog();
+    expect(within(shown).queryByText(COPIED)).toBeNull();
+    const notes = Array.from(shown.querySelectorAll('[aria-live="polite"]'));
+    expect(notes.length, 'one note per copy button').toBe(3);
+    for (const note of notes) expect(note.textContent).toBe('');
   });
 });

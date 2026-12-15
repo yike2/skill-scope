@@ -4,14 +4,17 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildReport } from '@skill-scope/report';
 import type { Report } from '@skill-scope/report';
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { INSTALL_COMMAND } from '../src/install-command.ts';
 import { MOCK_GRADE_OUTPUTS } from '../src/mock/grade-outputs.ts';
 import { LandingPage } from './landing-page.tsx';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, 'clipboard');
 });
 
 const MOCK_REPORT = buildReport(MOCK_GRADE_OUTPUTS);
@@ -64,6 +67,37 @@ function heroOf(): HTMLElement {
 
 function hrefOf(scope: HTMLElement, name: string): string | null {
   return one(within(scope).queryAllByRole('link', { name }), name).getAttribute('href');
+}
+
+/** Stubs navigator.clipboard.writeText to resolve, and answers the stub. */
+function stubClipboard(): Mock<(text: string) => Promise<void>> {
+  const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  return writeText;
+}
+
+/** The nearest ancestor of the element that holds a code element: its block. */
+function blockOf(start: HTMLElement): HTMLElement {
+  let el = start.parentElement;
+  while (el !== null && el.querySelector('code') === null) el = el.parentElement;
+  if (el === null) throw new Error('no block holding a code element');
+  return el;
+}
+
+/** The one aria-live="polite" element in the button's block. */
+function noteOf(button: HTMLElement): HTMLElement {
+  return one(
+    Array.from(blockOf(button).querySelectorAll<HTMLElement>('[aria-live="polite"]')),
+    'one aria-live="polite" element in the block',
+  );
+}
+
+/** The li items of the list after How it works. */
+function stepItems(container: HTMLElement): HTMLElement[] {
+  const heading = screen.getByRole('heading', { level: 2, name: 'How it works' });
+  const list = Array.from(container.querySelectorAll('ol')).find((ol) => follows(heading, ol));
+  if (list === undefined) throw new Error('no steps list');
+  return Array.from(list.children).filter((el): el is HTMLElement => el.tagName === 'LI');
 }
 
 function follows(a: Node, b: Node): boolean {
@@ -202,4 +236,79 @@ describe('LandingPage', () => {
     expect(page).not.toContain('pnpm skill-scope');
     expect(page).not.toContain('Clone the repository');
   });
+
+  it('LAND-12: each step has one copy button that writes its own command', async () => {
+    const writeText = stubClipboard();
+    const container = renderPage(false);
+    const items = stepItems(container);
+    expect(items).toHaveLength(3);
+    const steps = [
+      ['Copy install command', INSTALL_COMMAND],
+      ['Copy grade command', 'skill-scope grade --model sonnet'],
+      ['Copy report command', 'skill-scope report'],
+    ] as const;
+    for (const [i, [label, command]] of steps.entries()) {
+      const item = items[i];
+      if (item === undefined) throw new Error(`no step ${i + 1}`);
+      const buttons = within(item).queryAllByRole('button');
+      expect(
+        buttons.map((b) => b.textContent?.trim()),
+        `step ${i + 1} buttons`,
+      ).toEqual([label]);
+      const button = one(buttons, `step ${i + 1} button`);
+      writeText.mockClear();
+      fireEvent.click(button);
+      await waitFor(() => {
+        expect(noteOf(button).textContent, `step ${i + 1} note`).toBe('Copied.');
+      });
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith(command);
+      items.forEach((other, j) => {
+        if (j > i) expect(other.textContent ?? '', `step ${j + 1}`).not.toContain('Copied.');
+      });
+    }
+    expect(items[0]?.textContent ?? '').toContain(
+      `Needs Node ${nodeVersion()} or later and Claude Code.`,
+    );
+    expect(items[1]?.textContent ?? '').toContain(
+      'Grades up to 20 Sessions from the last 7 days, skipping any changed in the last 30 minutes.',
+    );
+    expect(items[2]?.textContent ?? '').toContain(
+      'Prints them, with the quote and Session behind each problem.',
+    );
+  });
+
+  it.each([
+    ['logged out', false],
+    ['logged in', true],
+  ])(
+    'LAND-20: every code on the page has a copy button in its block that writes exactly that code’s text: %s',
+    async (_what, loggedIn) => {
+      const writeText = stubClipboard();
+      const container = renderPage(loggedIn);
+      const codes = Array.from(container.querySelectorAll<HTMLElement>('code'));
+      expect(codes.length, 'code elements').toBeGreaterThanOrEqual(3);
+      for (const code of codes) {
+        const text = code.textContent ?? '';
+        const block = blockOf(code);
+        const button = one(
+          within(block)
+            .queryAllByRole('button')
+            .filter((b) => (b.textContent ?? '').trim().startsWith('Copy')),
+          `one copy button in the block of ${text}`,
+        );
+        writeText.mockClear();
+        fireEvent.click(button);
+        await waitFor(() => {
+          expect(writeText).toHaveBeenCalledTimes(1);
+        });
+        expect(writeText).toHaveBeenCalledWith(text);
+      }
+      const figure = figureOf(container);
+      const framed = Array.from(figure.querySelectorAll('button')).filter((b) =>
+        (b.textContent ?? '').trim().startsWith('Copy'),
+      );
+      expect(framed, 'copy buttons in the figure').toHaveLength(0);
+    },
+  );
 });
