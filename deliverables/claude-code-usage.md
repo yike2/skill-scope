@@ -2,7 +2,7 @@
 
 Evidence from the local Claude Code Session logs of this repo (391 log files, 2026-11-19 to 2026-12-15). Excerpts are shortened, translated to English where the original was not, and masked (no emails, tokens, keys, names or home paths). Dates are UTC.
 
-Counting method: a script read every `tool_use` block in those logs and counted `Agent`/`Task` calls by `subagent_type`, `Skill` calls by skill name, and `mcp__fixtures-db__*` calls by tool. The logs stay on the developer's machine, so the counts cannot be rerun from this repo. The page was scanned for emails, tokens, keys, names and home paths before commit, and reviewed by the team.
+Counting method: a script read every `tool_use` block in those logs and counted `Agent`/`Task` calls by `subagent_type`, `Skill` calls by skill name, and `mcp__fixtures-db__*` calls by tool. The logs stay on the developer's machine, so the counts cannot be rerun from this repo. The page was scanned for emails, tokens, keys, names and home paths before commit.
 
 ## Totals
 
