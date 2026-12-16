@@ -19,3 +19,9 @@
 - Parallel worktrees: the WebSocket server (#88) and the runtime daemon (#89) were built at the same time in two worktrees (PRs #99 and #100)
 - Writer/reviewer with C.L.E.A.R. and AI disclosure: every pull request, for example #99 and #122
 - Claude Code usage evidence (Subagents, Skills, MCP): [claude-code-usage.md](claude-code-usage.md)
+
+## Bonus Opportunities
+
+- **Property-based testing with fast-check:** the `*.property.test.ts` files cover the upload allowlist, CLI arguments, grading progress, masking in the Grader and the copy prompt, for example [mask.property.test.ts](../packages/grader/src/mask.property.test.ts). They found a real bug: when two email addresses were next to each other, the second one was not masked (#146).
+- **Mutation testing with Stryker:** run with `pnpm mutation` on the pure logic of the main flow: grading, the report, the upload and the results page. The files are listed in [stryker.config.json](../stryker.config.json). The mutation score went from 96.20% to 97.08% after we added the missing tests (#147).
+- **Agent SDK feature in app:** the Grader is an agent that runs inside Skill Scope. It runs Claude Code in headless mode (`claude -p`) on the user's machine, with a JSON schema for structured output, and treats each Session as untrusted input. We use the headless CLI instead of the `@anthropic-ai/claude-agent-sdk` package, so grading reuses the user's own signed-in Claude Code and Sessions never leave the machine.
