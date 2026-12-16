@@ -6,7 +6,7 @@
 - Blog post: https://dev.to/yikeli/grading-claude-code-skills-from-real-sessions-how-we-built-skill-scope-with-claude-code-2bd5
 - Demo video (8 min): https://drive.google.com/file/d/1xbegy5zIg-ki0KM7rh7Awfn9-LI9TziW/view
 - Individual reflection (yike2): [reflection-yike2.md](reflection-yike2.md)
-- Individual reflection (Pha-e-thon): _to be added_
+- Individual reflection (Pha-e-thon): [reflection-pha-e-thon.md](reflection-pha-e-thon.md)
 - Sprint planning and retrospectives: [docs/sprints/](../docs/sprints/)
 - Async standups: [GitHub Discussions](https://github.com/yike2/skill-scope/discussions)
 
