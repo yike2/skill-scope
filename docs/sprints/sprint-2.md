@@ -107,8 +107,10 @@ Async standups are posted in [GitHub Discussions](https://github.com/yike2/skill
 
 **What went well**
 
-- _To be added by Zhimin Gan._
+- **The whole server side.** Real login with Postgres (#74), the APIs for runtimes, uploads and reports (#86), the runtime WebSocket (#88) and the daemon (#89) let the web UI show real data. The WebSocket and the daemon were built at the same time in two worktrees.
+- **Easy machine setup.** With browser authorization in `skill-scope connect` (#84), connecting a machine takes only one step.
+- **Active reviews.** My pull requests got quick and careful reviews, which helped me find problems before merging.
 
 **What could be better**
 
-- _To be added by Zhimin Gan._
+- **Server hardening.** The server works well for normal use, but it can be made stronger against heavy or unexpected traffic before more people use it.
