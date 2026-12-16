@@ -66,9 +66,9 @@ Our own variables, each exposed as `--color-<name>`:
 | `--row-border`         | `#eef0f2`              | `#1b1f25`               |
 | `--faint` (dashes)     | `#c9cdd3`              | `#3a3f47`               |
 | `--quote-bg`           | `#f6f8f7`              | `#0f1216`               |
-| `--tooltip`            | `#4b5563`              | `#3a404a`               |
-| `--tooltip-foreground` | `#f9fafb`              | `#f3f4f6`               |
-| `--tooltip-border`     | `#4b5563`              | `#4b525d`               |
+| `--tooltip`            | `#f3f4f6`              | `#3a404a`               |
+| `--tooltip-foreground` | `#111827`              | `#f3f4f6`               |
+| `--tooltip-border`     | `#d1d5db`              | `#4b525d`               |
 
 The theme also sets `--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif` and `--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace`.
 
@@ -179,7 +179,7 @@ No theme switch on these pages, on the landing page (`/`) or on the docs pages.
 
 - Use what is in `components/ui/` first. Add a missing component only with the pinned command in the `components/ui/` row of `docs/tech/web.md` 4.1, run in `apps/web` (never `shadcn@latest`). Then read the files it wrote, pin any package it adds and run `pnpm format`.
 - Component per need: navigation `Sidebar` and `Breadcrumb`; data `Table`, `Badge` and `Card`; the results tree native `details` and `summary`; options `ToggleGroup`; empty states `EmptyState` (over `Empty`); loading `PageSkeleton` (over `Skeleton`); forms `Field`, `Input` and `Button`; dialogs `Dialog`; a shell command or token to copy `CopyBlock`; side panels `Sheet`, and the details drawer `DetailsDrawer` over it; a prompt to copy for the coding agent `CopyPromptButton`; confirmations `AlertDialog` (revoke, deletes); a choice from a short fixed list `NativeSelect`; progress `Progress`; tooltips on icon-only buttons and label badges `Tooltip` (inside its own `TooltipProvider`).
-- Four generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`; `tooltip.tsx` gets `border border-tooltip-border bg-tooltip text-tooltip-foreground shadow-md` on its content and `bg-tooltip fill-tooltip` on its arrow, instead of `bg-foreground text-background`: a medium gray in both schemes, in dark clearly lighter than the page and the cards and with a lighter border (text 7.2:1 in light, 9.5:1 in dark), the only shadow in the app; `progress.tsx` passes `value` and `max` to the Radix root and moves its indicator by `100 - (value / max) * 100` percent (`max` default 100), so `max` other than 100 fills correctly. If the CLI regenerates them, carry these edits over.
+- Four generated files are edited after the CLI to carry the design: `badge.tsx` gets the variants `bad`, `good` and `neutral`, plus a 22 px height and `rounded-sm` (about 5 px); `card.tsx` gets a `border` instead of the ring, and `rounded-lg`; `tooltip.tsx` gets `border border-tooltip-border bg-tooltip text-tooltip-foreground shadow-md` on its content and `border-r border-b border-tooltip-border bg-tooltip fill-tooltip` on its arrow (the border on its outer edges), instead of `bg-foreground text-background`: an off-white with near-black text and a light gray border in light, and in dark a gray clearly lighter than the page and the cards with a lighter border (text 16.1:1 in light, 9.5:1 in dark), the only shadow in the app; `progress.tsx` passes `value` and `max` to the Radix root and moves its indicator by `100 - (value / max) * 100` percent (`max` default 100), so `max` other than 100 fills correctly. If the CLI regenerates them, carry these edits over.
 - On `components/ui/` components, `className` sets layout. Colour and type come from variants and the semantic classes this skill names per element; never override a component's built-in colours with raw values.
 - Built-in variants come before custom classes.
 - `size-*` when width equals height; `truncate`; `cn()` for conditional classes.

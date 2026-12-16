@@ -101,9 +101,9 @@
   --row-border: #eef0f2;
   --faint: #c9cdd3;
   --quote-bg: #f6f8f7;
-  --tooltip: #4b5563;
-  --tooltip-foreground: #f9fafb;
-  --tooltip-border: #4b5563;
+  --tooltip: #f3f4f6;
+  --tooltip-foreground: #111827;
+  --tooltip-border: #d1d5db;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
