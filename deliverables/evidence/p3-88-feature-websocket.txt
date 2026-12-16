@@ -1,0 +1,3510 @@
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /feature 88                                                                   
+                                                                                
+  Context:                                                                      
+  - Branch feat/88-websocket-grading already exists and is checked out. Do not  
+  create a branch. The PR goes to --base main.                                  
+  - Design: docs/tech/web.md (1.3, 1.4, 1.8, 2, 3.1, 3.2, 4.1, 4.2, 5) and      
+  docs/dev/security.md. Issue #88 has the acceptance criteria.                  
+  - #74 and #86 (merged) built src/server/db.ts, auth.ts, http.ts, runtimes.ts, 
+  uploads.ts and test-db.ts. Reuse them: requireUser, the token lookup of       
+  requireRuntime, the JSON-only body reader, the error helpers, loggableError   
+  and the shared test Postgres setup. Do not duplicate them.                    
+                                                                                
+  Scope:                                                                        
+  - Only add or change: apps/web/src/server/ (grading-requests.ts, socket.ts,   
+  their tests, and the changes runtimes.ts needs so revoke closes the socket    
+  with 4401 and online comes from open sockets), apps/web/server.ts, the        
+  GradingOptions, GradingRequest and WebSocket message types in                 
+  apps/web/src/api.ts, dependencies in apps/web/package.json, and in            
+  docs/tech/web.md the parts that describe the real server. If a line elsewhere 
+  in web.md becomes untrue, fix it with the smallest edit. Keep a list of       
+  every doc change for a separate section in the PR body.                       
+  - Do not touch app/api/**, src/mock/**, components/, pages, proxy.ts,         
+  src/login-check.ts, the dev and start scripts, the Playwright config or the   
+  E2E tests, or the packages session-reader, core, grader, report and           
+  benchmark. If the work seems to need a change there, stop and ask me.         
+                                                                                
+  Known pitfalls:                                                               
+  - The option rules must match the CLI's grade options (docs/tech/cli.md 1.3   
+  and packages/cli); read them, do not assume. Add the model pattern of web.md  
+  1.4.                                                                          
+  - The WebSocket library, if any, is pinned to its latest stable release,      
+  checked with npm view.                                                        
+  - Test the socket with a real server on an ephemeral port and a fake daemon;  
+  use fake timers for the 30-second ping and the two missed pongs.              
+  - grade never names a path, a command or a file (security.md A06). A message  
+  for another Runtime's request or in the wrong status is ignored and logged,   
+  never trusted.                                                                
+  - Two starts at once: exactly one wins through the unique index; the other    
+  answers 409 run_in_progress.                                                  
+  - Commit titles are at most 72 characters. If main moves (#79, #81), sync     
+  with a merge, never a rebase.                                                 
+
+⏺ Skill(feature)
+  ⎿  Loaded skill
+
+⏺ Bash(gh issue view 88 && git status --short && git log --oneline -1 && ls
+      .feature 2>/dev/null; ls apps/web/src/server apps/web)
+  ⎿  title:  feat(web): runtime WebSocket and grading requests
+     state:  OPEN
+     author: yike2
+     … +73 lines (ctrl+o to expand)
+
+  Read 1 file, listed 1 directory (ctrl+o to expand)
+
+⏺ Bash(cd /Users/lyk/skill-scope/apps/web && cat migrations/*.sql src/api.ts
+      src/server/db.ts src/server/http.ts src/server/runtimes.ts
+      src/server/test-db.ts)
+  ⎿  -- Up Migration
+
+     CREATE TABLE users (
+     … +409 lines (ctrl+o to expand)
+
+⏺ Bash(sed -n 1,120p docs/tech/cli.md; grep -rn
+      "olderThan\|maxSessions\|days\|parseInt\|Number(" packages/cli/src/*.ts |
+      grep -v test | head -40)
+  ⎿  # CLI
+
+     `@skill-scope/cli` is the `skill-scope` command for local mode. `skill
+     … +140 lines (ctrl+o to expand)
+
+⏺ Bash(cd /Users/lyk/skill-scope && sed -n 60,135p packages/cli/src/args.ts; cat
+      .feature/86/scope.md; npm view ws dist-tags version; npm view @types/ws
+      dist-tags; gre…)
+  ⎿  /** The fixed problem for an error thrown by parseArgs. */
+     function parseProblem(error: unknown): string {
+       const code = (error as { code?: unknown } | null)?.code;
+     … +213 lines (ctrl+o to expand)
+
+⏺ Reading done for issue #88 (step 1, Explore). The design is mostly settled in
+  web.md, but a few points are not. Before I write scope.md, here is what I'll
+  treat as decided:
+
+  - WebSocket library: I'll use ws 8.23.2 with @types/ws 8.18.2 (dev). Both are
+    the latest stable releases per npm view. Node 22 has no built-in WebSocket
+    server.
+  - Online registry: the open sockets are kept in one map on globalThis. The
+    Next.js route handlers and server.ts load separate copies of the modules, so
+    a map that lived inside a module wouldn't be shared. Revoke and
+    listRuntimes read the same map, which also keeps runtimes.ts from importing
+    socket.ts and the other way round.
+  - Token lookup: I'll pull a header-based lookup out of requireRuntime. That
+    step is its own refactor(web) commit, before the test(web) commit. Then
+    socket.ts checks the upgrade's Authorization header with the same code.
+  - Daemon message size: maxPayload is capped at 64 KB.
+  - Other upgrades: upgrades on other paths go to Next's own upgrade handler, so
+    dev hot reload keeps working.
+  - Missed pongs: after two missed pongs the server calls terminate(), and the
+    close fails any open request with Runtime disconnected.
+  - Second connection: the takeover (4409) also fails the old socket's open
+    request. The old socket's close never removes the new connection from the
+    map.
+  - Offline right after the insert: if the socket is gone between storing the
+    request and sending grade, the request becomes failed with Runtime 
+    disconnected instead of staying waiting.
+  - Options body: unknown keys are ignored, the same as create-Runtime. An
+    absent number takes its default. null, a string or a non-safe integer gets a
+    400 naming the field. The minimums are the CLI's: days and limit at least
+    1, skipChangedWithinMinutes at least 0. model is required and must match the
+    1.4 pattern.
+  - Start script: apps/web has no start script today. Following your
+    instruction, I won't add one, so server.ts isn't run by any script yet.
+
+⏺ Answered Claude's questions:
+  ⎿  · Issue #88, daemon message rules: from which status may each daemon 
+     message move a grading request? (web.md 1.4 says a request fails with 
+     'Another grading run is using this database' when the lock is held, which 
+     the daemon reports before it ever sends 'started'.) → failed from waiting 
+     too (Recommended)
+     · Issue #88: a daemon message with a known type but a bad shape (requestId 
+     not a uuid, counts not safe non-negative integers, missing fields, extra 
+     keys). What should the server do? web.md 3.2 only names invalid JSON or an 
+     unknown type for 4400. → Close with 4400 (Recommended)
+     · Issue #88: 'done' adds 'uploaded' = that Runtime's uploads between 
+     'started' and 'done'. The grading_requests table has no started time. Where
+     should it come from? → In memory (Recommended)
+     · Issue #88: what does the server accept as the 'error' text of a daemon 
+     'failed' message, which is stored and shown on the Runtimes page? → 1–200 
+     chars, no NUL (Recommended)
+
+⏺ All four answers match my recommendations. Next I'll write scope.md and start
+  the planner.
+
+⏺ Write(.feature/88/scope.md)
+  ⎿  Wrote 46 lines to .feature/88/scope.md
+       1 # #88 feat(web): runtime WebSocket and grading requests — scope
+       2 
+       3 Branch `feat/88-websocket-grading` (exists, checked out; do not
+         create a branch). PR to `--base main`. If `main` moves (#79, #81
+         ), sync with a merge, never a rebase. Commit titles at most 72 c
+         haracters.
+       4 
+       5 Design: `docs/tech/web.md` 1.3, 1.4, 1.8, 2, 3.1, 3.2, 4.1, 4.2,
+          5 and `docs/dev/security.md`. Acceptance criteria: issue #88.
+       6 
+     … +40 lines (ctrl+o to expand)
+
+⏺ planner(Plan issue 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I've written the agreed decisions to .feature/88/scope.md, and a planner is
+  now writing .feature/88/plan.md (step 2).
+
+  When the plan is done, a separate reviewer will check it, and then I'll bring
+  it to you for approval. No code or doc in the repo has been edited yet.
+
+✻ Worked for 1m 43s · done Saturday 7:19 PM
+
+› Message from planner
+  The plan for #88 is written to `/Users/lyk/skill-scope/.feature/88/plan.md`.
+  It is the only file I changed. Six questions need the user's answer, and the
+  first one matters: as things stand, `server.ts` cannot be started with plain
+  Node.
+
+  **Commits:**
+  1. `refactor(web): token lookup from the Authorization header value (#88)`
+  changes only `runtimes.ts`. The lookup inside `requireRuntime` moves into
+  `runtimeForAuthorization(header: string | null | undefined):
+  Promise<RuntimeAuth | undefined>`, with the same warnings and no behaviour
+  change. The existing runtimes and uploads tests must still pass unchanged.
+  2. `test(web): failing tests for runtime WebSocket and grading (#88)` holds
+  the three test files, the `api.ts` types, `ws` 8.23.2 and `@types/ws` 8.18.2
+  with the lockfile, the stubs, and `server.ts` (it typechecks against the
+  stubs).
+  3. `feat(web): runtime WebSocket and grading requests (#88)` holds the code
+  and every web.md change.
+  4. A `refactor(web)` commit only if a review leads to one.
+
+  **Design:**
+  - **Module order, no cycle:** `runtimes.ts` → `grading-requests.ts` →
+  `socket.ts` → `server.ts`. Only `socket.ts` imports `ws` as a value, so the
+  route handlers never bundle it.
+  - **Registry (`runtimes.ts`):** `runtimeSockets()` returns a Map on
+  `globalThis` under `Symbol.for('skill-scope.runtime-sockets')`. Each entry
+  holds the socket and the ids of the requests sent on it. `openSocket(id)`
+  gives `online`. Revoke closes the socket with `4401` after its existing
+  statement. `noSuchRuntime` becomes exported so it can be reused.
+  - **`grading-requests.ts`:**
+    - Option checks (pure function) and start, which answers `202`, `404`, `409
+  runtime_offline` or `409 run_in_progress`. A foreign-key error from a revoke
+  during the start answers `404`. A failed send turns the request `failed` with
+  `Runtime disconnected`.
+    - The list of the 20 newest.
+    - Status changes, each one conditional `UPDATE` on request, Runtime and
+  status.
+    - `failRequests`, plus the start-up cleanup that marks open requests
+  `failed` with `Server restarted`.
+    - The start time comes back as `now()::text`, so `uploaded` is counted in
+  Postgres to the microsecond.
+  - **`socket.ts`:** `runtimeUpgrade(other)` sends other paths to Next's upgrade
+  handler. The upgrade answers a bare `401`, or `500` on a database error.
+  `maxPayload` is 64 KB.
+    - A second connection closes the first with `4409`, and the old socket's
+  close never removes the new one from the registry.
+    - Each connection handles its messages and its close one at a time, in
+  arrival order.
+    - It pings every 30 s and terminates the connection at the third tick
+  without a pong.
+    - `parseDaemonMessage` takes an exact key set. A bad shape, invalid JSON or
+  a binary message closes with `4400`.
+    - Any close fails the requests sent on that connection that are still open.
+  - **`server.ts`:** a thin Next request handler plus the upgrade. It runs the
+  start-up cleanup before it listens.
+  - **Tests:** a real `http.createServer` on `127.0.0.1:0` with a `ws` client as
+  the fake daemon. Fake timers cover only `setInterval`/`clearInterval`, and a
+  client with `autoPong: false` stands for missed pongs. Start tests use a stub
+  registry entry.
+  - **Docs:** `docs/tech/web.md` 1.2 (one phrase), 1.3, 1.4, 1.8 (close-code
+  line), 3.1 (last paragraph), 3.2, four rows of 4.1, and both "Later" parts of
+  5. Sections 2 and 4.2 do not change. The plan's section 9 lists each change
+  for the PR body. `docs/dev/security.md`, the archify diagrams and the other
+  docs need no change.
+
+  **Open questions:**
+  1. **`server.ts` cannot run under plain Node yet.** I ran a probe: Node
+  refuses `import … from 'next/server'` with `ERR_MODULE_NOT_FOUND` ("Did you
+  mean next/server.js?"), because `next` has no `exports` map. Every server
+  module on `server.ts`'s import path imports it. Tests and `next build` are not
+  affected. The choice is either:
+     - (a) write `next/server.js` in those modules, which touches `http.ts` and
+  `auth.ts` (outside the scope's file list), and start it by hand once; or
+     - (b) leave it for the route switch / #60 and say in web.md that
+  `server.ts` cannot run yet.
+  2. **Testing the start-up cleanup.** It updates every open request in the
+  shared test database, and Vitest runs test files in parallel, so it could flip
+  other tests' rows (for example RT-I-12) and make them flaky. The choice is
+  either:
+     - (a) a throwaway database for that test, which needs an optional
+  `databaseUrl` parameter on `migrate()` in `test-db.ts` (outside the file
+  list); or
+     - (b) a unit test only.
+  3. **Takeover delay.** `close(4409)` can wait up to 30 s for the old daemon's
+  close frame (`ws`'s close timeout). Until then, a start on the new connection
+  answers `run_in_progress` if the old connection had an open request. Is that
+  acceptable, or should the old connection's requests fail at takeover?
+  4. **Which messages count.** The plan reads "this Runtime's request" as "a
+  request sent on this connection", which is stricter than decision 7. Please
+  confirm.
+  5. **Database error during the upgrade.** The scope names only the `401`; the
+  plan answers a bare `500`. Please confirm.
+  6. **Revoke during the upgrade lookup.** If the Runtime is revoked between the
+  token lookup and the registry insert, its socket stays open until it closes,
+  though its messages change nothing. Accept as is?
+
+⏺ reviewer(Review plan for issue 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Plan issue 88" finished · 6m 43s
+
+⏺ Bash(cd /Users/lyk/skill-scope/apps/web && node -e
+      "console.log(require('next/package.json').exports ?? 'no exports')" ; echo
+      "import { NextResponse } from 'next/ser…)
+  ⎿  no exports
+     node:internal/modules/run_main:123
+         triggerUncaughtException(
+         ^
+
+⏺ I checked the planner's main open question myself and it is right. next has no
+  exports map, so plain Node can't resolve import … from 'next/server'. Every
+  server module that server.ts would load imports it.
+
+  The plan reviewer is still running. When it finishes, I'll bring you its
+  findings together with the planner's open questions.
+
+✻ Crunched for 17s · done Saturday 7:26 PM
+
+› Message from reviewer
+  Plan review for issue #88: `/Users/lyk/skill-scope/.feature/88/plan.md`
+
+  The plan is in good shape. It matches the issue's acceptance criteria and
+  scope decisions 1 to 16, reuses the #74/#86 helpers instead of copying them,
+  and lists the doc changes section by section. There are no must-fix findings.
+  The findings below are ranked by severity inside each letter.
+
+  ## C: Context
+
+  - **should-fix, plan §8 commit 2:** `server.ts` is put in the `test(web)`
+  commit. It is not a stub: it is the finished file, and no test imports it.
+  That puts implementation into the test commit, against the TDD order in
+  CLAUDE.md and SKILL.md. **Fix:** move `server.ts` to the `feat(web)` commit.
+  The test commit already typechecks without it.
+  - **nit, plan §4:** `MAX_REQUESTS = 20` is exported, but the list SQL uses a
+  literal `LIMIT 20`, so there are two sources for one fact. `MODEL_RE` is also
+  exported with no user outside the module. **Fix:** pass `MAX_REQUESTS` as a
+  parameter (`LIMIT $2`) or drop the constant. Export only what `socket.ts` or
+  another module needs.
+  - Otherwise clean:
+    - Glossary terms are used (Runtime, Session, Grader output).
+    - `.ts` relative imports and `import type { WebSocket }` keep `ws` out of
+  the route-handler bundle.
+    - The dependencies are pinned.
+    - The doc list in §9 covers 1.2, 1.3, 1.4, 1.8, 3.1, 3.2, 4.1 and 5.
+    - The other docs were checked.
+
+  ## L: Logic
+
+  - **should-fix, §5 Connection lifecycle:** the plan does not say how errors
+  are handled on the per-connection `queue`. If one queued handler rejects and
+  the chain is built as plain `queue = queue.then(fn)`, every later message and
+  the close job are skipped silently. A request then stays `waiting` or
+  `running` while the socket is open, and also after it closes. **Fix:** state
+  `queue = queue.then(fn).catch(log)` for both messages and the close job, and
+  state that a `failRequests` error on close is logged as `socket: internal
+  error`.
+  - **nit, §5 message rules:** a `done` (or a repeated `started`) for a request
+  still `waiting` is ignored and stays in `sent`. A daemon that never sends
+  `started` therefore keeps its Runtime at `run_in_progress` for as long as it
+  stays connected. This matches decision 7 ("ignore wrong status"). Accept it,
+  but say in web.md 1.4 that revoke or a disconnect is the way out.
+  - Checked and correct:
+    - **Ping arithmetic:** the socket is terminated at the third tick, which is
+  two missed pongs.
+    - **Takeover guard:** with `if (get(id) === entry) delete`, the old socket's
+  close never removes the newer one.
+    - **Revoke ordering:** revoke closes with `4401` after the statement and
+  sets `runtime_id` to NULL, so the close handler finds nothing.
+    - **Start races:** the socket closing during the INSERT await is caught by
+  the `readyState` check in step 8. Two starts at once go to the unique index. A
+  revoke between steps 5 and 7 is the FK violation answering `404`.
+    - **Every status change:** one conditional UPDATE on id, `runtime_id` and
+  status.
+
+  ## E: Edge cases
+
+  - **should-fix, §7 `socket.test.ts`:** two edge cases that the plan itself
+  introduces have no test:
+    - **A request sent on an earlier connection.** After a reconnect, a message
+  on the new connection for a request sent on the earlier one is ignored. This
+  is the rule of open question 4.
+    - **A message on a closing socket.** After `4409`, a message that arrives on
+  the old socket while it is CLOSING is ignored.
+
+    **Fix:** add both to the integration list.
+  - **should-fix, §7 ping/pong test:** under fake timers, `vi.waitFor` calls
+  `vi.advanceTimersByTime(interval)` on every check. That moves the faked
+  `setInterval` forward, so ping ticks can fire on the poll's schedule and the
+  result depends on timing. **Fix:**
+    - Install the fake timers before the client connects, because `connect()`
+  calls `setInterval`.
+    - Drive the ticks only with `vi.advanceTimersByTimeAsync(PING_INTERVAL_MS)`.
+    - Wait for the client's `close` event as a promise. Do not use `vi.waitFor`
+  in that test.
+  - **nit, §7:** the stub registry entries in `runtimes.test.ts` and
+  `grading-requests.test.ts` go into the `globalThis` map. **Fix:** say that
+  `afterEach` deletes them. Vitest gives each file its own worker, so the leak
+  would only be within a file.
+  - **nit, §5 Upgrade step 3:** before writing the raw `401` or `500`, check
+  `socket.writable`. A client that went away during the lookup otherwise causes
+  a write after destroy. The error listener catches it, but the check is
+  cleaner.
+  - **nit, §7:** add two upgrade tests:
+    - the socket path with a query string (`/api/runtime/socket?x=1`), which the
+  pathname match still accepts;
+    - a valid token on a request that is not a valid WebSocket handshake, which
+  `ws` answers `400` and which must not be registered.
+  - Present and good:
+    - The items that must be refused or ignored are all in the test list:
+  another user's Runtime, an unknown or non-uuid id, wrong status, another
+  Runtime's request, every bad shape, binary, over 64 KB, a wrong or revoked
+  token, a second connection, two starts at once, a failing send.
+    - The test data includes uploads that must be left out of `uploaded`: one
+  before, one after, and one from another Runtime.
+
+  ## A: Assumptions
+
+  Findings:
+  - **should-fix, §4 Status changes, `uploaded` window.** The plan assumes every
+  upload for a request reaches Postgres after `markStarted`'s `now()`. That
+  does not always hold:
+    - `started` goes over the WebSocket and is applied later through the queue
+  and a database round trip.
+    - `POST /api/uploads` is a separate HTTP request handled in parallel.
+    - If the daemon has nothing to grade, it sends `started` and then uploads
+  the earlier CLI outputs at once (web.md 1.4). The upload's `now()` can then
+  come before the `started` UPDATE, so `uploaded` comes out too low.
+
+    Decision 9 is the user's, so do not change it silently. **Fix:** put it to
+  the user. Option one: keep decision 9 and say in web.md 1.4 that uploads which
+  beat `started` are not counted. Option two, simpler (KISS): use the request's
+  own `created_at` as the lower bound. It is already stored and comes before
+  `grade` is sent, so there is no race and no in-memory `startedAt` map is
+  needed.
+  - **Open question 1 confirmed.** I checked that `next/package.json` has no
+  `"exports"` and that `src/server/*.ts` import `next/server`. So `node
+  apps/web/server.ts` cannot run as planned.
+
+  Checked and holds:
+  - `ws` instances expose `OPEN` on the prototype, so `socket.readyState ===
+  socket.OPEN` works with a type-only import.
+  - `ws.send(data, cb)` on a socket that is not OPEN calls `cb` with an error.
+  Registered sockets are never CONNECTING.
+  - Node keeps only the first `Authorization` header.
+  `request.headers.authorization` is `string | undefined`.
+  - Browsers cannot set `Authorization` on a WebSocket, so bearer auth on the
+  upgrade rules out cross-site WebSocket hijacking without an Origin check.
+  - Data sent during the async token lookup stays buffered on the socket until
+  `handleUpgrade` (Node's upgrade event has no data listener).
+  - `maxPayload` makes `ws` close with `1009`. Text frames with invalid UTF-8
+  are closed by `ws` (`1007`).
+  - `app.getUpgradeHandler()` exists in Next 16 (`next/dist/server/next.d.ts`).
+  - `now()::text` and back through `::timestamptz` keeps microseconds and the
+  offset. Every pool connection uses the same TimeZone and DateStyle.
+  - `uploads.ts` stamps `uploaded_at` with one `now()` per statement. The daemon
+  waits for each upload's answer before it sends `done`, so `<= now()` in
+  `markDone` holds.
+  - The registry on `globalThis` is shared by `server.ts`'s module copy and the
+  route-handler copy in one process.
+  - In the shared test Postgres, each test creates its own user and Runtime, so
+  the newest-20 checks and the status checks are isolated. Only
+  `failOpenRequestsAtStartup` is global (open question 2).
+  - `isUniqueViolation` and `isForeignKeyViolation` exist in `db.ts`. `UUID_RE`,
+  `readJsonObject`, `error` and `internalError` exist in `http.ts`.
+  - CLI ranges match `packages/cli/src/args.ts`: days ≥ 1, skip ≥ 0, limit ≥ 1,
+  safe integers.
+  - `apps/web/tsconfig.json` includes `**/*.ts`, so `server.ts` is typechecked
+  by `pnpm typecheck` and by `next build`.
+
+  ## R: Requirements
+
+  - Every acceptance criterion of #88 maps to a plan section:
+    - options, start, list, status changes and the start-up cleanup in §4;
+    - upgrade, takeover, ping, messages and close in §5;
+    - revoke `4401` and `online` in §3;
+    - `server.ts` in §6;
+    - the tests in §7;
+    - A06 in §4 step 8.
+  - No file outside the scope list is touched. Option (a) of open questions 1
+  and 2 would touch files outside it, and the plan rightly asks first.
+  - The deviation from scope decision 11 is raised as open question 4. Decision
+  11 says to fail any open request of the Runtime on close; the plan fails only
+  requests sent on that connection.
+  - There is no extra work beyond the `500` on a database error during the
+  upgrade, which is justified (open question 5).
+  - No test pins an implementation detail, as long as the registry stubs go
+  through `runtimeSockets()` and not the `Symbol.for` key directly.
+
+  ## My view on the open questions
+
+  1. **`server.ts` under plain Node: choose (b).** The issue keeps `dev` and
+  `start` unchanged until the route switch. Making `server.ts` runnable needs
+  `next/server.js` imports in `http.ts` and `auth.ts`, which are out of scope,
+  and it belongs with the route switch or #60. Say in web.md 4.1 that it is not
+  runnable yet, and open a follow-up issue so this is not a gap left with no
+  owner.
+  2. **Testing `failOpenRequestsAtStartup`: choose (a).** Use a throwaway
+  database: `CREATE DATABASE`, migrate, point `DATABASE_URL` at it, `DROP` it in
+  `afterAll`. Add an optional `databaseUrl` parameter to `migrate()` in
+  `test-db.ts`, which is a small change but needs the user's approval. Option
+  (b) leaves the statement untested, and running it on the shared database makes
+  RT-I-12 and the socket tests flaky.
+  3. **Takeover delay: accept as scoped.** When the old TCP connection is really
+  closed, the close fires at once. The 30 s wait only happens with a half-open
+  connection. Failing at takeover would need a second fail path; leave it out
+  unless the user wants it.
+  4. **"This Runtime's request" as "sent on this connection": agree.** It keeps
+  `startedAt` consistent. Add the test from E and the 3.2 wording already listed
+  in §9.
+  5. **Database error during the upgrade: agree with the raw `500`.** A `401`
+  would tell the daemon its token is bad.
+  6. **Revoke during the upgrade lookup: accept.** The window is one tick
+  between the SELECT and the registry insert. Messages on such a socket change
+  nothing, and the daemon's next upload gets `401`.
+
+  Counts: 0 must-fix, 6 should-fix, 5 nit.
+
+⏺ The plan review found no must-fix issues, 6 should-fix and 5 nits. The
+  reviewer also confirmed that server.ts can't run under plain Node yet. Four
+  decisions are yours; the rest I'll have the planner fix.
+
+⏺ Answered Claude's questions:
+  ⎿  · Issue #88: server.ts can't run under plain Node yet. 'next' has no 
+     exports map, so `import … from 'next/server'` (in http.ts, auth.ts and the 
+     rest of src/server/) fails with ERR_MODULE_NOT_FOUND. Tests and `next 
+     build` are not affected. What should #88 do? → Option 2, limited to 
+     apps/web/src/server/ and server.ts: change the next/server imports there to
+     next/server.js in the refactor(web) commit, check that the tests and next 
+     build still pass, and start server.ts once by hand to show it runs. Do not 
+     change imports in my partner's files (app/**, src/mock/**, components/).
+     · Issue #88: the start-up cleanup marks EVERY waiting or running request 
+     failed. Running it on the shared test Postgres could flip rows that other 
+     test files (running in parallel) rely on. How should it be tested? → Option
+     1. test-db.ts is my file (src/server), so adding the optional databaseUrl 
+     parameter is in scope. Make sure the throwaway database is dropped even 
+     when the test fails.
+     · Issue #88: 'uploaded' counts this Runtime's uploads in a time window. 
+     With the start of 'started' (your earlier choice), a fast upload can reach 
+     Postgres before the 'started' UPDATE and be missed, because the two travel 
+     separately (WebSocket vs HTTP). Which lower bound should be used? → Request
+     created_at (Recommended)
+     · Issue #88: which open requests does a socket close fail, and whose 
+     messages are accepted? 'Per connection' protects against a takeover: the 
+     old socket can take up to 30 s to close after 4409, and with the 'whole 
+     Runtime' rule that late close would fail a request the user just started on
+     the new connection. → Per connection (Recommended)
+
+⏺ Agent "Review plan for issue 88" finished · 3m 29s
+
+⏺ Bash(cd /Users/lyk/skill-scope && cat >> .feature/88/scope.md <<'EOF'…)  ⎿  (No output)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Your four decisions are recorded in scope.md as decisions 17–21. The planner
+  is now revising the plan to match them and the review findings.
+  ⎿  Resuming agent a4e19b5
+
+⏺ The planner is applying your four decisions and the reviewer's fixes to
+  .feature/88/plan.md. After that, the plan comes to you for approval (step 3).
+  Nothing in the repo has been edited yet.
+
+✻ Brewed for 42s · done Saturday 11:46 PM
+
+› Message from planner
+  I've updated `/Users/lyk/skill-scope/.feature/88/plan.md` with your decisions
+  17–21 and the review fixes. One problem remains, and only the user can settle
+  it: `server.ts` still cannot start under plain Node, because of a file the
+  scope says not to touch.
+
+  **The blocker:** `auth.ts` imports `LOGIN_COOKIE` from `src/login-check.ts`.
+  That file imports `NextResponse` from `'next/server'`, and a probe shows Node
+  refuses it with `ERR_MODULE_NOT_FOUND`. Every path from `server.ts` reaches it
+  (`socket.ts` → `runtimes.ts` → `auth.ts` → `login-check.ts`). Changing only
+  `src/server/` is not enough, so the hand run of decision 17 would fail. The
+  plan's only open question asks whether to approve (a): the same two-line
+  `'next/server.js'` change in `src/login-check.ts`, in the refactor commit. The
+  plan assumes (a) only once it is approved.
+
+  **What changed in the plan:**
+  - **Refactor commit:** now titled `refactor(web): next/server.js specifiers
+  and header token lookup (#88)` (70 characters). It switches to
+  `'next/server.js'` in `http.ts`, `auth.ts`, `uploads.ts` and `runtimes.ts`;
+  the test files keep `'next/server'`, which Vitest resolves to the same file.
+  Before committing it runs `pnpm test:unit` against the test Postgres,
+  typecheck, lint and `pnpm --filter @skill-scope/web build`.
+  - **`server.ts`:** moved to the feat commit. It imports only `next` and two
+  `src/server/` modules; a probe shows the default import of `next` loads and
+  has `getRequestHandler` and `getUpgradeHandler`.
+  - **Hand run after feat (section 6):** start the test database, then from
+  `apps/web` run `NEXT_TELEMETRY_DISABLED=1
+  DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres AUTH_SECRET=…
+  PORT=3100 node server.ts`. Expected: `/login` answers 200, a bad-token upgrade
+  to `/api/runtime/socket` answers 401, and the log shows the start-up cleanup
+  line.
+  - **Start-up cleanup test:** `migrate()` in `test-db.ts` gets an optional
+  `databaseUrl` parameter (in the test commit). The test creates a database with
+  a random-hex name, migrates it, points `DATABASE_URL` at it and runs the
+  cleanup. `afterAll` drops it with `DROP DATABASE IF EXISTS … WITH (FORCE)` in
+  a `finally`, so it is dropped even when the test fails.
+  - **`uploaded`:** counted in the `done` statement from the request's
+  `created_at` to that statement's `now()`. The in-memory start time and
+  `now()::text` are gone, and `markStarted` now returns a boolean.
+  - **Per connection:** a message counts only for a request sent on that
+  connection, and a close fails only those requests.
+  - **Socket lifecycle:** every job is added as `queue =
+  queue.then(job).catch(internal)`, and a failed close job is logged as `socket:
+  internal error`. The raw 401/500 is written only if `socket.writable`.
+  - **Exports:** cut to what other modules or tests use. `MAX_REQUESTS` is
+  private and passed as the `LIMIT $2` parameter; `MODEL_RE`, the socket path
+  and the size limit are private; `PING_INTERVAL_MS` stays exported for the ping
+  test.
+  - **New tests:**
+    - a message on a new connection for a request sent on an earlier one is
+  ignored;
+    - a message on the old socket after `4409`, while it is closing, is ignored;
+    - `/api/runtime/socket?x=1` opens a socket;
+    - a valid token on a request that is not a WebSocket handshake gets 400 from
+  `ws` and is not registered.
+  - **Ping/pong test:** fake timers go in before the client connects, ticks are
+  driven only by `vi.advanceTimersByTimeAsync(PING_INTERVAL_MS)`, and the
+  client's `close` is awaited as a promise with no `vi.waitFor`.
+  - **Test cleanup:** `afterEach` removes the stub registry entries and restores
+  real timers.
+  - **Docs (section 9):**
+    - 1.4 also says the server sets no timeout: a request the daemon never
+  starts stays `waiting` until the Runtime is revoked or its connection closes.
+    - 3.2's `uploaded` wording now uses the request's creation time, and it says
+  messages that arrive while a connection is closing are ignored.
+    - The 4.1 `server.ts` row says it runs with `node server.ts` and why every
+  module it loads uses `next/server.js`; the `test-db.ts` row mentions the
+  throwaway database.
+    - Section 5 of web.md mentions the throwaway database test.
+    - The earlier questions 2–6 are removed as settled.
+
+  I edited only `plan.md`.
+
+⏺ Bash(cd /Users/lyk/skill-scope/apps/web && grep -n "import" src/login-check.ts
+      && grep -n "login-check\|from 'next" src/server/auth.ts)
+  ⎿  1:import type { NextRequest } from 'next/server';
+     2:import { NextResponse } from 'next/server';
+     6:import type { NextRequest } from 'next/server';
+     … +2 lines (ctrl+o to expand)
+
+⏺ Agent "Plan issue 88" finished · 2m 33s
+
+⏺ The plan is updated, but server.ts still can't start under plain Node, because
+  auth.ts pulls in login-check.ts, which imports next/server. Changing only
+  src/server/ won't fix it, and src/login-check.ts is on your don't-touch list,
+  so I need your decision before I go further. · summary
+
+⏺ Answered Claude's questions:
+  ⎿  · Issue #88: to start server.ts under plain Node, src/login-check.ts (on 
+     your don't-touch list) must also import 'next/server.js' instead of 
+     'next/server' (2 lines), because src/server/auth.ts imports LOGIN_COOKIE 
+     from it. What should I do? → Allow the 2-line change
+     · Issue #88: with the answer above applied, do you approve the plan in 
+     .feature/88/plan.md, so I can move on to the test case list (step 4)? → 
+     Approve. Also show me a short list of the files and the web.md sections the
+     plan changes, so I can check nothing outside the scope is touched. Then go
+     on to step 4.
+
+⏺ Bash(cd /Users/lyk/skill-scope && cat >> .feature/88/scope.md <<'EOF'
+      22. **login-check.ts exception** (user, after the plan update): in the
+      `refactor(web)` commit,…)
+  ⎿  32:Blocker found while probing: `auth.ts` imports `LOGIN_COOKIE` from
+     `../login-check.ts`, which itself imports `'next/server'` as a value,
+     and Node fails on it (`ERR_MODULE_NOT_FOUND`, probed). `src/login-chec
+     … +27 lines (ctrl+o to expand)
+
+⏺ Bash(grep -n "^## \|^### " .feature/88/plan.md; sed -n '/^## 9/,/^## 10/p'
+      .feature/88/plan.md; sed -n 280,300p .feature/88/plan.md)
+  ⎿  6:## 1. Files
+     26:## 2. Refactor commit: `.js` specifiers and the token lookup
+     28:### `next/server.js` (decision 17)
+     … +134 lines (ctrl+o to expand)
+
+⏺ Bash(sed -n 6,25p .feature/88/plan.md)
+  ⎿  ## 1. Files
+
+     | File | Change |
+     … +28 lines (ctrl+o to expand)
+
+⏺ Plan approved, and the login-check.ts exception is recorded as scope decision
+  22. These are the files and web.md sections the plan touches:
+
+  Files
+
+  File: apps/web/src/server/http.ts, auth.ts, uploads.ts
+  Change: Refactor commit: import from 'next/server.js'
+  ────────────────────────────────────────
+  File: apps/web/src/login-check.ts
+  Change: Refactor commit: only the 2 import lines (your exception)
+  ────────────────────────────────────────
+  File: apps/web/src/server/runtimes.ts
+  Change: Refactor commit: pull out runtimeForAuthorization(header)<br>Feat
+    commit: the open-socket map on globalThis, online read from it, revoke
+    closes with 4401
+  ────────────────────────────────────────
+  File: apps/web/src/server/grading-requests.ts (new)
+  Change: Option checks, start, list, status changes, start-up cleanup
+  ────────────────────────────────────────
+  File: apps/web/src/server/socket.ts (new)
+  Change: Upgrade, connection lifecycle, daemon messages
+  ────────────────────────────────────────
+  File: apps/web/server.ts (new, feat commit)
+  Change: Custom Node server
+  ────────────────────────────────────────
+  File: apps/web/src/api.ts
+  Change: Adds GradingOptions, GradingRequest, ServerMessage, DaemonMessage
+  ────────────────────────────────────────
+  File: apps/web/src/server/test-db.ts
+  Change: migrate(databaseUrl?), an optional parameter
+  ────────────────────────────────────────
+  File: runtimes.test.ts (new tests only), grading-requests.test.ts,
+    socket.test.ts
+  Change: Tests
+  ────────────────────────────────────────
+  File: apps/web/package.json, pnpm-lock.yaml
+  Change: ws 8.23.2, @types/ws 8.18.2 (dev)
+
+  docs/tech/web.md sections
+
+  - 1.2: one phrase in the first bullet.
+  - 1.3: the online bullet and the takeover bullet.
+  - 1.4: options, start, list, status changes, counts/error, close.
+  - 1.8: the close-code line.
+  - 3.1: the last paragraph, about what api.ts holds.
+  - 3.2: upgrade, messages, ping, uploaded, shape, ignore rules, close codes.
+  - 4.1: the server.ts, runtimes.ts, grading-requests.ts, socket.ts and
+    test-db.ts rows.
+  - 5: the "Later" parts of the Unit and Integration rows.
+
+  Sections 2 and 4.2 don't change. No other doc changes: security.md, prd,
+  glossary, archify and .claude/ were checked.
+
+  None of these is in app/**, src/mock/**, components/, the pages, proxy.ts, the
+  scripts, the Playwright config, the E2E tests or the packages. login-check.ts
+  is the one file outside the scope list, and only because you allowed it.
+
+  Moving on to step 4, the test case list.
+
+⏺ test-writer(Write test case list 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ A test-writer is writing .feature/88/test-cases.md (step 4). When it's done, a
+  separate reviewer will check the list (step 5), and then I'll bring it to you
+  for approval. Nothing in the repo has been edited yet.
+
+✻ Cooked for 42s · done Saturday 11:59 PM
+
+› Message from test-writer
+  I've written the step 4 test case list for #88 to
+  `/Users/lyk/skill-scope/.feature/88/test-cases.md`; it is the only file I
+  wrote. It has 76 cases plus the two CI guards, in the format of
+  `.feature/86/test-cases.md`. No test files yet.
+
+  **How it is laid out**
+  - A conventions section covers unit (no DB) vs integration (`usePostgres()`),
+  the stub registry entry, the fake daemon (a real HTTP server on 127.0.0.1:0
+  with a `ws` client), made-up data only, exact error bodies and the log-leak
+  check. It also sets the red rule: no case may pass against the stubs, and the
+  `afterEach` registry cleanup must not fail for a reason other than the stub's
+  `not implemented`.
+  - **Refactor commit: no new cases.** The existing tests (`RT-U-01`–`04`,
+  `RT-I-01`–`20`, the `uploads`/`auth`/`db`/`login-check` tests) must pass
+  unchanged. `runtimeForAuthorization` gets no direct test: it exists from the
+  refactor commit on, so a test against it would already pass at the `test(web)`
+  commit. Its behaviour is covered through `requireRuntime` and the upgrade
+  tests. The new `migrate(databaseUrl)` parameter is exercised by `GR-I-24`.
+
+  | File | Unit | Integration |
+  | --- | --- | --- |
+  | `grading-requests.test.ts` | `GR-U-01`–`12`: option checks (defaults, edges,
+  unknown keys dropped, every refusal, check order), start and list without a
+  login, empty `failRequests` runs no query, status functions reject with no DB
+  | `GR-I-01`–`24`, plus `GR-CI-01` |
+  | `socket.test.ts` | `SOCK-U-01`–`13`: `parseDaemonMessage` accepted and
+  refused; the upgrade answers `401` and `500` and routes other paths to `other`
+  | `SOCK-I-01`–`22`, plus `SOCK-CI-01` |
+  | `runtimes.test.ts` (additions) | `RT-U-05` (the shared map on `globalThis`),
+  `RT-U-06` (`openSocket` only when OPEN) | `RT-I-21` (`online` from the
+  registry), `RT-I-22` (revoke closes with `4401`), `RT-I-23` (another user's
+  Runtime: `404`, no close) |
+
+  **Integration coverage, by area**
+  - **Start, `GR-I-01`–`14`:** the `202` shape and `grade` holding exactly three
+  keys (A06); `400` and `413`; another user's Runtime even when online, an
+  unknown uuid, and a non-uuid id with no query, all `404`; offline `409`;
+  `run_in_progress`, and two starts at once; a failing send leaves the request
+  `failed`, never `waiting`; a Runtime revoked between lookup and insert gets
+  `404`; a statement error gets `500` with a log that holds no detail.
+  - **List, `GR-I-15`–`18`:** 20 of 21 with ties by id, the per-status keys,
+  other users excluded, `runtimeId` `null` after revoke, and `500`.
+  - **Status changes, `GR-I-19`–`23`:** every wrong status, another Runtime's
+  request and an unknown id answer `false` and change nothing. The `uploaded`
+  window excludes an output from before `created_at`, one from another Runtime,
+  one after `done` and one from another user. `failRequests` touches only listed
+  open requests.
+  - **Start-up cleanup, `GR-I-24`:** runs on a throwaway database. It is dropped
+  in a `finally` in `afterAll` even if the migration or test fails, then
+  checked absent in `pg_database`.
+  - **Socket, `SOCK-I-01`–`22`:**
+    - Connecting: `online`, a query string on the path, `401` for unknown,
+  revoked or malformed tokens, and `400` for a request that is not a WebSocket
+  handshake.
+    - Grading: `grade`, `started`/`done`/`failed`, with `uploaded` taken from
+  real `storeUploads` calls.
+    - Ignored messages: wrong status, another Runtime's request, an unknown id,
+  a request sent on an earlier connection, and a message that arrives while the
+  socket is closing (the old client's socket is paused across a takeover).
+    - Closing: bad shapes, invalid JSON, an unknown `type` and binary close with
+  `4400`; over 64 KB closes with `1009`, exactly 64 KB passes; a client close
+  fails only that connection's open requests; a second connection closes the
+  first with `4409`; revoke closes with `4401` and keeps `Runtime revoked`.
+    - Ping/pong with fake timers: terminated at the third tick, a pong resets
+  the count, a client that answers stays open.
+    - Logs hold no token, hash, header, error text or raw message.
+
+  **Choices that go beyond the plan or pin a consequence of it — the reviewer
+  should check these**
+  - **`GR-I-08`:** the body is checked before the Runtime lookup, so an unknown
+  uuid with a bad body answers `400`. This follows the plan's step order.
+  - **`SOCK-U-01` / `SOCK-I-11`:** an upper-case uuid has a valid shape, but it
+  is ignored as not sent on that connection. `UUID_RE` in `http.ts` is
+  case-insensitive, while the sent set compares strings.
+  - **`GR-I-13`:** the revoke race needs a pass-through `vi.mock('./db.ts')`
+  that deletes the Runtime row just before the `INSERT`. `GR-I-14` and `GR-I-18`
+  reuse the same mock to force a `500`.
+  - **`RT-I-22`:** this checks only that `close(4401)` is called and that the
+  request ends `failed` with `Runtime revoked`. The order (requests failed
+  before the close) is shown end to end by `SOCK-I-18`, because the request
+  keeps `Runtime revoked` rather than `Runtime disconnected`.
+  - **The readyState branch at send time** (the socket closes after the offline
+  check but before the send) has no case of its own: testing it would depend on
+  how often the code reads `readyState`. The failing-send branch is covered by a
+  send callback that returns an error (`GR-I-12`).
+
+⏺ reviewer(Review test case list 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write test case list 88" finished · 3m 17s
+
+⏺ The test case list is written to .feature/88/test-cases.md: 76 cases plus two
+  CI checks. A separate reviewer is checking it now (step 5). Once its findings
+  are fixed, the list comes to you for approval.
+
+✻ Brewed for 8s · done 12:02 AM
+
+› Message from reviewer
+  Review of `/Users/lyk/skill-scope/.feature/88/test-cases.md` for issue #88
+  (step 5). I checked it against the issue, `scope.md` (decisions 1–22),
+  `plan.md`, `docs/tech/web.md` (1.2–1.4, 1.8, 3.2, 5), `docs/dev/security.md`,
+  and the code and tests in `apps/web/src/server/` (`runtimes.ts`, `http.ts`,
+  `db.ts`, `auth.ts`, `test-db.ts`, `runtimes.test.ts`, `uploads.test.ts`). I
+  edited nothing. `ws` is not installed yet, so what I say about `ws` comes from
+  the ws 8 source as I know it, not from a local check.
+
+  ## C: Context
+
+  clean. The ID scheme (GR-/SOCK-/RT-, U/I/CI), the console spies,
+  `usePostgres`/`testDatabaseInCi`, the exact `500` body and the made-up data
+  all match `runtimes.test.ts` and `uploads.test.ts`. The glossary terms are
+  used correctly, and there is no Session content.
+
+  ## L: Logic
+
+  - **must-fix, GR-U-12 (line 52):** this case passes against the stubs. The
+  stubs are `async` functions that throw `not implemented`, so they reject and
+  log nothing, which is all the case asserts. That breaks the red rule (line
+  16). Fix: assert the rejection is the database error, e.g.
+  `rejects.toThrow('DATABASE_URL is not set')` from `db.ts` `getPool`. Or drop
+  the case, since a function with no `catch` is not worth its own case.
+  - **must-fix, SOCK-I-12 (line 141):** decision 20 (a message counts only for a
+  request sent on that connection) has no case that tells a right
+  implementation from a wrong one.
+    - Variant 1: A is already `failed` when the new connection sends `started`.
+  An implementation without the per-connection check calls `markStarted`, gets
+  `false` and logs the same `ignored` warning, so it passes.
+    - Variant 2 (takeover) is a race. Connection 1's close may already have
+  failed A, which gives the same result.
+    - Fix: pause connection 1's socket before the takeover, as in SOCK-I-13, so
+  A stays `waiting`. Then `started` for A on connection 2 must be ignored with A
+  still `waiting`. After connection 1 resumes and closes, A is `failed` with
+  `Runtime disconnected`. Drop variant 1, or keep it only as a filtered-out item
+  and say it does not test the rule.
+  - **should-fix, RT-I-22 (line 177) / SOCK-I-18:** the note that SOCK-I-18
+  "shows end to end" that the requests are failed before the close does not
+  hold.
+    - With the wrong order (close, then the statement), the server-side close
+  needs a client round trip. Meanwhile the revoke statement is already running,
+  so `Runtime revoked` usually wins anyway. SOCK-I-18 would pass most of the
+  time, and fail only sometimes.
+    - It is deterministic only for the right implementation.
+    - Fix: in RT-I-22, have the stub `close` start `query('SELECT status, error
+  FROM grading_requests WHERE id = $1')` when it is called and keep the promise.
+  Assert that it resolves to `failed` / `Runtime revoked`. With the right order
+  the statement has committed before `close` runs, and with the wrong order the
+  SELECT is queued first. Keep SOCK-I-18 as the end-to-end case.
+  - **should-fix, SOCK-I-13 (line 142):** it sits under the header at line 136
+  ("one warning exactly `socket: ignored message` … the socket stays open"), but
+  here the socket is closing. The plan (section 5, "Message") also does not say
+  whether a message dropped by the `readyState !== OPEN` check is logged.
+    - Fix: move SOCK-I-13 out of that group and assert only the final state. A
+  is `failed` with `Runtime disconnected`, which proves the `done` was not
+  applied, because the `done` frame reaches the server before connection 1's
+  close reply.
+    - Name the mechanism: capture the `net.Socket` through the `ws` client's
+  `createConnection` option, not the private `_socket`.
+
+  ## E: Edge cases
+
+  - **must-fix, GR-I-24 (lines 88–90):** if the throwaway-database `describe` is
+  nested inside the `against Postgres` describe, `usePostgres()`'s `beforeEach`
+  stubs `DATABASE_URL` back to `TEST_DATABASE_URL` after this block's
+  `beforeAll`. The pool then opens on the shared database, and
+  `failOpenRequestsAtStartup()` fails every open request of the test files
+  running in parallel. Those files then fail at random.
+    - Fix: the describe is a sibling with its own `skipIf(!TEST_DATABASE_URL)`.
+    - Add a guard as the first step of GR-I-24: `query('SELECT
+  current_database()')` must equal the throwaway name before the cleanup runs.
+  - **should-fix, missing case (plan section 5 "Queue"):** nothing covers a
+  queue job that rejects. The plan says it is logged as `socket: internal
+  error`, a failing job never blocks later ones, and the process does not see an
+  unhandled rejection, which crashes Node 22. Add SOCK-I-23:
+    - Use a pass-through `vi.mock('./grading-requests.ts')` with `markStarted`
+  rejecting once with a made-up error whose `detail` holds a sentinel.
+    - Expect one `console.error` whose first argument is `socket: internal
+  error`, with no sentinel in it.
+    - The socket stays open, and a following `failed` for the same request is
+  applied.
+  - **should-fix, line 12 vs SOCK-I-09 to SOCK-I-12:** the conventions say to
+  wait "on the database or the registry", but an ignored message changes
+  neither. Asserting "unchanged" right after `send` passes even if the
+  implementation applies the message a moment later. Fix: wait with `vi.waitFor`
+  until the warning spy holds the n-th `socket: ignored message` call, then
+  assert the rows. Say so in the conventions.
+  - **should-fix, SOCK-I-19 (line 159):** "its open request becomes `failed`"
+  needs a wait for the database, but the ping block bans `vi.waitFor`. With fake
+  timers, `vi.waitFor` also advances the faked `setInterval`. Fix: after the
+  client's `close` promise resolves, call `vi.useRealTimers()` (the server's
+  interval is already cleared), then wait for the database with `vi.waitFor`.
+  - **should-fix, missing case (decision 20, second half):** nothing shows that
+  a socket's close fails only the requests sent on it. Add a case (or extend
+  SOCK-I-17):
+    - Connection 1 has no request and is paused.
+    - Connection 2 takes over, and B is started and sent on connection 2.
+    - Connection 1 resumes and closes.
+    - B is still `waiting`. An implementation that fails every open request of
+  the Runtime on any close fails this.
+  - **nit, SOCK-I-20/21 (lines 160–161):** name the barrier for "its pong
+  reached the server". After the server's ping arrives, the client calls
+  `ping()` and awaits its `pong`. The server handles frames in order, so the
+  client's auto-pong has been processed by then.
+  - **nit, SOCK-I-08 (line 132):** say `close()`, not `terminate()`. A terminate
+  may drop the `done` frame.
+  - **nit, GR-U-02 (line 36):** for `-0`, Vitest's `toEqual` compares primitives
+  with `Object.is`, so `toEqual(0)` fails on `-0`. State the expected value
+  (`-0`, or `0` after `JSON.stringify`), or drop `-0`: it cannot change any
+  behaviour.
+
+  ## A: Assumptions
+
+  Do not hold:
+  - **should-fix, GR-I-14/GR-I-18 (lines 69, 76):** "rejecting the `INSERT`
+  once" and "as GR-I-14" assume the first `query` call is the target.
+  `requireUser` runs `SELECT … FROM users` first (`auth.ts:109`), so a
+  `mockRejectedValueOnce` would hit it and log `auth: internal error`. Fix:
+    - Make the mock match on the statement text: `INSERT INTO grading_requests`
+  for GR-I-14, `FROM grading_requests` for GR-I-18, and the same match for
+  GR-I-13.
+    - Reset the mock to the pass-through in `afterEach`
+  (`vi.mocked(query).mockReset()`), as `uploads.test.ts:80` does.
+    - A pass-through `vi.mock('./db.ts')` is acceptable: `uploads.test.ts:32`
+  already does it, and there is no other way to make the race or the `500`
+  happen.
+  - **should-fix, PING_INTERVAL_MS (line 157 and the red note at line 16):**
+  driving the ticks with the exported constant assumes it is 30 s. If it were 3
+  s, every case would still pass, so the acceptance criterion "ping every 30
+  seconds" is untested. Fix: advance the timers by the literal `30_000` from
+  web.md 3.2, and do not export `PING_INTERVAL_MS` (YAGNI).
+  - The RT-I-22 claim about SOCK-I-18 (under L).
+  - That `DATABASE_URL` stubbed in GR-I-24's `beforeAll` lasts into the test
+  (under E).
+  - That an ignored message is visible in the database or the registry (under
+  E).
+
+  Hold:
+  - `UUID_RE` has the `i` flag (`http.ts:11`), so SOCK-U-01's upper-case uuid
+  passes the shape check.
+  - `requireUser` queries the database (`auth.ts:109`), so GR-U-10's `401`
+  without a database proves the login check comes before any query, and the GR
+  integration cases need Postgres.
+  - `isForeignKeyViolation` and `isUniqueViolation` exist (`db.ts`), so GR-I-13
+  and GR-I-11 can reach the planned branches.
+  - The revoke statement fails the requests and sets `runtime_id` to `NULL` in
+  one statement (`runtimes.ts` `revokeRuntime`), which SOCK-I-18 relies on.
+  - `one_open_request_per_runtime` is a partial unique index on
+  `waiting`/`running` (web.md 1.9), so GR-I-10 and GR-I-11 are deterministic
+  whatever the interleaving.
+  - `ws` `maxPayload` refuses only a payload larger than the limit, so 65,536
+  bytes passes and 65,537 closes with `1009` (SOCK-I-15).
+  - `ws` 8 emits frames in arrival order, so SOCK-I-08 and SOCK-I-13 are
+  deterministic.
+  - `vi.waitFor` advances fake timers, so leaving it out of the ping cases is
+  right.
+  - In `ws` 8, `send` on a socket that is not `OPEN` calls the callback with an
+  error. GR-I-12's failing-callback stub covers that path, so no readyState case
+  is needed. The plan's extra `readyState` check in step 8 duplicates it. Not a
+  test-list finding: the implementer can drop the check.
+  - The registry is keyed by random Runtime ids, so test files sharing a worker
+  cannot collide.
+
+  ## R: Requirements
+
+  - **should-fix, GR-I-02 (line 57), GR-I-12 (line 67), RT-I-22 (line 177):**
+  three assertions check internal bookkeeping:
+    - "the entry's `sent` holds the request id" (GR-I-02);
+    - "the id is no longer in the entry's `sent`" (GR-I-12);
+    - "the entry is not removed by revoke" (RT-I-22).
+
+    None of them changes anything a caller can see: an id left in `sent` after
+  the request failed only leads to an ignored message or a close that changes
+  nothing, and SOCK-I-06 already covers the sent-set behaviour that matters.
+  Fix: remove these three assertions.
+  - **should-fix, SOCK-I-11 (line 140):** the upper-case variant fixes a choice
+  the scope and plan never made, a case-sensitive `Set` lookup. The daemon
+  echoes the id it got, which is lower case from `randomUUID`. Upper-casing it
+  is safe either way: it is the same row in Postgres, and the connection scope
+  still applies. Fix: drop the upper-case variant here, and keep SOCK-U-01's
+  acceptance by `parseDaemonMessage`.
+  - **nit, RT-U-05 (line 171):** this tests the `Symbol.for` key string. The
+  requirement is that two module copies share one map. Fix: after
+  `vi.resetModules()`, import `runtimes.ts` twice and check that both
+  `runtimeSockets()` return the same `Map`.
+  - **nit, RT-I-22 (line 177):** it also checks the close reason text `'Runtime
+  revoked'`. Assert only the code `4401`, as SOCK-I-17 does for `4409`.
+  - **nit, GR-U-11 (line 51):** this tests the plan's no-query shortcut for an
+  empty list, an optimisation that changes nothing anyone can see. Consider
+  dropping it.
+  - **nit, SOCK-I-04 (line 125):** this tests `ws`'s own `400` for a missing
+  key. Keep only "nothing registered", or drop the case.
+  - **nit, GR-I-09 (line 64):** three non-OPEN states repeat RT-U-06. One state
+  (`CLOSING`) is enough through the handler.
+
+  Your flagged choices:
+  - **GR-I-08, body checked before the Runtime lookup:** fine. It follows the
+  order in plan section 4, step 3 before step 5. The answer reveals nothing, and
+  it costs one cheap case.
+  - **SOCK-U-01:** fine. **SOCK-I-11's upper-case variant:** should-fix, see
+  above.
+  - **GR-I-13/14/18 pass-through mock:** acceptable, with the statement-text
+  match and the reset described under A.
+  - **RT-I-22 vs SOCK-I-18:** should-fix, see L.
+  - **No case for the readyState check at send time:** correct. `ws` already
+  turns that state into a callback error, which GR-I-12 covers.
+
+  3 must-fix, 10 should-fix, 9 nit.
+  ⎿  Resuming agent adb5510
+
+⏺ Agent "Review test case list 88" finished · 5m 14s
+
+⏺ The test case list review found 3 must-fix, 10 should-fix and 9 nits. The
+  test-writer is applying all of them now.
+
+  The must-fixes:
+  - GR-U-12 would already pass against the stubs, so it isn't a real failing
+    test.
+  - SOCK-I-12 can't tell a per-connection implementation from a whole-Runtime
+    one.
+  - GR-I-24 could run the start-up cleanup on the shared test database instead
+    of the throwaway one. That would fail other test files' open requests at
+    random.
+
+  After the fixes, the reviewer will check the list again, and then it comes to
+  you for approval.
+✻ Baked for 15s · done 12:07 AM
+
+› Message from test-writer
+  I applied all 22 review findings (3 must-fix, 10 should-fix, 9 nit) to
+  `/Users/lyk/skill-scope/.feature/88/test-cases.md`, the only file I touched.
+  No test files have been written, so nothing has been run.
+
+  **Must-fix**
+  1. **Old `GR-U-12`, now `GR-U-11`:** the status functions and
+  `failOpenRequestsAtStartup` must now reject with `DATABASE_URL is not set`,
+  not `not implemented`. The old `GR-U-11` (empty `failRequests`) is dropped, so
+  this case moved up a number.
+  2. **`SOCK-I-12`:** reworked as you described. Connection 1's `net.Socket` is
+  held through the `ws` client's `createConnection` option and paused, so A
+  stays `waiting`. Connection 2 takes over and sends `started` for A, which is
+  ignored. A is still `waiting` after the warning, and becomes `failed` /
+  `Runtime disconnected` once connection 1 closes. The
+  reconnect-after-full-close variant is kept only as a note that it does not
+  test the rule.
+  3. **`GR-I-24` setup:** its block is now its own
+  `describe.skipIf(!TEST_DATABASE_URL)`, a sibling of `against Postgres` rather
+  than nested in it. The case first asserts that `SELECT current_database()`
+  answers the throwaway name.
+
+  **Should-fix**
+  4. **`RT-I-22`:** the stub `close` starts a `query('SELECT status, error FROM
+  grading_requests WHERE id = $1')` when it is called, and that query must
+  resolve to `failed` / `Runtime revoked`. Only code `4401` is asserted.
+  `SOCK-I-18` is now only the end-to-end check; the claim that it proves the
+  order is gone.
+  5. **`SOCK-I-13`:** moved to "close, takeover, revoke". It asserts only the
+  final state (A `failed` / `Runtime disconnected`, not `done`) and holds the
+  socket through `createConnection`.
+  6. **New `SOCK-I-23`:** a pass-through `markStarted` rejects once with a
+  sentinel `detail`. Expect one `socket: internal error` log with no sentinel,
+  the socket still open, and a following `failed` for A applied.
+  7. **Waiting on ignored messages:** the conventions now say tests wait with
+  `vi.waitFor` until the warn spy holds the n-th `socket: ignored message` call,
+  then assert the rows.
+  8. **`SOCK-I-19`:** after the close promise resolves, the test calls
+  `vi.useRealTimers()` and then uses `vi.waitFor` for the database.
+  9. **New `SOCK-I-24`:** connection 1 has no request and is paused; connection
+  2 takes over and B is sent on it. After connection 1 closes, B is still
+  `waiting` and the registry still holds connection 2.
+  10. **Pass-through mocks:** a new conventions bullet covers them. The `query`
+  mock in `GR-I-13`/`14`/`18` matches on the statement text (`INSERT INTO
+  grading_requests`, `FROM grading_requests`), and `afterEach` resets each mock
+  with `mockReset()`, as `uploads.test.ts` does.
+  11. **Ping cases:** they advance by the literal `30_000`. A new "Notes for the
+  implementer" bullet says `PING_INTERVAL_MS` is not exported, which differs
+  from plan section 5.
+  12. **Internal bookkeeping:** I removed the assertions about the `sent` set
+  (`GR-I-02`, `GR-I-12`) and about revoke not removing the registry entry
+  (`RT-I-22`).
+  13. **`SOCK-I-11`:** the upper-case uuid variant is gone; `SOCK-U-01` still
+  accepts an upper-case uuid.
+
+  **Nits**
+  - **`SOCK-I-20`/`21`:** they name the barrier: wait for the server's ping,
+  then call the client's `ping()` and await its `pong`. `SOCK-I-20` now runs
+  five ticks, and `SOCK-I-21` says the termination comes at the fifth.
+  - **`SOCK-I-08`:** says `close()`, not `terminate()`.
+  - **`GR-U-02`:** `-0` dropped.
+  - **`RT-U-05`:** now tests that two module copies share one `Map` after
+  `vi.resetModules()`, instead of checking the `Symbol` key.
+  - **`SOCK-I-04`:** keeps only "nothing registered".
+  - **`GR-I-09`:** uses one non-OPEN state, `CLOSING`.
+  - **Implementer note:** the plan's `readyState` check just before the send is
+  redundant with the send callback's error (covered by `GR-I-12`) and may be
+  dropped.
+
+  The case counts are now 11 unit and 24 integration for
+  `grading-requests.test.ts` (plus `GR-CI-01`), 13 and 24 for `socket.test.ts`
+  (plus `SOCK-CI-01`), and 2 and 3 for the `runtimes.test.ts` additions. I kept
+  the existing IDs so the review references still match. That leaves
+  `SOCK-I-23`, `SOCK-I-13` and `SOCK-I-24` grouped with the close and takeover
+  cases, out of number order.
+  ⎿  Resuming agent ab8be16
+
+⏺ Agent "Write test case list 88" finished · 57s
+
+⏺ The test-writer has applied all 22 findings to .feature/88/test-cases.md. The
+  list now has 87 cases plus two CI checks. The reviewer is re-checking the
+  whole file; once it comes back clean, I'll bring the list to you for approval
+  (step 5).
+
+✻ Crunched for 6s · done 12:08 AM
+
+› Message from reviewer
+  I re-reviewed all of `/Users/lyk/skill-scope/.feature/88/test-cases.md`. 21 of
+  the 22 earlier findings are fixed correctly. Of the two new cases, SOCK-I-23
+  is sound; SOCK-I-24 still has a timing gap, the one should-fix below. Four
+  nits remain. I edited no files.
+
+  ## C: Context
+
+  - **nit, line 18 ("Notes for the implementer"):** two choices here differ from
+  the plan the user approved. `PING_INTERVAL_MS` is no longer exported (plan
+  section 5 exports it, and section 7 uses it), and the `readyState` check
+  before the send may be dropped. Fix: name both to the user when they approve
+  the case list, or update `plan.md` sections 5 and 7. Otherwise the implementer
+  reads two different versions.
+
+  ## L: Logic
+
+  - **should-fix, SOCK-I-24 (line 155):** "connection 1 resumes and its close
+  completes; B is still `waiting`" has no step that waits for the close job to
+  finish.
+    - The visible end of the close (the client's `close` event, the `socket:
+  closed` info) happens before the queued close job runs (plan section 5,
+  "Close").
+    - So a wrong implementation that fails every open request of the Runtime on
+  any close can still be running its UPDATE when the test reads B. It would pass
+  most of the time, so the case does not reliably test decision 20.
+    - Fix: add `failRequests: vi.fn(original.failRequests)` to the pass-through
+  `vi.mock('./grading-requests.ts')` (line 12). Then use `vi.waitFor` until it
+  has a call for connection 1, `await` that call's returned promise
+  (`mock.results[i].value`), and only then assert B is `waiting`.
+    - SOCK-I-12, SOCK-I-13 and SOCK-I-17 don't have this problem: they wait for
+  a change to show up (A `failed`) rather than check that nothing changed.
+
+  The earlier fixes check out:
+  - **GR-U-11:** the `DATABASE_URL is not set` rejection is now red against the
+  stubs.
+  - **SOCK-I-12:** with connection 1 paused, A stays `waiting`. An
+  implementation without the per-connection check would make A `running` and
+  fail the case.
+  - **SOCK-I-13:** TCP order makes the final state alone decide the outcome.
+  - **RT-I-22:** the SELECT started inside `close` is deterministic for the
+  right order. The note "SOCK-I-18 checks the same end to end" still says more
+  than SOCK-I-18 proves, but that is harmless.
+  - **Tick counts:** SOCK-I-19 terminates at tick 3. In SOCK-I-21 the pong
+  resets the count at tick 2, ticks 3 and 4 ping, and tick 5 terminates, so "the
+  fifth" is right. SOCK-I-20's barrier is sound: with `autoPong` the pong is
+  written before the `ping` event fires, and the server handles frames in order.
+
+  ## E: Edge cases
+
+  - **nit, SOCK-I-12, SOCK-I-13 and SOCK-I-24 (pausing):** say "paused after the
+  client's `open` event". `ws` attaches its `data` listener when the upgrade
+  completes. A socket paused before the `101` response is read leaves the
+  handshake stuck.
+  - **nit, `afterEach` (line 13):** if a paused-socket case fails partway,
+  connection 1 is still paused. `client.close()` then never gets its reply, and
+  waiting for the registry can hang. Fix: `afterEach` resumes any paused
+  `net.Socket`, or calls `terminate()` on the client.
+  - **nit, SOCK-I-20 and SOCK-I-21 (lines 163–164):** if the server terminates
+  early, the barrier's `ping` never arrives, so the case fails only by test
+  timeout with no useful message. Fix: race each barrier against the client's
+  `close` promise and fail with the close code. In SOCK-I-21, also state that
+  the client is still open after tick 4 (its ping arrives), so "only at the
+  fifth" is asserted rather than implied.
+
+  ## A: Assumptions
+
+  None of the new ones fail. These hold:
+  - `requireUser` queries `FROM users` (`auth.ts:109`), so the text matches
+  `INSERT INTO grading_requests` and `FROM grading_requests` cannot hit it.
+  - `vi.mocked(fn).mockReset()` brings back the pass-through. Vitest 5.1.0
+  restores the `vi.fn(impl)` implementation, and `uploads.test.ts:80` already
+  relies on that.
+  - The sibling `describe` plus the `current_database()` guard keep GR-I-24 off
+  the shared database. The single test runs before the top-level `afterEach`
+  unstubs the env.
+  - After `vi.resetModules()`, RT-U-05's fresh import gets its own copy of
+  `db.ts`, which leaves the pool of later tests alone.
+  - SOCK-I-23: `loggableError` drops `detail`, so the sentinel check holds as
+  long as the made-up error's `message` has no sentinel. A stays in `sent` after
+  the rejected `markStarted`, so the later `failed` is applied.
+  - With fake timers only on `setInterval`/`clearInterval`, the `ws` close
+  timeout and `pg` timers (`setTimeout`) are untouched. The HTTP server's own
+  `connectionsCheckingInterval` uses Node's internal timers, not the faked
+  global ones.
+
+  ## R: Requirements
+
+  clean. The literal `30_000` now covers "ping every 30 seconds". The three
+  implementation-detail assertions and SOCK-I-11's upper-case variant are gone,
+  and no case is redundant.
+
+  0 must-fix, 1 should-fix, 4 nits.
+  ⎿  Resuming agent adb5510
+  ⎿  Resuming agent a4e19b5
+
+⏺ Agent "Review test case list 88" finished · 1m 34s
+
+⏺ The re-review found no must-fix issues, 1 should-fix and 4 nits. All but one
+  of the earlier 22 findings are fixed. SOCK-I-24 still doesn't wait for the
+  close to finish its work, so a wrong implementation could pass it. The
+  test-writer is fixing that and the nits.
+
+  The planner is making two small changes to plan.md so it matches the test
+  list:
+  - PING_INTERVAL_MS stays private: the ping tests use the literal 30 seconds,
+    so the tests check the 30-second rule itself.
+  - The extra readyState check before sending grade is dropped: ws already
+    reports a send on a closed socket as an error.
+
+  The planner also records your login-check.ts approval in the plan. Once both
+  are done, I'll bring you the test case list for approval.
+
+✻ Cooked for 11s · done 12:10 AM
+
+› Message from planner
+  I made all three changes in `/Users/lyk/skill-scope/.feature/88/plan.md`:
+  `PING_INTERVAL_MS` is now private and the ping tests advance by `30_000`, and
+  start step 8 sends without its own state check (the offline check before the
+  insert stays). The refactor commit now always lists `src/login-check.ts` (its
+  two import specifiers only), and open question 1 is marked resolved by
+  decision 22, so the plan has no open questions left.
+
+⏺ The plan is updated: PING_INTERVAL_MS is private, the extra check before
+  sending grade is gone, and your login-check.ts approval is recorded. The plan
+  has no open questions left. I'm still waiting for the test-writer to finish
+  the last test case fixes.
+
+✻ Crunched for 1s · done 12:10 AM
+
+⏺ Agent "Plan issue 88" finished · 12s
+
+› Message from test-writer
+  I applied all 5 re-review findings (1 should-fix, 4 nits) to
+  `/Users/lyk/skill-scope/.feature/88/test-cases.md`, the only file I edited. No
+  case IDs or counts changed.
+
+  - **Should-fix, `SOCK-I-24`:** the pass-through
+  `vi.mock('./grading-requests.ts')` in the conventions now also has
+  `failRequests: vi.fn(original.failRequests)`. The case uses `vi.waitFor` until
+  that mock has a call for connection 1's close (the Runtime id with an empty
+  list). It then awaits that call's returned promise (`mock.results[i].value`)
+  before asserting that B is still `waiting` and the registry still holds
+  connection 2.
+  - **Nit, `SOCK-I-12`/`13`/`24`:** each says the `net.Socket` is paused after
+  the client's `open` event.
+  - **Nit, `afterEach`:** the fake-daemon conventions bullet now says
+  `afterEach` resumes every paused `net.Socket` (or terminates its client), so a
+  failed paused case cannot hang.
+  - **Nit, `SOCK-I-20`/`21`:** each barrier is raced against the client's
+  `close` promise, and the test fails with the close code if the close wins.
+  `SOCK-I-21` reuses the `SOCK-I-20` barrier, so the race applies to it too.
+  `SOCK-I-21` now states the client is still open after the fourth tick, whose
+  ping arrives, and is terminated at the fifth.
+  - **Nit, "Notes for the implementer":** kept unchanged (`PING_INTERVAL_MS` not
+  exported; the `readyState` check before the send may be dropped).
+  ⎿  Resuming agent ab8be16
+
+⏺ Agent "Write test case list 88" finished · 21s
+
+⏺ The test-writer has applied the last five review findings. The reviewer is now
+  checking just those changes to confirm the list is clean. After that, I'll
+  bring the test case list to you for approval.
+
+✻ Crunched for 5s · done 12:11 AM
+
+› Message from reviewer
+  All five changes are fixed correctly. One small wording nit is left, so the
+  list is clean apart from that. I checked only the changed lines in
+  `/Users/lyk/skill-scope/.feature/88/test-cases.md` and the matching parts of
+  `/Users/lyk/skill-scope/.feature/88/plan.md`, and edited nothing.
+
+  - **SOCK-I-24, waiting for the close job (lines 12 and 155): fixed.** The
+  `failRequests` mock now passes calls through to the real function and resets
+  in `afterEach`. The test waits for connection 1's call (the Runtime's id with
+  an empty list) and awaits the promise it returned before it asserts B. A wrong
+  implementation that fails every open request on any close now fails this case
+  every time.
+  - **Pausing after `open` (SOCK-I-12, SOCK-I-13, SOCK-I-24): fixed.** All three
+  say "paused after the client's `open` event", so the handshake can no longer
+  get stuck.
+  - **`afterEach` with a paused socket (line 13): fixed.** It resumes every
+  paused `net.Socket` or terminates its client before it waits on the registry.
+  - **SOCK-I-20 and SOCK-I-21: fixed.** Each wait after a tick now races the
+  client's `close` promise and fails with the close code. SOCK-I-21 now states
+  that the client is still open after tick 4, and the counts still match the
+  plan's rule: open after ticks 3 and 4, terminated at tick 5.
+  - **Implementer notes and plan: consistent.** `plan.md` now has a private
+  `PING_INTERVAL_MS = 30_000` (line 196), step 8 has no extra `readyState` check
+  (line 130), and the ping tests use the literal `30_000` (line 277).
+
+  **Nit, `test-cases.md` line 18:** the heading still says "deviations from the
+  plan that the review asked for", but the plan now says the same thing, so that
+  is no longer true. CLAUDE.md asks for out-of-date text to be rewritten in
+  place. Fix: rename it to "Notes for the implementer", or drop the line, since
+  `plan.md` now carries both points.
+
+  0 must-fix, 0 should-fix, 1 nit.
+
+⏺ Trivial nit; I'll fix the heading myself.
+
+⏺ Bash(sed -n 18p .feature/88/test-cases.md)
+  ⎿  - **Notes for the implementer** (deviations from the plan that the rev
+     iew asked for): `PING_INTERVAL_MS` is not exported from `socket.ts`; t
+     he ping cases advance by the literal `30_000` of web.md 3.2 (a private
+     … +3 lines (ctrl+o to expand)
+
+⏺ Agent "Review test case list 88" finished · 14s
+
+⏺ Bash(sed -i '' '18s/ (deviations from the plan that the review asked for)//;
+      18s/The plan.s `readyState` check right before the send (section 4, step
+      8) is redundant…)
+  ⎿  - **Notes for the implementer**: `PING_INTERVAL_MS` is not exported fr
+     om `socket.ts`; the ping cases advance by the literal `30_000` of web.
+     md 3.2 (a private constant is fine). Start step 8 has no `readyState`
+     … +21 lines (ctrl+o to expand)
+
+⏺ The test case list for #88 is ready for your approval (step 5). The reviewer's
+  last pass found no must-fix or should-fix issues, and I fixed the one
+  leftover wording nit myself.
+
+  The full list is in .feature/88/test-cases.md: 87 cases plus a CI check in
+  each of the two new files. A case is "unit" when it runs without a database,
+  and "integration" when it runs against the test Postgres. The socket cases use
+  a real server on a random port and a fake daemon (ws client).
+
+  grading-requests.test.ts (11 unit, 24 integration)
+  - Options: defaults, minimums, and refusals for null, strings, non-integers,
+    unsafe integers and a bad model. Unknown keys are dropped.
+  - Start: answers 202, and grade holds exactly type, requestId and options.
+    - Refused:
+      - 400 and 413 for a bad body;
+      - 404 for another user's Runtime, an unknown id or a non-uuid id;
+      - 409 runtime_offline;
+      - 409 run_in_progress, with two starts at once letting exactly one
+        through.
+    - A failed send leaves the request failed, never stuck in waiting.
+    - A revoke between lookup and insert answers 404, and a database error
+      answers 500 with nothing leaked to the log.
+  - List: the 20 newest out of 21, only the user's own, runtimeId null after
+    revoke.
+  - Status changes:
+    - A wrong status, another Runtime's request or an unknown id changes
+      nothing.
+    - uploaded leaves out outputs from before the request, from another Runtime,
+      from after done and from another user.
+  - Start-up cleanup: runs on a throwaway database. The test first checks it is
+    connected to that database, and drops it even if the test fails.
+
+  socket.test.ts (13 unit, 24 integration)
+  - Connect:
+    - 401 for an unknown, revoked or malformed token.
+    - The path with a query string still works.
+    - A request that isn't a WebSocket handshake is not registered.
+  - Grading flow: grade, then started, done and failed. uploaded is counted from
+    real uploads.
+  - Ignored messages (each logged once, with no content):
+    - wrong status;
+    - another Runtime's request;
+    - a request sent on an earlier connection;
+    - a message arriving while the old socket is closing after a takeover.
+  - Closed with 4400: bad shapes, invalid JSON, an unknown type, a binary
+    message. Over 64 KB closes with 1009; exactly 64 KB passes.
+  - Close, takeover, revoke:
+    - A close fails only the requests sent on that connection.
+    - A second connection closes the first with 4409.
+    - Revoke closes with 4401 and the request keeps Runtime revoked.
+    - A rejected database job is logged and doesn't block later messages.
+  - Ping with fake timers: terminated on the third tick without a pong. A pong
+    resets the count. A client that answers stays open.
+  - Logs: never hold the token, its hash, the header, the daemon's error text or
+    a raw message.
+
+  runtimes.test.ts (2 unit and 3 integration added)
+  - Two module copies share one socket map.
+  - online comes from the open sockets.
+  - Revoke fails the requests before it closes with 4401; another user's Runtime
+    answers 404 and nothing is closed.
+
+  Refactor commit: no new cases; the existing tests must pass unchanged.
+
+  Once you approve, the next step is writing the test files and stubs. They must
+  all fail for the right reason, then go through a test review and into the
+  test(web) commit.
+
+  Do you approve the test case list in .feature/88/test-cases.md?
+
+✻ Churned for 4h 55m 21s · done 12:11 AM
+
+※ recap: We're building issue #88: the Runtime WebSocket and grading requests. The reviewed test case list is waiting for your approval; once you approve, I'll have the test files and stubs written. (turn off recaps in /config)
+❯ Approved, go ahead with the refactor commit and the failing tests.            
+
+⏺ Bash(echo "23. Test case list approved by the user (step 5)." >>
+      .feature/88/scope.md; docker ps --format '{{.Names}} {{.Ports}}' 2>&1 |
+      head; sed -n '/^## 2\./,/^##…)
+  ⎿  ## 2. Refactor commit: `.js` specifiers and the token lookup
+
+     ### `next/server.js` (decision 17)
+     … +35 lines (ctrl+o to expand)
+
+⏺ Bash(pnpm --filter @skill-scope/web test-db)
+  ⎿  Running in the background (↓ to manage)
+
+⏺ The refactor is small and fully specified; I'll do it myself as the plan's
+  step-2 refactor (no behaviour change, proven by existing tests).
+
+⏺ Bash(cd /Users/lyk/skill-scope/apps/web && grep -n "from 'next/server'"
+      src/server/*.ts src/login-check.ts | grep -v test)
+  ⎿  src/server/auth.ts:6:import type { NextRequest } from 'next/server';
+     src/server/auth.ts:7:import { NextResponse } from 'next/server';
+     src/server/http.ts:2:import type { NextRequest } from 'next/server';
+     … +9 lines (ctrl+o to expand)
+
+⏺ Bash(sed -i '' "s#from 'next/server';#from 'next/server.js';#"
+      src/server/auth.ts src/server/http.ts src/server/runtimes.ts
+      src/server/uploads.ts src/login-check.ts…)
+  ⎿   apps/web/src/login-check.ts     | 4 ++--
+      apps/web/src/server/auth.ts     | 4 ++--
+      apps/web/src/server/http.ts     | 4 ++--
+     … +3 lines (ctrl+o to expand)
+  ⎿  Updated apps/web/src/server/auth.ts +2 -2
+       3  import { compare, hash } from 'bcryptjs';
+       4  import { jwtVerify, SignJWT } from 'jose';
+       5  import type { JWTPayload } from 'jose';
+       6 -import type { NextRequest } from 'next/server';                
+       7 -import { NextResponse } from 'next/server';                    
+       6 +import type { NextRequest } from 'next/server.js';             
+       7 +import { NextResponse } from 'next/server.js';                 
+       8  import type { Credentials, User } from '../api.ts';
+       9  import { LOGIN_COOKIE } from '../login-check.ts';
+      10  import { isUniqueViolation, query } from './db.ts';
+  ⎿  Updated apps/web/src/server/http.ts +2 -2
+      1  // The JSON body reader and error answers shared by the server m
+         odules (docs/tech/web.md 1.2, 1.8).
+      2 -import type { NextRequest } from 'next/server';                 
+      3 -import { NextResponse } from 'next/server';                     
+      2 +import type { NextRequest } from 'next/server.js';              
+      3 +import { NextResponse } from 'next/server.js';                  
+      4  import type { ErrorBody } from '../api.ts';
+      5  import { loggableError } from './db.ts';
+      6 
+  ⎿  Updated apps/web/src/server/runtimes.ts +2 -2
+      1  // Runtimes and their tokens over Postgres (docs/tech/web.md 1.3
+         ).
+      2  import { createHash, randomBytes, randomUUID } from 'node:crypto
+         ';
+      3 -import type { NextRequest } from 'next/server';                 
+      4 -import { NextResponse } from 'next/server';                     
+      3 +import type { NextRequest } from 'next/server.js';              
+      4 +import { NextResponse } from 'next/server.js';                  
+      5  import type { Runtime } from '../api.ts';
+      6  import { requireUser } from './auth.ts';
+      7  import { query } from './db.ts';
+  ⎿  Updated apps/web/src/server/uploads.ts +2 -2
+      1  // Uploads of Grader outputs, the Upload history and the report 
+         over Postgres (docs/tech/web.md 1.5, 1.6).
+      2  import type { GradeOutput } from '@skill-scope/grader';
+      3  import { buildReport } from '@skill-scope/report';
+      4 -import type { NextRequest } from 'next/server';                 
+      5 -import { NextResponse } from 'next/server';                     
+      4 +import type { NextRequest } from 'next/server.js';              
+      5 +import { NextResponse } from 'next/server.js';                  
+      6  import type { Upload, UploadResult } from '../api.ts';
+      7  import { requireUser } from './auth.ts';
+      8  import { isForeignKeyViolation, query } from './db.ts';
+  ⎿  Updated apps/web/src/login-check.ts +2 -2
+      1 -import type { NextRequest } from 'next/server';                 
+      2 -import { NextResponse } from 'next/server';                     
+      1 +import type { NextRequest } from 'next/server.js';              
+      2 +import { NextResponse } from 'next/server.js';                  
+      3 
+      4  export const LOGIN_COOKIE = 'skill_scope_login';
+      5 
+
+⏺ Now the token lookup.
+
+⏺ Update(apps/web/src/server/runtimes.ts)
+  ⎿  Added 21 lines, removed 10 lines
+      128    }
+      129  }
+      130 
+      131 +/**                                                           
+      132 + * The Runtime of an Authorization header value, or undefined 
+          +when it is missing, malformed,                                
+      133 + * unknown or revoked. Warns (never the header, token or hash)
+          + for a malformed, unknown or revoked                          
+      134 + * one; no warning and no query for a missing or empty one. Th
+          +rows on a database error.                                     
+      135 + */                                                           
+      136 +export async function runtimeForAuthorization(                
+      137 +  header: string | null | undefined,                          
+      138 +): Promise<RuntimeAuth | undefined> {                         
+      139 +  if (!header) return undefined;                              
+      140 +  const token = BEARER_RE.exec(header)?.[1];                  
+      141 +  if (token === undefined) return invalidToken();             
+      142 +  const [row] = await query<{ id: string; user_id: string }>( 
+      143 +    'SELECT id, user_id FROM runtimes WHERE token_hash = $1', 
+      144 +    [tokenHash(token)],                                       
+      145 +  );                                                          
+      146 +  if (row === undefined) return invalidToken();               
+      147 +  return { id: row.id, userId: row.user_id };                 
+      148 +}                                                             
+      149 +                                                              
+      150  /** The Runtime of `Authorization: Bearer <token>`, or the 401
+            or 500 to answer. */
+      151  export async function requireRuntime(request: NextRequest): Pr
+           omise<RuntimeAuth | NextResponse> {
+      152    try {
+      134 -    const header = request.headers.get('authorization');      
+      135 -    if (!header) return unauthorized(INVALID_TOKEN);          
+      136 -    const token = BEARER_RE.exec(header)?.[1];                
+      137 -    if (token === undefined) return invalidToken();           
+      138 -    const [row] = await query<{ id: string; user_id: string }>
+          -(                                                             
+      139 -      'SELECT id, user_id FROM runtimes WHERE token_hash = $1'
+          -,                                                             
+      140 -      [tokenHash(token)],                                     
+      141 -    );                                                        
+      142 -    if (row === undefined) return invalidToken();             
+      143 -    return { id: row.id, userId: row.user_id };               
+      153 +    const runtime = await runtimeForAuthorization(request.head
+          +ers.get('authorization'));                                    
+      154 +    return runtime ?? unauthorized(INVALID_TOKEN);            
+      155    } catch (cause) {
+      156      return internalError('runtimes', cause);
+      157    }
+
+⏺ Update(apps/web/src/server/runtimes.ts)
+  ⎿  Added 2 lines, removed 2 lines
+      34  }
+      35 
+      36  // Never logs the header, token or hash.
+      37 -function invalidToken(): NextResponse {                        
+      37 +function invalidToken(): undefined {                           
+      38    console.warn('runtimes: invalid token');
+      39 -  return unauthorized(INVALID_TOKEN);                          
+      39 +  return undefined;                                            
+      40  }
+      41 
+      42  function noSuchRuntime(): NextResponse {
+
+⏺ Bash(cd /Users/lyk/skill-scope && docker ps --format '{{.Names}} {{.Status}}';
+      pnpm typecheck 2>&1 | tail -3 && pnpm lint 2>&1 | tail -3 && pnpm
+      format:check 2>&1 |…)
+  ⎿  skill-scope-test-db Up 25 seconds
+     apps/web typecheck: Done
+     packages/cli typecheck$ tsc --noEmit
+     … +6 lines (ctrl+o to expand)
+
+⏺ Bash(TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm
+      test:unit 2>&1 | grep -E "Test Files|Tests |skipped|FAIL|All files|ERROR"
+      | head -20)
+  ⎿   Test Files  33 passed (33)
+           Tests  861 passed | 2 skipped (863)
+     All files          |   92.52 |    89.43 |    94.2 |   92.94 |
+  ⎿  (timeout 10m)
+
+⏺ Bash(pnpm --filter @skill-scope/web build 2>&1 | tail -6; cd apps/web && node
+      -e "import('./src/server/runtimes.ts').then(m=>console.log('runtimes.ts
+      loads:', typeof…)
+  ⎿  ƒ Proxy (Middleware)
+
+     ○  (Static)   prerendered as static content
+     … +3 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+⏺ All checks pass. Committing the refactor.
+
+⏺ Bash(cd /Users/lyk/skill-scope && git status --short && git add
+      apps/web/src/login-check.ts apps/web/src/server/auth.ts
+      apps/web/src/server/http.ts apps/web/src/serv…)
+  ⎿   M apps/web/src/login-check.ts
+      M apps/web/src/server/auth.ts
+      M apps/web/src/server/http.ts
+     … +11 lines (ctrl+o to expand)
+
+⏺ Now step 6: a new test-writer writes the failing tests and stubs.
+
+⏺ test-writer(Write failing tests 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The refactor commit is in: fdd2dc3 refactor(web): next/server.js specifiers 
+  and header token lookup (#88).
+
+  It changes the next/server imports to next/server.js in four src/server/ files
+  and in src/login-check.ts (only its two import lines). It also moves the
+  token lookup out of requireRuntime into runtimeForAuthorization(header), so
+  the WebSocket upgrade can share it.
+
+  Checks before committing, all passing:
+  - Format, lint and typecheck pass.
+  - pnpm test:unit against the test Postgres: 861 passed, 2 skipped (the CI-only
+    checks), coverage 92.5% of lines. The existing tests are unchanged.
+  - Web build passes.
+  - Plain Node now loads runtimes.ts, which is the import chain that was
+    blocking server.ts.
+
+  A new test-writer is now writing the failing tests and stubs (step 6). Once
+  they are confirmed failing for the right reason, a reviewer checks them before
+  the test(web) commit. The test Postgres keeps running in Docker for the rest
+  of the run.
+
+✻ Brewed for 5m 7s · done 12:30 AM
+
+› Message from test-writer
+  The red step for #88 is done and nothing is committed. All 77 new tests fail
+  because of the stubs' `not implemented`, none for an import, syntax or helper
+  error. All 24 existing `runtimes.test.ts` tests still pass. `pnpm typecheck`,
+  `pnpm lint` and `pnpm format:check` pass.
+
+  One thing to know before committing: in the full-suite run (test DB set, no
+  coverage), five tests outside the new ones also failed. They are timeouts,
+  plus one temp-file error that likely comes from a timeout. All three files
+  pass when run alone (94 passed). B2.1 also times out in a full run that leaves
+  out the two new test files, so it was flaky before this change. The other two
+  only failed with the new files in, so the extra load seems to cause them.
+
+  **Red run** (`TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres`,
+  the three files):
+
+  | File | Failed | Passed | Skipped |
+  | --- | --- | --- | --- |
+  | `grading-requests.test.ts` | 35 (GR-U-01–11, GR-I-01–24) | 0 | 1 (GR-CI-01)
+  |
+  | `socket.test.ts` | 37 (SOCK-U-01–13, SOCK-I-01–24) | 0 | 1 (SOCK-CI-01) |
+  | `runtimes.test.ts` | 5 (RT-U-05, RT-U-06, RT-I-21–23) | 24 (RT-U-01–04,
+  RT-I-01–20) | 0 |
+
+  - **Failure reasons:** 76 tests throw `Error: not implemented` directly.
+  GR-U-11 fails on its assertion: it expects `rejects.toThrow('DATABASE_URL is
+  not set')` and gets `not implemented`.
+  - **Cases that could not be made red:** none.
+  - **Throwaway database:** GR-I-24 ran its create and migrate, and afterwards
+  `pg_database` held no `ss_restart_%` database.
+  - **Full-suite flakes** (outside the new files):
+    - `packages/benchmark/src/set.test.ts` B2.1
+    - `packages/grader/src/claude-cli.test.ts` T5.20
+    - `apps/web/src/server/auth.test.ts` AUTH-U-16, AUTH-U-19 and AUTH-I-16
+
+  **Files**
+  - Dependencies, installed with the given commands: `ws` 8.23.2 in
+  `dependencies` and `@types/ws` 8.18.2 in `devDependencies` of
+  `/Users/lyk/skill-scope/apps/web/package.json`, exact pins, with
+  `/Users/lyk/skill-scope/pnpm-lock.yaml` updated.
+  - `/Users/lyk/skill-scope/apps/web/src/api.ts`: added `GradingOptions`,
+  `GradingRequest`, `ServerMessage` and `DaemonMessage`, as in web.md 3.1 and
+  3.2.
+  - `/Users/lyk/skill-scope/apps/web/src/server/test-db.ts`:
+  `migrate(databaseUrl = testDatabaseUrl())`. The only other caller,
+  `db.test.ts`, still calls it with no argument.
+  - `/Users/lyk/skill-scope/apps/web/src/server/runtimes.ts`: added the
+  `RuntimeSocket` interface and the stubs `runtimeSockets()` and
+  `openSocket(runtimeId)`, which throw. It uses `import type { WebSocket } from
+  'ws'`. `online`, the revoke close and the `noSuchRuntime` export are not done.
+  - `/Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts` (stub):
+  every export of plan section 4, with the plan's signatures. `DoneCounts` is a
+  private alias.
+  - `/Users/lyk/skill-scope/apps/web/src/server/socket.ts` (stub):
+  `runtimeUpgrade(other)` and `parseDaemonMessage(text)`. The `UpgradeListener`
+  type is private, and so is `PING_INTERVAL_MS`: the tests use the literal
+  `30_000`.
+  - `/Users/lyk/skill-scope/apps/web/src/server/grading-requests.test.ts` and
+  `/Users/lyk/skill-scope/apps/web/src/server/socket.test.ts` are new.
+  `/Users/lyk/skill-scope/apps/web/src/server/runtimes.test.ts` only gains
+  tests, helpers and an extra `afterEach`; no existing assertion changed.
+  - `server.ts` was not written.
+
+  **Where I departed from the test case list, for the implementer:**
+  - **GR-I-24 setup:** `vi.stubEnv('DATABASE_URL', …)` and `closeDb()` run in a
+  `beforeEach` of the throwaway block, not in `beforeAll`. The top-level
+  `afterEach` calls `vi.unstubAllEnvs()`, so this is more robust. Create,
+  migrate and the drop in `afterAll`'s `finally` are as specified.
+  - **Waiting on a takeover:** SOCK-I-12, I-13 and I-24 keep connection 1's
+  registry entry and wait until its server-side `socket.readyState` is `CLOSING`
+  (2). This waits for the takeover itself, so it does not depend on the order
+  of the takeover log lines.
+  - **Waiting on a close job:** SOCK-I-08, I-17, I-18 and I-24 wait for the
+  pass-through `failRequests` call for that Runtime and await its promise. The
+  implementation must therefore call `failRequests(runtimeId, [...sent],
+  'Runtime disconnected')` on every close, even when the list is empty.
+  SOCK-I-24 checks exactly `[runtimeId, [], 'Runtime disconnected']`.
+  - **Stub entry `send`:** in the grading-requests stub entries, `send` finds
+  the callback among its arguments, so both `send(text, cb)` and `send(text,
+  opts, cb)` work. It calls the callback with `setImmediate`, as `ws` does.
+  - **Log keys:** SOCK-I-22 allows only these keys in `socket:` and
+  `grading-requests:` info and warn arguments: `userId`, `runtimeId`,
+  `requestId`, `type`, `code`, `count`, each a string or number. `socket: error`
+  is the one exception, since it logs `loggableError`.
+
+⏺ Bash(TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm exec
+      vitest run 2>&1 | grep -E "Test Files|Tests |Duration|✗|×|FAIL" | grep -v
+      "grading-requ…)
+  ⎿       × SOCK-U-01: started with a uuid, lower or upper case, is accepte
+     d 98ms
+          × SOCK-U-02: done with counts of 0, mixed and Number.MAX_SAFE_INT
+     … +23 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+⏺ Agent "Write failing tests 88" finished · 21m 45s
+
+⏺ Bash(O=/private/tmp/claude-501/s/019880709726/scratchpad/vt.json;
+      TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm exec
+      vitest run --reporter=json…)
+  ⎿  { passed: 861, failed: 77 }
+  ⎿  (timeout 10m)
+
+⏺ Full suite rerun: all 861 existing tests pass and exactly the 77 new tests
+  fail. The timeouts the test-writer saw didn't come back, so they were
+  load-related. Starting the test review (step 7).
+
+⏺ reviewer(Review test files 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The failing tests are written, and nothing is committed yet. They are 77 new
+  tests in three files: grading-requests.test.ts, socket.test.ts and new cases
+  in runtimes.test.ts. Each one fails only because the code behind it is still a
+  stub that throws not implemented.
+
+  I reran the whole suite myself against the test Postgres: all 861 existing
+  tests pass, and exactly the 77 new ones fail. The test-writer's own full run
+  had a few timeouts in unrelated files. They didn't happen in my run, and those
+  files passed when run alone, so they came from load on the machine, not from
+  this change.
+
+  Format, lint and typecheck pass. ws 8.23.2 and @types/ws 8.18.2 are pinned and
+  in the lockfile.
+
+  A reviewer is now checking the test files (step 7). In particular, it is
+  judging four places where the tests are stricter than the plan:
+  - Start-up cleanup test: it sets the throwaway database's address before each
+    test instead of once at the start.
+  - Takeover tests: they wait until the old connection's server-side socket is
+    closing, not for a log line.
+  - Close handling: every close must call failRequests, even when the connection
+    sent no requests.
+  - Log check: only a fixed set of keys is allowed in the socket and grading log
+    lines.
+
+  After review fixes, I'll make the test(web) commit.
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/package.json
+       - apps/web/src/api.ts
+       - apps/web/src/server/grading-requests.test.ts
+       - apps/web/src/server/grading-requests.ts
+       - apps/web/src/server/runtimes.test.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/socket.test.ts
+       - apps/web/src/server/socket.ts
+       - apps/web/src/server/test-db.ts
+       - pnpm-lock.yaml
+     Docs:
+       (none)
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ The docs don't match the uncommitted tests and stubs yet, which is on purpose:
+  the plan puts every web.md change in the feat(web) commit, where the code it
+  describes is written. That includes the api.ts types in 3.1 and the
+  migrate(databaseUrl) mention in 4.1 and 5.
+
+✻ Worked for 4m 33s · done 12:57 AM
+
+› Message from reviewer
+  ## Test review: issue #88 (step 7)
+
+  I found 1 must-fix, 2 should-fix and 2 nits. The must-fix: SOCK-I-09 fails for
+  an implementation that follows plan section 5.
+
+  **Red evidence.** I ran the three files against the test Postgres. Exactly the
+  77 new tests fail:
+  - 76 fail with `Error: not implemented`.
+  - 1 fails inside GR-U-11's loop: "expected … 'DATABASE_URL is not set' but got
+  'not implemented'".
+  - No test fails for any other reason.
+  - No `ss_restart_%` database was left behind (checked `pg_database` after the
+  run).
+
+  `pnpm lint`, `pnpm typecheck` and `prettier --check apps/web/src
+  apps/web/package.json` all pass.
+
+  **Stubs.** They match the planned signatures:
+  - `grading-requests.ts`: every export of plan section 4.
+  - `socket.ts`: `runtimeUpgrade` and `parseDaemonMessage`.
+  - `runtimes.ts`: `RuntimeSocket`, `runtimeSockets` and `openSocket`, with `ws`
+  imported as a type only.
+  - `api.ts`: the four types, word for word as in `docs/tech/web.md` 3.1/3.2.
+  - `test-db.ts`: `migrate(databaseUrl = testDatabaseUrl())`.
+  - Lockfile: adds only `ws@8.23.2` (no dependencies) and `@types/ws@8.18.2`.
+
+  **Every case ID from `test-cases.md` is present:**
+  - `grading-requests.test.ts`: GR-U-01–11, GR-I-01–24 and GR-CI-01.
+  - `socket.test.ts`: SOCK-U-01–13, SOCK-I-01–24 and SOCK-CI-01.
+  - `runtimes.test.ts`: RT-U-05/06 and RT-I-21–23.
+
+  ## C: Context
+  Clean.
+  - Imports name `.ts` files, and type-only imports use `import type`.
+  - `noUncheckedIndexedAccess` is handled (`?.[0]`, `?? -1`).
+  - Glossary terms are used.
+  - Test data is made up and holds no Session content. Tokens are random.
+  - Doc edits are planned for the feat commit (plan section 9), so the test
+  commit not touching `web.md` is consistent with the plan.
+
+  ## L: Logic
+  - **must-fix: `apps/web/src/server/socket.test.ts:854-859` (SOCK-I-09)
+  contradicts plan section 5.**
+    - The plan says: "`done` → `markDone`; false → ignored; **either way
+  `entry.sent.delete`**".
+    - So in a plan-conformant implementation, the first `done` while `waiting`
+  (line 854) removes the id from `sent`.
+    - The `started` at line 858 is then ignored as "not sent on this
+  connection", and `waitForRow(requestId, { status: 'running' })` at line 859
+  times out.
+    - Hidden behind this is a real plan defect. After an ignored `done` while
+  `waiting`, the id is no longer in `sent`, so the close never fails the
+  request. It stays `waiting` and blocks the Runtime with `409 run_in_progress`
+  until a revoke or a restart. That goes against decision 5's "never stuck in
+  waiting" and the close rule of web.md 1.4.
+    - **Fix, preferred:** amend plan section 5 so that `done` and `failed`
+  remove the id from `sent` only when `markDone`/`markFailed` answers `true`.
+  Then the test stays as written. This changes the approved plan, so it needs
+  the user's approval. Consider also adding one case: "a close after an ignored
+  `done` while `waiting` fails the request with `Runtime disconnected`".
+    - **Fix, if the plan stays:** split SOCK-I-09. Send `done` while `waiting`
+  on its own Runtime and connection, and assert only that it is ignored and the
+  row is unchanged. Use a second Runtime for `started` → `started` again
+  (ignored) → `done` → the three late messages.
+  - **should-fix: `socket.test.ts:840` (SOCK-I-08) requires a `failRequests`
+  call with an empty list.**
+    - After `done`, `sent` is empty. `closeHandled(runtime.id)` waits for a
+  `failRequests(runtimeId, [], …)` call.
+    - An equally correct implementation that skips the close job when `sent` is
+  empty times out here. The list case asks only that "the request ends `done`".
+    - **Fix:** replace line 840 with `await waitForRow(request.id, { status:
+  'done', error: null })`. An implementation that runs the close job first never
+  reaches `done` and still fails.
+
+  ## E: Edge cases
+  - **should-fix: `socket.test.ts:1287-1299` (SOCK-I-22) is stricter than its
+  case on logged counts.**
+    - The allowlist `['userId','runtimeId','requestId','type','code','count']`
+  and the rule that every value is a string or number reject a log such as `{
+  runtimeId, requestId, counts: { graded, skipped, failed } }`.
+    - The case explicitly allows "ids, counts, codes and types".
+    - **Fix:** allow the key `counts` when its value is an object whose values
+  are all numbers. Keep the string/number rule for the other keys.
+  - **nit: `socket.test.ts:438-450`, afterEach.** It waits only until the
+  Runtime's *current* registry entry is gone.
+    - After a takeover (SOCK-I-12, 13, 17, 24, 22), the old connection's
+  server-side close can run after the test ends. Its `socket: closed` info and
+  its close job can then land in the next test's spies.
+    - It is harmless today: only SOCK-I-01 asserts exact info counts, and it
+  runs first. It is still a leak.
+    - **Fix:** in `connect`, record each server-side entry (`registryEntry`
+  right after `open`). In afterEach, also `vi.waitFor` until every recorded
+  entry's `socket.readyState === WebSocket.CLOSED`.
+
+  Determinism otherwise holds:
+  - Fake timers appear only in SOCK-I-19–21 and fake only
+  `setInterval`/`clearInterval`. The ws close timer, pg and `vi.waitFor` keep
+  real timers.
+  - Ticks use the literal `30_000`.
+  - The ping/pong barriers are raced against `closed`.
+  - Ignored messages wait for the n-th warning before asserting rows.
+  - Paused sockets are resumed in afterEach. Clients are terminated and their
+  close awaited.
+  - Unit servers are closed in afterEach and the shared server in afterAll.
+  - Env stubs are undone by `vi.unstubAllEnvs()`.
+  - Registry entries in the GR and RT tests are removed in afterEach, with a
+  guard for the throwing stub.
+  - The pass-through mocks are reset with `mockReset`.
+  - The throwaway database is created from random hex, checked with
+  `current_database()`, and dropped in a `finally` with `WITH (FORCE)`. Its pool
+  is closed first. The shared database is never named in a DROP.
+
+  ## A: Assumptions
+  Findings:
+  - **nit: `socket.test.ts:1159` (SOCK-I-24).**
+  `registryEntry(runtime.id)?.sent.has(request.id)` checks the content of
+  `sent`. The case asks only that "the registry still holds connection 2".
+    - **Fix:** capture `const secondEntry = registryEntry(runtime.id)` after the
+  second `connect`. Assert
+  `expect(registryEntry(runtime.id)).toBe(secondEntry)` and
+  `.not.toBe(firstEntry)`.
+
+  Assumptions checked that hold:
+  - I probed ws 8.23.2 in the scratchpad. A held `createConnection` socket (with
+  `path: undefined`) can be paused after `open`. Server-side `close(4409)` sets
+  `readyState` to CLOSING (2) synchronously. The server still emits `message`
+  while CLOSING, so SOCK-I-13 really tests the readyState check. Resuming
+  completes the close with 4409 on both sides.
+  - The `handleUpgrade` callback runs synchronously with writing the 101
+  response. So the registry entry exists when the client sees `open`, and
+  `registryEntry` and `started` can be used right after `connect`. A real daemon
+  sending right after `open` needs the same.
+  - ws `maxPayload` 65,536 accepts exactly 65,536 bytes and closes 65,537 with
+  1009 (SOCK-I-15).
+  - ws itself answers a valid token with no `Sec-WebSocket-Key` with `HTTP/1.1
+  400` (SOCK-I-04).
+  - Node's HTTP parser trims an all-space header to `''` (SOCK-U-10).
+  - Vitest 5.1.0: `mockReset` restores the pass-through implementation, and
+  `restoreAllMocks` touches only `spyOn` spies.
+  - `db.ts` throws `DATABASE_URL is not set` (GR-U-11, SOCK-U-12).
+  - `readJsonObject` messages name `body` and `1 MB` (GR-I-04).
+  - `UUID_RE` in `http.ts` is case-insensitive (SOCK-U-01 upper case).
+  - Postgres orders uuids the same way as sorting lowercase uuid strings
+  (GR-I-15 ties).
+  - `storeUploads` accepts the skipped-output shape used in SOCK-I-06 (same as
+  `uploads.test.ts`).
+  - The stub `send` finds the callback in any argument position, so it does not
+  pin the shape of the `send` call.
+
+  My verdict on the four departures:
+  1. **GR-I-24 `stubEnv` in beforeEach:** accepted and better than the list. The
+  root afterEach's `vi.unstubAllEnvs()` would undo a beforeAll stub. The
+  `closeDb()` in beforeEach makes the pool point at the throwaway database.
+  2. **Waiting on connection 1's server-side CLOSING through its registry
+  entry:** accepted. It is the observable meaning of "connection 2 took over" in
+  the list, it reads the plan's exported `RuntimeSocket`, and it is
+  deterministic (probed).
+  3. **`failRequests(runtimeId, [...sent], 'Runtime disconnected')` on every
+  close, even with an empty list:** accepted for SOCK-I-24. The approved list
+  names "the Runtime's id with an empty list", the plan defines that call, and
+  there is no other observable signal that the close job finished. Not accepted
+  for SOCK-I-08, where it is not needed (should-fix above). SOCK-I-17 and
+  SOCK-I-18 use it with a non-empty `sent`, which the plan requires anyway.
+  4. **SOCK-I-22's allowed log keys:** accepted except for the missing `counts`
+  (should-fix above).
+
+  ## R: Requirements
+  Clean apart from the findings above. Each test asserts what its case says.
+  Items that must be refused or ignored are present:
+  - another user's Runtime
+  - wrong-status messages
+  - another Runtime's request
+  - an earlier connection's request
+  - bad shapes
+  - binary frames
+  - wrong, revoked and malformed tokens
+  - a second connection
+  - two starts at once
+  - unknown keys in options
+
+  No test is green against the stubs.
+
+  1 must-fix, 2 should-fix, 2 nits.
+
+  Files reviewed:
+  - /Users/lyk/skill-scope/apps/web/src/server/socket.test.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/grading-requests.test.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/runtimes.test.ts
+  - /Users/lyk/skill-scope/.feature/88/plan.md (section 5, the "Message" bullet,
+  for the must-fix)
+
+⏺ The test review found 1 must-fix, 2 should-fix and 2 nits. The must-fix
+  exposed a gap in the approved plan, and fixing it means changing the plan, so
+  it needs your decision.
+
+  The gap: in plan section 5, a done or failed message removes the request from
+  the connection's list of sent requests even when the server ignored it. Take a
+  done that arrives while the request is still waiting:
+  1. The server ignores it, as it should.
+  2. The request is no longer on the connection's list, so a later disconnect
+     won't fail it.
+  3. It stays waiting, and every new start on that Runtime answers 409 
+     run_in_progress until you revoke the Runtime or restart the server.
+
+  That breaks the "never stuck in waiting" rule. SOCK-I-09 is written for the
+  safe behaviour, so it would fail against the plan as written.
+
+⏺ Answered Claude's questions:
+  ⎿  · Issue #88: in the approved plan, an ignored 'done' or 'failed' message 
+     (e.g. 'done' while the request is still waiting) still removes the request 
+     from the connection's list of sent requests, so a later disconnect no 
+     longer fails it and it stays 'waiting', blocking the Runtime with 409 
+     run_in_progress. How should the plan change? → Remove only when applied 
+     (Recommended)
+
+⏺ Agent "Review test files 88" finished · 7m 39s
+
+⏺ Bash(echo "24. **Sent list** (user, step 7): \`done\` and \`failed\` remove
+      the request from the connection's sent list only when the status change
+      was applied (\`ma…)
+  ⎿  (No output)
+  ⎿  Resuming agent a4e19b5
+  ⎿  Resuming agent aa23a5b
+
+⏺ Your answer is recorded as scope decision 24. A done or failed message now
+  takes the request off the connection's list only when the server actually
+  applied it. So a request that received an ignored done is still failed when
+  the connection closes.
+
+  Two updates are running in parallel:
+  - Plan: the planner is changing section 5 to match.
+  - Tests: the test-writer is applying all five review findings and adding
+    SOCK-I-25: a close after an ignored done while the request is waiting fails
+    it with Runtime disconnected.
+
+  When both are done, the reviewer re-checks the tests. If they come back clean,
+  I'll make the test(web) commit.
+
+✻ Churned for 20s · done 1:16 AM
+
+› Message from planner
+  Updated `/Users/lyk/skill-scope/.feature/88/plan.md` for decision 24: in
+  section 5, `done`/`failed` now remove the id from `entry.sent` only when
+  `markDone`/`markFailed` answer true, and section 7 has the new case "a close
+  after an ignored `done` while `waiting` fails the request with `Runtime
+  disconnected`".
+
+⏺ The plan now matches decision 24. I'm still waiting for the test-writer's
+  fixes and the new SOCK-I-25 case.
+
+✻ Churned for 2s · done 1:16 AM
+
+⏺ Agent "Plan issue 88" finished · 6s
+
+› Message from test-writer
+  I applied all five review findings. All 78 new tests are still red for the
+  right reason, and `pnpm typecheck`, `pnpm lint` and `pnpm format:check` pass.
+  I changed only `/Users/lyk/skill-scope/apps/web/src/server/socket.test.ts` and
+  `/Users/lyk/skill-scope/.feature/88/test-cases.md`.
+
+  **Changes**
+  - **Must-fix, SOCK-I-25 (new):** the daemon sends `done` while the request is
+  `waiting`. The test waits for the ignored-message warning and checks the
+  request is still `waiting`. Then the client closes, and the test expects
+  `failed` with `Runtime disconnected` and `finished_at` set. SOCK-I-09 is
+  unchanged. I added SOCK-I-25 to `test-cases.md` with a reference to scope
+  decision 24, and changed the socket integration count there to 25.
+  - **SOCK-I-08:** the `closeHandled` wait is replaced by `await
+  waitForRow(request.id, { status: 'done', error: null })`, so it no longer
+  needs a `failRequests` call with an empty list.
+  - **SOCK-I-22:** the key `counts` is now allowed when its value is an object
+  whose values are all numbers. Every other key still has to be a string or
+  number.
+  - **`afterEach` nit:** `connect` records the server-side registry entry right
+  after `open`. `afterEach` also waits until every recorded entry's
+  `socket.readyState` is `WebSocket.CLOSED`, so an old socket closing after a
+  takeover cannot leak into the next test.
+  - **SOCK-I-24 nit:** it no longer checks `sent`. It captures `secondEntry`
+  after the second connect and asserts that `registryEntry(runtime.id)` is
+  `secondEntry` and not `firstEntry`. It still checks the old connection's
+  `failRequests` call `[runtime.id, [], 'Runtime disconnected']`, as the test
+  case says.
+
+  **Red run** (test DB set, the three files)
+
+  | File | Failed | Passed | Skipped |
+  | --- | --- | --- | --- |
+  | `grading-requests.test.ts` | 35 | 0 | 1 (CI guard) |
+  | `socket.test.ts` | 38 (now includes SOCK-I-25) | 0 | 1 (CI guard) |
+  | `runtimes.test.ts` | 5 | 24 (the existing tests) | 0 |
+
+  77 tests fail with `Error: not implemented`. GR-U-11 fails on its assertion:
+  it expects the database error and gets `not implemented`. Nothing fails for an
+  import, syntax or helper error.
+
+  **Still true from the first report:** in a full-suite run, a few existing
+  tests in `set.test.ts`, `claude-cli.test.ts` and `auth.test.ts` time out under
+  load. They pass when run alone, and B2.1 fails under load even without the
+  new files.
+
+  Nothing is committed.
+  ⎿  Resuming agent ad800b5
+
+⏺ Agent "Write failing tests 88" finished · 3m 12s
+
+⏺ The test fixes are in, including SOCK-I-25. All 78 new tests still fail only
+  because the code is still a stub, and typecheck, lint and format pass.
+
+  The reviewer is checking the changed tests again. If it comes back clean, I'll
+  make the test(web) commit.
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/package.json
+       - apps/web/src/api.ts
+       - apps/web/src/server/grading-requests.test.ts
+       - apps/web/src/server/grading-requests.ts
+       - apps/web/src/server/runtimes.test.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/socket.test.ts
+       - apps/web/src/server/socket.ts
+       - apps/web/src/server/test-db.ts
+       - pnpm-lock.yaml
+     Docs:
+       (none)
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ The docs are still out of step on purpose. These changes are only tests and
+  stubs, and the plan puts every docs/tech/web.md update in the feat(web)
+  commit, together with the code it describes.
+
+✻ Brewed for 7s · done 1:19 AM
+
+› Message from reviewer
+  ## Re-review: issue #88 test fixes (step 7)
+
+  The tests are clean: all 5 findings are fixed, and the socket test file is
+  still red only on `not implemented`. Nothing new came up.
+
+  **Red run.** I ran `socket.test.ts` against the test Postgres:
+  - 38 failed: 13 unit and 25 integration tests, all with `Error: not
+  implemented`.
+  - 1 skipped: SOCK-CI-01, which runs only when `CI` is set.
+  - No failure for any other reason.
+
+  `pnpm lint`, the `apps/web` typecheck and `prettier --check` on the file all
+  pass.
+
+  ## How each finding was fixed
+  1. **Must-fix, SOCK-I-09 against the plan.**
+     - Scope decision 24 is recorded.
+     - Plan section 5 now says `done` and `failed` remove the id from
+  `entry.sent` only when the status change was applied (lines 216–217). So
+  SOCK-I-09 at `socket.test.ts:876-` is consistent with the plan as written.
+     - The new SOCK-I-25 is at `socket.test.ts:851-868`, and its case is in
+  `test-cases.md:134`. It sends `done` while the request is `waiting`, waits for
+  the 1st ignore warning and checks the row is still `waiting`. Then it closes
+  the client and waits for `failed` / `Runtime disconnected` with `finished_at`.
+     - It is red against the stub for the right reason. An implementation
+  following the updated plan passes it; one that drops the id on an ignored
+  message fails it.
+     - The counts table now says 25 integration tests.
+  2. **Should-fix, SOCK-I-08 (`socket.test.ts:848`).** It now waits for the row
+  with `waitForRow(request.id, { status: 'done', error: null })`. It no longer
+  depends on a `failRequests` call with an empty list.
+  3. **Should-fix, SOCK-I-22 (`socket.test.ts:1326-1334`).** A `counts` key is
+  now allowed when its value is a non-null object of numbers. Every other key
+  still has to be on the allowlist and hold a string or a number.
+  4. **Nit, afterEach (`socket.test.ts:431-458`, recorded at 627-628).**
+     - Each connection's server-side registry entry is recorded right after
+  `open`.
+     - afterEach then waits until every recorded entry's socket is CLOSED. That
+  includes the old socket left over from a takeover.
+     - ws sets CLOSED and emits `close` in the same step, so the close handler's
+  log has run before the next test starts.
+  5. **Nit, SOCK-I-24 (`socket.test.ts:1178, 1187-1189`).** It captures
+  `secondEntry` and checks that the registry holds exactly that entry, not
+  `firstEntry`. It no longer reads the content of `sent`.
+
+  ## Still accepted as before
+  SOCK-I-24 still waits for a `failRequests` call with an empty list. The
+  approved case names that call, and there is no other signal that the close job
+  finished.
+
+  ## Clean
+  0 must-fix, 0 should-fix, 0 nits.
+
+  Files: /Users/lyk/skill-scope/apps/web/src/server/socket.test.ts,
+  /Users/lyk/skill-scope/.feature/88/test-cases.md,
+  /Users/lyk/skill-scope/.feature/88/plan.md,
+  /Users/lyk/skill-scope/.feature/88/scope.md
+
+⏺ Clean. Committing the test commit.
+
+⏺ Bash(git status --short && pnpm format:check 2>&1 | tail -1 && git add
+      apps/web/package.json pnpm-lock.yaml apps/web/src/api.ts
+      apps/web/src/server/test-db.ts apps/w…)
+  ⎿   M apps/web/package.json
+      M apps/web/src/api.ts
+      M apps/web/src/server/runtimes.test.ts
+     … +20 lines (ctrl+o to expand)
+
+⏺ Agent "Review test files 88" finished · 1m 25s
+
+⏺ The refactor commit and the failing-test commit are both on
+  feat/88-websocket-grading. Nothing is pushed.
+
+  - fdd2dc3 refactor(web): next/server.js specifiers and header token lookup 
+    (#88)
+    - Switches the next/server imports to next/server.js in src/server/ and, as
+      you allowed, in src/login-check.ts.
+    - Moves the token lookup into runtimeForAuthorization(header).
+    - With the test Postgres, all 861 existing tests pass unchanged. Format,
+      lint, typecheck and the web build pass, and plain Node now loads the
+      server modules.
+  - 96ca7f6 test(web): failing tests for runtime WebSocket and grading (#88)
+    - 78 new tests across grading-requests.test.ts, socket.test.ts and
+      runtimes.test.ts.
+    - Every one fails only because the code behind it is still a stub that
+      throws not implemented.
+    - The commit also adds ws 8.23.2 and @types/ws 8.18.2, the new api.ts types,
+      and the optional databaseUrl on migrate().
+    - The test review is clean after two rounds.
+
+  One change to the approved plan: the test review found a gap, and you approved
+  the fix as decision 24. A done or failed that the server ignores no longer
+  takes the request off the connection's list, so a later disconnect still fails
+  it. SOCK-I-25 covers this.
+
+  Timeouts under load: in some full-suite runs, a few existing tests in
+  set.test.ts, claude-cli.test.ts and auth.test.ts time out. They pass when run
+  alone. In my own full run all 861 existing tests passed, so I'm treating these
+  as load-related, not caused by this change.
+
+  The test Postgres is still running in Docker; I'll keep it up for the
+  implementation.
+
+  The next step is step 8: an implementer writes the code until the tests pass,
+  then a code review and a security review run, and the feat(web) commit with
+  the web.md updates follows.
+
+  Shall I start the implementation (step 8)?
+✻ Cogitated for 58m 0s · done 1:22 AM
+
+❯ Yes, start step 8.                                                            
+
+⏺ implementer(Implement issue 88)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Step 8 has started. An implementer is:
+  - writing grading-requests.ts, socket.ts, the Runtime socket map and revoke
+    close in runtimes.ts, and the new server.ts;
+  - updating docs/tech/web.md as the plan lists;
+  - running the Definition of Done checks;
+  - starting server.ts once by hand to show it runs.
+
+  Once it reports, a code reviewer and a security reviewer check the change, and
+  then I'll make the feat(web) commit.
+
+✻ Worked for 10s · done 1:23 AM
+
+› Message from implementer
+  ## Step 8 (Implement) report for #88: runtime WebSocket and grading requests
+
+  The implementation is done and every committed test passes against the test
+  Postgres without any test being changed. All Definition of Done checks are
+  green. Nothing is committed.
+
+  One thing needs your attention: the first hand run of `server.ts` crashed, so
+  it no longer matches plan section 6. The `src/server/` modules are now loaded
+  with a dynamic import after `app.prepare()` (choice 1 below).
+
+  ### Files changed
+  - `/Users/lyk/skill-scope/apps/web/src/server/runtimes.ts`
+    - `runtimeSockets()`: one `Map` on `globalThis` under
+  `Symbol.for('skill-scope.runtime-sockets')`, created with `??=`.
+    - `openSocket()`: returns the entry only when its `readyState ===
+  socket.OPEN`.
+    - `noSuchRuntime` is now exported.
+    - `toRuntime` sets `online: openSocket(id) !== undefined`, and the old
+  "online stays false" comment is gone.
+    - `revokeRuntime`: after the statement that fails the requests, it runs
+  `runtimeSockets().get(id)?.socket.close(4401, 'Runtime revoked')`.
+  - `/Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts`
+    - `readGradingOptions`, `startGradingRequest` and `listGradingRequests`
+  follow plan section 4 step by step.
+    - The status changes `markStarted`, `markDone`, `markFailed`, `failRequests`
+  and `failOpenRequestsAtStartup` use the plan's SQL.
+    - `uploaded` counts the outputs between the request's `created_at` and
+  `now()`.
+    - `failRequests` with an empty list runs no query.
+  - `/Users/lyk/skill-scope/apps/web/src/server/socket.ts`
+    - `runtimeUpgrade` and `parseDaemonMessage`.
+    - The private `connect` handles takeover, the per-connection queue, ping and
+  pong, messages and close.
+    - Decision 24: `done` and `failed` remove the id from the sent list only
+  when the change was applied.
+  - `/Users/lyk/skill-scope/apps/web/server.ts` (new).
+  - `/Users/lyk/skill-scope/docs/tech/web.md`
+
+  ### Choices the plan left open, or where I changed it
+  1. **`server.ts` loads the `src/server/` modules with `await import(...)`
+  after `app.prepare()`.**
+     - The first hand run crashed with `Invariant: AsyncLocalStorage accessed in
+  runtime where it is not available`.
+     - Cause: the package root `next` does not set
+  `globalThis.AsyncLocalStorage`; Next's server code (`next-server.js`, loaded
+  during `prepare()`) does. The static imports loaded `next/server.js` first,
+  and it created fake AsyncLocalStorage instances.
+     - The other fix would be a deep import of
+  `next/dist/server/node-environment.js`, which ties us to Next internals.
+  Dynamic imports avoid that.
+     - The 4.1 `server.ts` row in `web.md` now says this.
+  2. **The bare `401` and `500` on the upgrade** are sent with
+  `socket.end(response)` and then `destroy()` on `finish`, as ws's own
+  `abortHandshake` does. Plain `write` + `destroy` could drop the answer. If the
+  socket is no longer writable, it is only destroyed.
+  3. A binary message closes with `4400` without logging `socket: bad message`;
+  text cases do log it, as the plan says.
+  4. A message that arrives while the server-side socket is not `OPEN` is
+  dropped with no warning.
+  5. The `send` callback error is checked for truthiness (`cause ?? undefined`),
+  so a `null` from the stream callback is not read as a failure.
+
+  ### Check results
+  - `pnpm format:check`: passed
+  - `pnpm lint`: passed
+  - `pnpm typecheck`: passed in all 8 packages
+  - `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm
+  test:unit`: 35 files, 939 passed, 4 skipped (the skips were not checked; I
+  take them to be the CI-guard cases).
+    - Coverage across all files: 93.12% statements, 90.16% branches, 95.03%
+  functions, 93.5% lines.
+    - The `apps/web/src/server/` files alone: 222 passed, 4 skipped.
+  - `pnpm --filter @skill-scope/web build`: passed
+  - `pnpm audit --audit-level high`: exit 0, with 1 low and 2 moderate findings
+  and no high or critical.
+  - Security checklist reviewed:
+    - `grade` holds only `type`, `requestId` and the checked `options`.
+    - All SQL is parameterized.
+    - Every start and list is scoped by user, and every status change by
+  Runtime, connection and status. Another user's Runtime answers `404`.
+    - Logs hold only ids, counts, codes and types; `socket: error` logs
+  `loggableError` of ws errors, which hold no message content.
+    - No dependency changed in this step.
+  - Benchmark: not relevant, because nothing touches the Session Reader or the
+  Grader.
+
+  ### Hand run of `server.ts`
+  I ran `node server.ts` from `apps/web` with `PORT=3100`, the test
+  `DATABASE_URL` and a random `AUTH_SECRET` made by `openssl rand` inline (never
+  printed), in the background (pid 63129).
+  - `GET /login` answered `200`.
+  - An upgrade to `/api/runtime/socket` with a malformed token, and one with a
+  well-formed unknown token, each answered `HTTP/1.1 401 Unauthorized`
+  (`Connection: close`, `Content-Length: 0`).
+  - The log showed `grading-requests: failed at start-up { count: 225 }`,
+  followed by two `runtimes: invalid token` warnings. The 225 are `waiting`
+  requests the test runs left in the shared test database.
+  - I stopped only pid 63129 with `kill`; it has exited and port 3100 is free.
+  - The first attempt (pid 62648) crashed at start-up with the AsyncLocalStorage
+  error in choice 1 and exited on its own.
+
+  ### Doc changes (`docs/tech/web.md`, for the PR body)
+  - **1.2, first bullet:** adds "starting a grading request (1.4)" to the bodies
+  that must be sent as JSON.
+  - **1.3:**
+    - `online` "is `false` until the Runtime WebSocket exists" becomes "is
+  `true` while the Runtime's WebSocket is open (3.2)".
+    - The last bullet adds "The older connection's close never takes the newer
+  one offline."
+  - **1.4:**
+    - The options paragraph adds the body rule (JSON-only, 1 MB), defaults for
+  absent fields, `400` naming the field for `null`, a string, a non-integer or
+  an unsafe integer, and that unknown keys are ignored and only the four fields
+  are stored.
+    - The starting bullet now covers the login, the `404` cases (a non-uuid id
+  without a query), `202 { request }` with the request `waiting`, the unique
+  index letting one of two starts win, and a failed send becoming `failed` /
+  `Runtime disconnected`.
+    - New bullet: `GET /api/grading-requests` answers the 20 newest, by creation
+  time then id, both descending.
+    - New bullet: the status changes, each one conditional update that counts
+  only for a request sent on that connection, and no server timeout.
+    - `counts.uploaded` is now "the outputs that Runtime uploaded between the
+  request's creation and `done`, by Postgres time".
+    - `error` adds: from the daemon it is 1–200 characters with no NUL, stored
+  as given.
+    - The close bullet now says "a request sent on it", and the start-up cleanup
+  happens "before it listens".
+  - **1.8, close codes:** `4400` is now "a binary message, or one that is not
+  valid JSON, has an unknown `type` or a bad shape (3.2)".
+  - **3.1, last paragraph:** `api.ts` "holds them all, `ErrorBody` … and the
+  messages of 3.2 (`ServerMessage`, `DaemonMessage`)".
+  - **3.2:**
+    - Intro: any query string; the token rule of 1.3; a bare `401`, or a bare
+  `500` on a database error; other paths go to Next.js; a connection that
+  answered neither of the last two pings is terminated at the next one; text
+  messages of at most 64 KB (larger closes with `1009`); arrival order; messages
+  that arrive while closing are ignored.
+    - The `uploaded` bullet now counts from the request's creation.
+    - New shape bullet, including the `4400` rule.
+    - The ignore bullet now reads "not sent on this connection … logged as a
+  warning without its content".
+    - New bullet on takeover `4409`, a close failing the requests sent on that
+  connection, and revoke `4401`.
+  - **4.1 rows:**
+    - `server.ts`: the start-up cleanup, run with `node server.ts`, no script,
+  the `next/server.js` specifier, and the import after `prepare()`.
+    - `runtimes.ts`: the shared token lookup and the registry on `globalThis`.
+    - `grading-requests.ts`: adds start (sends `grade`) and list.
+    - `socket.ts`: the upgrade, takeover, ping, messages and failing requests on
+  close.
+    - `test-db.ts`: migrations "also into a throwaway database".
+  - **5, unit row:** the "Later: option checks … status changes" sentence is
+  replaced by the unit coverage that now exists.
+  - **5, integration row:** the "Later: … WebSocket with a fake daemon …; two
+  starts at once" part is replaced by the grading-request and WebSocket
+  integration coverage. "Later: each route handler of 3.1 against a test
+  Postgres, logged out" stays.
+  - No other doc needed a change. I searched `docs/`, `.claude/`, `CLAUDE.md`,
+  `GLOSSARY.md` and the archify diagrams for the old wording; the
+  runtime-sequence diagram's "Runtime shows online" is still true.
+
+⏺ The implementation is done and all checks pass, so I'm starting the code
+  review and the security review in parallel.
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ reviewer (Code review issue 88)
+   └ security-reviewer (Security review issue 88)
+
+⏺ Agent "Implement issue 88" finished · 17m 49s
+
+⏺ The implementation is done and every committed test passes without any test
+  being changed. Nothing is committed yet.
+
+  Checks (all pass):
+  - Format, lint and typecheck pass.
+  - With the test Postgres, 939 tests pass and 4 are skipped. The skips should
+    be the four CI-only checks, two of them new; that isn't confirmed yet.
+  - Coverage is 93.5% of lines.
+  - The web build passes.
+  - pnpm audit shows no high or critical issues: 1 low and 2 moderate.
+
+  Hand run of server.ts: it now runs under plain Node.
+  - /login answered 200.
+  - An upgrade with a bad token or an unknown token answered 401.
+  - The start-up cleanup logged 225 requests marked failed. Those were waiting
+    requests the test runs had left in the shared test database.
+  - The process is stopped.
+
+  One change from the plan: the first hand run crashed (AsyncLocalStorage 
+  accessed in runtime where it is not available). Loading next/server.js before
+  Next has set up its server environment breaks it. server.ts now loads the
+  src/server/ modules with a dynamic import() after app.prepare(). The other way
+  out was a deep import from Next's internal dist/ files, which would tie us to
+  Next internals. The server.ts row in web.md 4.1 says this.
+
+  The implementer also made four smaller choices the plan left open, which the
+  reviewers will judge:
+  - The bare 401 and 500 on the upgrade are sent with end() before the socket
+    closes, so the answer isn't dropped.
+  - A binary message closes with 4400 without a log line.
+  - A message that arrives while the socket is closing is dropped without a
+    warning.
+  - failRequests with an empty list runs no query.
+
+  web.md is updated in 1.2, 1.3, 1.4, 1.8, 3.1, 3.2, 4.1 and 5, as the plan
+  listed. I have the full list for the PR body.
+
+  The code review and the security review are running in parallel now. When both
+  are clean, I'll make the feat(web) commit.
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/server.ts
+       - apps/web/src/server/grading-requests.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/socket.ts
+     Docs:
+       - docs/tech/web.md
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ I haven't checked yet that docs/tech/web.md matches the new code: that check
+  is part of the code review now running, and I'll fix any mismatch it finds
+  before the feat(web) commit.
+
+✻ Churned for 27s · done 1:41 AM
+
+› Message from security-reviewer
+  Security review of #88 (branch `feat/88-websocket-grading` compared with
+  `main`: commits fdd2dc3 and 96ca7f6, plus the uncommitted `server.ts`,
+  `socket.ts`, `grading-requests.ts`, `runtimes.ts` and `docs/tech/web.md`). I
+  changed no files.
+
+  Nothing is must-fix. There is 1 should-fix and 4 nits.
+
+  ## Findings
+
+  **1. should-fix: `/Users/lyk/skill-scope/apps/web/server.ts:5`. Checklist A02
+  (Security Misconfiguration).**
+  - **Problem:** `dev: process.env.NODE_ENV !== 'production'` makes dev mode the
+  default. If `server.ts` is started on the VPS without `NODE_ENV=production`,
+  Next.js runs in dev mode and sets `NODE_ENV=development`. Two things then
+  happen:
+    - The mock API is live. Its gate is `inProduction()` in
+  `/Users/lyk/skill-scope/apps/web/src/mock/auth.ts:42-44`, so the committed
+  test accounts work as real logins, which is exactly what security.md A02
+  forbids.
+    - Dev error overlays, stack traces, source maps and hot-reload endpoints are
+  exposed.
+  - **Fix:** default to production and make dev opt-in, e.g. `dev:
+  process.env.NODE_ENV === 'development'` or an explicit `--dev` argument. No
+  script runs `server.ts` yet (`dev` and E2E use `next dev`), so nothing else
+  changes. Optionally add a line to web.md 4.1.
+
+  **2. nit: `/Users/lyk/skill-scope/apps/web/src/server/socket.ts:50-59`.
+  Checklist A10 (Mishandling of Exceptional Conditions).**
+  - **Problem:** `.then(onOk, onErr)` does not catch a throw inside `onOk`
+  (`refuse`, `wss.handleUpgrade`, `connect`). That would be an unhandled
+  rejection, which ends the Node 22 process. I found no path in ws 8.23.2 that
+  throws there today, so this is defence in depth.
+  - **Fix:** `.then(onOk).catch((cause) => { internal(cause); socket.destroy();
+  })`, keeping the 500 branch for lookup errors.
+
+  **3. nit: `/Users/lyk/skill-scope/apps/web/server.ts:13` (`void handle(...)`)
+  and `/Users/lyk/skill-scope/apps/web/src/server/socket.ts:45` (`void
+  other(...)`). Checklist A10.**
+  - **Problem:** a rejected promise from Next's request or upgrade handler would
+  be unhandled and crash the server. Next usually catches its own errors.
+  - **Fix:** add a `.catch` that logs with `loggableError` and ends the response
+  or destroys the socket.
+
+  **4. nit: `/Users/lyk/skill-scope/apps/web/src/server/socket.ts:139-142,
+  157-167, 126`. Checklist A10 (resource exhaustion).**
+  - **Problem:** the per-connection queue has no limit, and every ignored
+  message logs a warning. A daemon with a valid token can flood the server:
+    - Many `started` messages for unknown ids cost no query but one log line
+  each.
+    - Many messages for a sent id each run a query, so the queue grows in
+  memory.
+
+    It needs a valid token, and the queue and log lines hold no content.
+  - **Fix:** count the pending jobs (or ignored messages) per connection and
+  close with `4400` (or a new code) above a small limit, e.g. 100 pending.
+
+  **5. nit: `/Users/lyk/skill-scope/apps/web/src/server/socket.ts:41-60`.
+  Checklist A07 (Authentication Failures) and A10.**
+  - **Problem:** every unauthenticated upgrade with a well-formed `Bearer ssr_…`
+  header costs one SHA-256 and one Postgres query, with no per-IP or global
+  limit. This is the same as the existing missing login rate limit (security.md
+  A07, known limitations).
+  - **Fix:** none needed now. Record it with the rate limiting in #60 (Caddy),
+  or add the upgrade to the existing known-limitations sentence.
+
+  ## Verified, no finding
+
+  - **A01 Broken Access Control:**
+    - Start checks the login, then the uuid (no query for a non-uuid), then the
+  body, then `runtimes WHERE id AND user_id`. Another user's Runtime gets `404`
+  plus a warning that logs only `userId`. A foreign-key violation (Runtime
+  revoked during the start) also gets `404`.
+    - List is scoped by `user_id`.
+    - `markStarted`, `markDone` and `markFailed` are each one conditional UPDATE
+  on id, `runtime_id` and status. They run only when the id is in that
+  connection's `entry.sent`, so messages for another Runtime's or another
+  connection's request are ignored and logged without content.
+    - `failRequests` is limited to the listed ids and the Runtime. The
+  `uploaded` subquery is limited to the Runtime.
+  - **A02 cross-site WebSocket hijacking:** auth uses only the `Authorization`
+  bearer header, which a browser cannot set on a WebSocket, and cookies are not
+  used. So a missing Origin check is not exploitable.
+  - **A03 Software Supply Chain Failures:**
+    - `ws` 8.23.2 and `@types/ws` 8.18.2 are exact pins and match `npm view …
+  dist-tags.latest`.
+    - The lockfile adds only those two (`ws` has no dependencies, and its
+  optional peers are not installed).
+    - `pnpm audit --audit-level high` reports 1 low and 2 moderate, with no high
+  or critical.
+  - **A04 Cryptographic Failures:** the token lookup is unchanged. Only the
+  SHA-256 is queried, and the token is never logged.
+  - **A05 Injection:**
+    - All SQL is parameterized; `COLUMNS` is a constant.
+    - The throwaway database name is `ss_restart_` plus random hex, quoted and
+  never built from input (`grading-requests.test.ts:1190,1202,1216`).
+    - Daemon `error` text is 1–200 characters with no NUL, stored as a parameter
+  and never interpreted. web.md says it is rendered as plain text.
+  - **A06 Insecure Design:**
+    - `grade` holds only `type`, `requestId` and `options`. The options are
+  rebuilt from the four checked fields, and `MODEL_RE` blocks a leading `-` and
+  path or shell characters.
+    - The server sends no other message type.
+  - **A07 Authentication Failures:**
+    - The upgrade only happens at the exact path and uses
+  `runtimeForAuthorization` with the same `BEARER_RE`.
+    - A missing, malformed, unknown or revoked token gets a bare `401` and the
+  socket is destroyed. A database error gets a bare `500`.
+    - Revoke deletes the row first, then closes with `4401`.
+    - The revoke-during-lookup window you accepted (decision 21) has no impact I
+  can find: start needs the Runtime's row (`404`), requests have `runtime_id`
+  set to NULL so updates match nothing, and `listRuntimes` reads the database.
+  - **A08 Software or Data Integrity Failures:**
+    - `parseDaemonMessage` requires exact keys at both levels (`__proto__`
+  refused, because `JSON.parse` makes it an own key), a uuid `requestId`, and
+  counts that are safe integers ≥ 0.
+    - Binary messages close with `4400`.
+    - `maxPayload` is 64 KB (ws counts across fragments), permessage-deflate is
+  off by default on the server, and invalid UTF-8 closes with `1007`.
+  - **A09 Security Logging and Alerting Failures:**
+    - Logs hold only ids, the message type, the close code, counts and
+  `loggableError` (no pg `detail`).
+    - The token, hash, header, daemon error text and message content are never
+  logged.
+    - Unknown-Runtime starts and invalid tokens are logged.
+  - **A10 Mishandling of Exceptional Conditions:**
+    - Every handler has error and close listeners. Queue jobs are caught, so a
+  failure blocks no later job.
+    - The ping interval is cleared on close. Two missed pongs lead to
+  `terminate()`.
+    - A failed send marks the request `failed`, so it is never stuck. A takeover
+  never removes the newer entry.
+    - A database error at start-up stops the process before it listens.
+  - **Dynamic import in `server.ts`:** it imports only fixed local module paths
+  after `prepare()`, so no input reaches it.
+  - **Tests:** no hard-coded tokens, keys or Session content.
+
+  ## Checklist (`docs/dev/security.md`)
+
+  - [pass] No code path uploads raw Session content, code, tokens or model keys.
+  Server-to-daemon traffic is only `grade` with checked options.
+  - [pass] Server queries are scoped by user, and the new endpoints and
+  WebSocket messages check authorization (login and user on start and list;
+  token on the upgrade; Runtime, connection and status on every message).
+  - [pass] All SQL is parameterized (the throwaway database name is random hex
+  and test-only), and there is no shell interpolation.
+  - [pass] No secrets or Session content in logs, errors, tests or fixtures.
+  - [pass] New dependencies are pinned to their latest stable release, and `pnpm
+  audit --audit-level high` is clean.
+  - [fail until finding 1 is fixed] A02 safe defaults: `server.ts` runs Next.js
+  in dev mode unless `NODE_ENV=production`, which also turns on the mock with
+  its default credentials.
+
+  Files reviewed:
+  - /Users/lyk/skill-scope/apps/web/server.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/socket.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/runtimes.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/test-db.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/grading-requests.test.ts
+  - /Users/lyk/skill-scope/apps/web/src/mock/auth.ts
+  - /Users/lyk/skill-scope/apps/web/package.json
+  - /Users/lyk/skill-scope/pnpm-lock.yaml
+  - /Users/lyk/skill-scope/docs/tech/web.md
+
+⏺ The security review found nothing must-fix: 1 should-fix and 4 nits.
+
+  The should-fix: server.ts starts Next.js in dev mode unless
+  NODE_ENV=production is set. If someone started it on the server without that
+  variable, the mock API would be live and its committed test accounts would
+  work as real logins. The fix is to make production the default and dev opt-in.
+  No script runs server.ts yet, so nothing else changes.
+
+  The nits:
+  - Stray rejections: two kinds of unhandled promise rejection would crash the
+    server; both get catch-all handlers.
+  - Message flooding: a daemon with a valid token could flood a connection with
+    messages, because the queue has no limit. Capping it would be new behaviour.
+  - Upgrade rate limit: unauthenticated upgrades have no rate limit, the same
+    known gap as the login.
+
+  The security checklist otherwise passes: access control, parameterized SQL,
+  grade holding only the checked options, no secrets or message content in logs,
+  and ws pinned with pnpm audit clean.
+
+  I'm waiting for the code review. Then the implementer fixes both reviews'
+  findings in one pass, and I'll bring you the nits that are your call.
+
+✻ Crunched for 5s · done 1:43 AM
+
+⏺ Agent "Security review issue 88" finished · 1m 42s
+
+› Message from reviewer
+  ## Step 8 code review, issue #88 (uncommitted implementation on
+  feat/88-websocket-grading)
+
+  I found no must-fix or should-fix problems, only three nits. All five
+  deliberate changes from the plan hold up.
+
+  **Checks I ran:**
+  - `pnpm lint`, `pnpm typecheck` and `pnpm format:check` pass.
+  - `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm
+  test:unit`: 35 files, 939 tests passed. The 4 skipped are the `*-CI-01`
+  checks, which only run in CI.
+  - Coverage: 93% lines and 90% branches overall; `socket.ts` 98%, `runtimes.ts`
+  94%.
+  - `git diff 96ca7f6 -- '*.test.ts'` is empty, so no test changed.
+  `package.json`, the lockfile, `api.ts` and `test-db.ts` are also unchanged
+  since 96ca7f6.
+
+  **The five changes from the plan:**
+  1. **Dynamic `await import()` in `server.ts`.** Justified, and I checked the
+  cause. With plain Node, `await import('next/server.js')` loads, but
+  `globalThis.AsyncLocalStorage` is still `undefined` afterwards. Next's
+  `app-render/async-local-storage.js` then keeps a fake instance that throws
+  "AsyncLocalStorage accessed in runtime where it is not available" when it is
+  used. Loading the modules after `prepare()` is the fix that does not reach
+  into Next internals, and the `server.ts` row in web.md 4.1 explains it.
+  2. **Bare 401/500 sent with `socket.end(...)`, destroyed on `finish`.** Better
+  than the plan's write-then-destroy, which can throw the 401 away before it is
+  sent. It matches web.md 3.2 ("a bare `401` and closes the socket").
+  3. **Binary message closes with 4400 and no `socket: bad message` log.** This
+  is what plan section 5 says, so it is not really a departure. See the nit
+  under C.
+  4. **A message that arrives while the server-side socket is not OPEN is
+  dropped without a warning.** Matches plan section 5 and web.md 3.2 ("messages
+  that arrive while the connection is closing are ignored"). Decision 7's
+  logging covers a different case: wrong status or another connection's request.
+  Acceptable.
+  5. **Send callback error checked by truthiness.** Fine: ws calls back with
+  nothing or an `Error`. `failRequests` with an empty list running no query is
+  in the plan (section 4).
+
+  ## C: Context
+  - nit, `apps/web/src/server/socket.ts:160-163`: a binary message is the only
+  refusal with no log. The `if (!isBinary)` branch adds a condition just to stay
+  quiet, while A09 asks for failures to be logged. Fix: drop the condition so
+  every 4400 logs `socket: bad message` with `{ runtimeId }`. No test asserts
+  that binary is silent; SOCK-I-14 checks the log only for text cases.
+  - Otherwise clean:
+    - `.ts` and `import type` imports, `next/server.js` specifiers only in
+  `src/server/`.
+    - `ws` is imported as a value only in `socket.ts`, which only `server.ts`
+  loads, so route handlers never bundle it.
+    - Reuses `requireUser`, `runtimeForAuthorization`, `readJsonObject`,
+  `error`/`badRequest`/`internalError`/`UUID_RE`,
+  `isUniqueViolation`/`isForeignKeyViolation`/`loggableError`.
+    - Glossary terms are used throughout.
+  - Docs:
+    - Every web.md edit matches the code: 1.2, 1.3, 1.4, 1.8, 3.1, 3.2, 4.1 rows
+  and 5 rows.
+    - I spot-checked the 5 rows' claims against the tests (fresh module copy,
+  status changes rejecting with the database error); they exist.
+    - The old wording ("misses two pongs", "between `started`", "stored for this
+  request", "`online` is `false` until") is gone from `docs/`, `.claude/` and
+  GLOSSARY.
+    - The 1.10 sentence "Until the real server exists, these routes are mocked"
+  is still true, because the routes are not wired yet.
+
+  ## L: Logic
+  - nit, `apps/web/src/server/grading-requests.ts:135-139`: `grading-requests:
+  started` is logged even when the send failed and the request answered is
+  already `failed`. That makes the A09 log misleading. Fix: log `started` only
+  when the send succeeded, or add `status: row.status` to the log.
+  - Otherwise clean, and I traced each of these:
+    - **Option checks:** match `packages/cli/src/args.ts` (`toInteger` with min
+  1/0/1, defaults 7/30/20, safe integers) plus `MODEL_RE`. Absent is checked
+  with `Object.hasOwn`, and the messages never echo the value.
+    - **409 `run_in_progress`:** comes from the unique violation of the insert,
+  so two starts at once leave exactly one winner. A foreign-key violation
+  (Runtime revoked after the lookup) answers 404.
+    - **`uploaded` window:** `uploaded_at >= grading_requests.created_at AND <=
+  now()`, scoped by `runtime_id`, in the same statement as the change to `done`.
+    - **Status changes:** each is one conditional `UPDATE` scoped by id, Runtime
+  and status, and `markX` answers true only when a row changed.
+    - **Queue:** `queue = queue.then(job).catch(internal)`, so jobs run in order
+  and a failing job blocks nothing. The close job runs after the message jobs
+  already queued, so a `done` that arrives before a close is applied first.
+    - **Decision 24:** `done`/`failed` leave the sent list only when applied.
+    - **Takeover:** the new entry is set before the old socket is closed with
+  4409. The old socket's close removes the registry entry only if it is still
+  its own (`sockets.get(id) === entry`), and fails only its own sent requests.
+    - **Ping:** missed 0, then 1, then 2, then `terminate` at the third tick; a
+  pong resets the count.
+    - **Revoke:** closes with 4401 after the statement that already failed the
+  requests and set `runtime_id` to NULL, so the close job finds nothing.
+    - **Start-up cleanup:** runs before `listen`.
+
+  ## E: Edge cases
+  - nit, `apps/web/src/server/grading-requests.ts:128-129`: after a failed send,
+  `entry.sent.delete(row.id)` runs before `failRequests`. If `failRequests`
+  then throws (database error), the request stays `waiting`. It is no longer in
+  the sent list, so the socket's close will not fail it either. The Runtime then
+  answers `409 run_in_progress` until it is revoked or the server restarts.
+  Fix: drop the `delete` (the close's `failRequests` is idempotent through its
+  status filter), or move it after `failRequests`.
+  - Clean on the races I traced:
+    - **Takeover or close between `openSocket` and send:** the send to a CLOSING
+  or CLOSED socket calls back with an error, and the request is failed and
+  re-read.
+    - **Close after a successful send:** the id is in the sent list, so the
+  close fails it.
+    - **Revoke before the insert:** answers 404 from the foreign-key violation.
+    - **Revoke after the insert:** the request stays `Runtime revoked`;
+  `failRequests` matches nothing and the re-read shows it.
+    - **Peer leaves during the token lookup:** the `error` listener on the raw
+  socket handles it, and ws's `completeUpgrade` destroys a socket that is not
+  readable or writable.
+    - **Payloads:** over 64 KB closes with 1009; a valid token with no WebSocket
+  key gets 400 from ws; `__proto__` and extra keys are refused by
+  `hasExactKeys`.
+
+  ## A: Assumptions
+  None of the author's assumptions fail. Assumptions checked that hold:
+  - `next/server.js` loaded before `prepare()` leaves fake AsyncLocalStorage
+  instances. Verified: `globalThis.AsyncLocalStorage` is undefined after the
+  import, and `async-local-storage.js:31` holds the error text.
+  - ws `send` and `ping` on a socket that is not OPEN call back with an error
+  instead of throwing (only CONNECTING throws, and the registry never holds a
+  CONNECTING socket).
+  - ws emits `message` while CLOSING, so the `readyState` check is meaningful.
+  - `server.ts` and the route handlers run in one process, so the `Symbol.for`
+  registry on `globalThis` is shared. A unit test covers a fresh module copy.
+  - `grade_outputs` has `runtime_id` and `uploaded_at`, set at insert
+  (migration, `uploads.ts:244`), so the `uploaded` count is valid.
+  - Revoke deletes the row with `ON DELETE SET NULL`, so the close job after
+  4401 matches nothing.
+  - `loggableError` logs only name, code, message and stack. The daemon's error
+  text never reaches a SQL error (`requestId` is checked as a uuid, and the
+  error goes into a text column as a parameter), and ws error messages hold no
+  content.
+  - Next's `getUpgradeHandler()` returns an async `(req, socket, head)` handler,
+  which is what `runtimeUpgrade(other)` expects.
+  - The daemon awaits its uploads before it sends `done`, so READ COMMITTED
+  visibility in `markDone` counts all of them (web.md 1.4 describes this order).
+
+  ## R: Requirements
+  Clean. Every acceptance criterion of #88 and decisions 1–24 are implemented:
+  - Option checks, start (202, 409 `runtime_offline`, 409 `run_in_progress`,
+  404), list of the 20 newest, status changes, start-up cleanup.
+  - Upgrade 401/500, `online` from the open sockets, 4409 takeover, ping and
+  close on missed pongs, 4400 on bad messages, `Runtime disconnected` on close,
+  revoke 4401.
+  - `server.ts` with no script added.
+  - A06: `grade` holds only `type`, `requestId` and the checked options.
+
+  Nothing beyond scope: no route handlers, no migration, no changes to `app/**`
+  or `src/mock/**`. Route functions take a `NextRequest` and answer a
+  `NextResponse`, wrapped in `internalError`, so the route handlers stay thin.
+  `server.ts` holds no logic of its own.
+
+  Files reviewed:
+  - /Users/lyk/skill-scope/apps/web/server.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/socket.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/runtimes.ts
+  - /Users/lyk/skill-scope/docs/tech/web.md
+
+  0 must-fix, 0 should-fix, 3 nits.
+
+⏺ Both reviews are done, with no must-fix issues. I'm sending the implementer
+  the security should-fix and the five small fixes, and holding back the two
+  items that would add new behaviour or new docs.
+  ⎿  Resuming agent a73b718
+
+⏺ Agent "Code review issue 88" finished · 7m 58s
+
+⏺ Both reviews are back with no must-fix issues. The code review found 3 nits
+  and confirmed:
+  - all 939 tests pass and no test changed since the test commit;
+  - every web.md edit matches the code;
+  - the implementer's five departures from the plan hold up.
+
+  The implementer is now applying six fixes:
+  - Security should-fix: server.ts runs in production mode unless
+    NODE_ENV=development is set, so the mock logins can't be live on a server by
+    accident.
+  - Catch-all handlers: the three places where a stray rejection could crash the
+    server get one.
+  - Binary messages: a binary message that closes with 4400 is now logged like
+    the other bad messages.
+  - "started" log: it's written only when grade was really sent.
+  - Failed send: after a failed send, the request stays on the connection's list
+    until it is marked failed. A database error at that moment can no longer
+    leave it stuck in waiting.
+
+  I held back two security nits that are your decision. Each would add new
+  behaviour or new docs, so by the project's KISS/YAGNI rule I'd leave both out
+  of #88:
+  - Message flooding: a daemon with a valid token can flood its connection with
+    messages, because the queue has no limit. Fixing it means adding a cap that
+    closes the connection above, say, 100 pending messages. My recommendation is
+    to skip it: it needs a valid token, and the log lines hold no content.
+  - Upgrade rate limit: unauthenticated socket upgrades have no rate limit,
+    which is the same known gap as the login. My recommendation is to cover it
+    with the login rate limiting at deployment (#60), not in #88.
+
+  After the fixes, the checks and a second hand run, the reviewers re-check and
+  I'll make the feat(web) commit.
+
+  Shall I leave both items out of #88?
+
+✻ Brewed for 16s · done 1:49 AM
+
+› Message from implementer
+  ## Review fixes for #88: report
+
+  I applied all six review items without changing any test. Every Definition of
+  Done check passes, though `pnpm test:unit` only passed with `--maxWorkers=2`
+  (details below). The hand run works in production mode. Nothing is committed.
+
+  ### What changed
+  1. **Security should-fix (A02)**, `/Users/lyk/skill-scope/apps/web/server.ts`:
+  `dev: process.env.NODE_ENV === 'development'`, so production is now the
+  default.
+     - The 4.1 `server.ts` row in `docs/tech/web.md` gains, after "(Node strips
+  the types);": "it serves the `next build` output, and runs Next.js in dev mode
+  only with `NODE_ENV=development`;".
+  2. **Upgrade promise**,
+  `/Users/lyk/skill-scope/apps/web/src/server/socket.ts`: the token lookup keeps
+  its `.then(onOk, onLookupError)`, and the lookup-error branch still logs and
+  answers the bare `500`. A trailing `.catch` now logs `socket: internal error`
+  and destroys the socket, so a throw in the success path cannot become an
+  unhandled rejection.
+  3. **Unhandled `void` calls**:
+     - In `socket.ts`, other paths call `Promise.resolve().then(() =>
+  other(...)).catch(...)`, which logs `socket: internal error` with
+  `loggableError` and destroys the socket. This also catches a synchronous
+  throw, at the cost of calling `other` one microtask later.
+     - In `server.ts`, `handle(...).catch(...)` logs the fixed message `server:
+  internal error` with `loggableError`, sets status 500 if headers were not sent
+  yet, and ends the response. For this, `loggableError` is imported from
+  `db.ts` after `prepare()`, like the other `src/server/` modules.
+  4. **Bad-message log**: every `4400`, including a binary message, now logs
+  `socket: bad message` with `{ runtimeId }`. That key is in SOCK-I-22's allowed
+  list.
+  5. **Start log**,
+  `/Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts`:
+  `grading-requests: started` is logged only when the send succeeded. A failed
+  send logs nothing.
+  6. **Failed send**: the `entry.sent.delete` before `failRequests` is gone, so
+  the id stays in the sent list. If `failRequests` fails on a database error,
+  the socket's close still fails the request. If it succeeds, the later close
+  finds the request already `failed` and changes nothing.
+
+  ### Checks
+  - `pnpm format:check`, `pnpm lint`, `pnpm typecheck` (8 of 8 packages): pass.
+  - `pnpm audit --audit-level high`: exit 0, with 1 low and 2 moderate findings
+  and no high or critical.
+  - `pnpm --filter @skill-scope/web build`: pass.
+  - `TEST_DATABASE_URL=... pnpm test:unit`:
+    - **Full suite, default workers:** failed twice. Two or three bcrypt tests
+  in `auth.test.ts` (AUTH-U-16, AUTH-U-19, AUTH-I-04) timed out at 5000 ms,
+  while the machine's load average was about 125.
+    - **Cause:** the load came from other processes (the Docker VM, Chrome), not
+  from anything of mine. `auth.test.ts`, which this change does not touch,
+  passes on its own (56 passed, 1 skipped).
+    - **Rerun:** `pnpm test:unit --maxWorkers=2` passed: 35 files, 939 passed, 4
+  skipped. Coverage was 92.88% statements, 90.14% branches, 94.3% functions and
+  93.29% lines.
+    - **For you:** if you want the exact command green, rerun it when the
+  machine is less loaded.
+  - Security checklist reviewed again: no new upload path, SQL or log fields;
+  the new log lines hold only fixed messages and `loggableError`.
+
+  ### Hand run (production)
+  - Built first, then started `node server.ts` from `apps/web` with `NODE_ENV`
+  unset, `PORT=3100`, the test `DATABASE_URL` and a random `AUTH_SECRET` made
+  inline and never printed (pid 66972).
+  - `/login` answered `200`.
+  - A bad-token upgrade to `/api/runtime/socket` answered `HTTP/1.1 401
+  Unauthorized`.
+  - The log showed `grading-requests: failed at start-up { count: 99 }`,
+  followed by `runtimes: invalid token`.
+  - As an extra check, the mock `POST /api/auth/login` answered `404`, which
+  confirms production mode.
+  - I stopped only pid 66972 with `kill`, and it has exited.
+
+  ### Files changed in this round
+  - `/Users/lyk/skill-scope/apps/web/server.ts`
+  - `/Users/lyk/skill-scope/apps/web/src/server/socket.ts`
+  - `/Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts`
+  - `/Users/lyk/skill-scope/docs/tech/web.md` (the 4.1 `server.ts` row only)
+  ⎿  Resuming agent ae47582
+  ⎿  Resuming agent af4d6ad
+
+⏺ Bash(uptime; TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres
+      pnpm test:unit 2>&1 | grep -E "Test Files|Tests |All files|FAIL|×" | head
+      -15)
+  ⎿  Running in the background (↓ to manage)
+  ⎿  (timeout 10m)
+
+⏺ Agent "Implement issue 88" finished · 11m 23s
+
+› Message from security-reviewer
+  The three fixes are correct and introduce nothing new, so the checklist now
+  passes in full. Nits 4 (queue limit) and 5 (upgrade rate limit) are still open
+  with the user. I read the files again and changed nothing.
+
+  ## The applied fixes
+
+  **Should-fix 1 (A02): resolved.**
+  - `/Users/lyk/skill-scope/apps/web/server.ts:6` now reads `dev:
+  process.env.NODE_ENV === 'development'`, so dev mode is opt-in and everything
+  else serves the `next build` output.
+  - The mock's `inProduction()` check
+  (`/Users/lyk/skill-scope/apps/web/src/mock/auth.ts:42-44`) is compiled into
+  the production build as `'production'`. Its routes therefore answer 404 even
+  if `NODE_ENV` is unset when `server.ts` starts, which matches the
+  implementer's hand run.
+  - The `server.ts` row at `/Users/lyk/skill-scope/docs/tech/web.md:290` now
+  says dev mode needs `NODE_ENV=development`. It is consistent with 1.10
+  (web.md:150).
+
+  **Nit 2 (A10): resolved.** In
+  `/Users/lyk/skill-scope/apps/web/src/server/socket.ts:56-71` the trailing
+  `.catch` comes after `.then(onOk, onErr)`. A throw in `refuse`,
+  `handleUpgrade` or `connect` is now logged through `internal` (`loggableError`
+  only: no token, hash or header) and the socket is destroyed. The 401 and 500
+  answers are unchanged.
+
+  **Nit 3 (A10): resolved.**
+  - `/Users/lyk/skill-scope/apps/web/server.ts:15-21`: a rejection from Next's
+  request handler is logged with `loggableError`. The server then answers 500 if
+  headers have not been sent, and ends the response.
+  - `/Users/lyk/skill-scope/apps/web/src/server/socket.ts:44-50`: Next's upgrade
+  handler runs through `Promise.resolve().then(...)`, so both a synchronous
+  throw and a rejection are caught. The error is logged and the socket
+  destroyed.
+  - Importing `loggableError` dynamically after `prepare()` loads only a fixed
+  local path, so it adds no risk.
+
+  **`grading-requests.ts`:** same length, the same parameterized queries and the
+  same logs (ids and counts only) as in the first review. No new finding.
+
+  ## Checklist (`docs/dev/security.md`)
+
+  - [pass] No code path uploads raw Session content, code, tokens or model keys.
+  The only message the server sends is `grade`, with checked options.
+  - [pass] Server queries are scoped by user, and the new endpoints and
+  WebSocket messages check authorization. Start and list check the login and the
+  user. The upgrade checks the token. Each daemon message is checked against
+  its Runtime, its connection and the request's status.
+  - [pass] All SQL is parameterized; the throwaway test database name is random
+  hex, used only in tests. There is no shell interpolation.
+  - [pass] No secrets or Session content in logs, errors, tests or fixtures. The
+  new error logs use `loggableError` only.
+  - [pass] New dependencies are pinned to their latest stable release (`ws`
+  8.23.2, `@types/ws` 8.18.2), and `pnpm audit --audit-level high` is clean (1
+  low, 2 moderate).
+  - [pass] A02 safe defaults: `server.ts` runs dev mode only with
+  `NODE_ENV=development`, so the mock and its test accounts stay off by default.
+⏺ Agent "Security review issue 88" finished · 22s
+
+⏺ The security re-review is clean, and every security checklist item passes. I'm
+  still waiting for the code re-review and for my own full test run with the
+  default worker count.
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/server.ts
+       - apps/web/src/server/grading-requests.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/socket.ts
+     Docs:
+       - docs/tech/web.md
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ Before the latest fixes the code reviewer found docs/tech/web.md matched the
+  code, and the security re-review has since checked the server.ts row. The code
+  re-review covering this round is still running.
+
+✻ Baked for 1m 16s · done 2:02 AM
+
+⏺ Background command "Rerun full test suite with default workers" completed
+  (exit code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Bash(uptime; ps -Ao pid,pcpu,etime,comm -r | head -12; lsof -iTCP:3100
+      -sTCP:LISTEN 2>/dev/null | head -3)
+  ⎿   2:05  up 13:38, 1 user, load averages: 153.91 141.23 129.69
+       PID  %CPU  ELAPSED COMM
+     69268  82.2    00:02 /usr/local/bin/node
+     … +14 lines (ctrl+o to expand)
+
+⏺ The failures in my run line up with the code reviewer running its own test
+  suite at the same moment: the load average is over 100, and fresh short-lived
+  node processes are taking the CPU. I'll rerun once the reviewer is done.
+
+✻ Baked for 6s · done 2:05 AM
+
+› Message from reviewer
+  ## Re-review of the fixes, issue #88
+
+  The code is clean: no must-fix, should-fix or nit findings. All three nits
+  from my first review and the security reviewer's items are fixed correctly,
+  and the tests have not changed since 96ca7f6 (`git diff 96ca7f6 --
+  '*.test.ts'` is empty).
+
+  **Checks:**
+  - `pnpm lint`, `pnpm typecheck` and `pnpm format:check` pass.
+  - My first `pnpm test:unit` run with the test Postgres could not start:
+  another agent's Vitest run held the coverage directory.
+  - On the second run, 938 tests passed, 4 were skipped (the CI-only checks) and
+  1 failed. The failure was AUTH-U-19 (bcrypt cost 12) timing out at 5 s while
+  another agent ran checks on the machine at the same time. `auth.ts` has not
+  changed since 96ca7f6, and `auth.test.ts` alone passes (56 passed, 1 skipped).
+  - That second run stopped on the failure, so I have no fresh coverage figures.
+  The first review measured 93% lines and 90% branches, and the fixes are
+  small.
+  - **Before the feat commit:** run `pnpm test:unit` once more when nothing else
+  is running, to get a fully green run and the coverage figures.
+
+  ## C: Context
+  Clean.
+  - The `server.ts` row in web.md 4.1 now says the server serves the `next
+  build` output and runs Next.js in dev mode only with `NODE_ENV=development`.
+  That matches `apps/web/server.ts:6`.
+  - It is also consistent with 1.10 (mock routes answer 404 in a production
+  build) and with A02 in `docs/dev/security.md`.
+  - No other doc mentions the changed behaviour.
+
+  ## L: Logic
+  Clean.
+  - **Start log (`grading-requests.ts:126-139`):** `grading-requests: started`
+  is now logged only after a successful send. After a failed send the request is
+  failed and read back, with no log.
+  - **Sent list:** no id is removed before `failRequests` any more. If
+  `failRequests` throws, the socket's close still fails the request; that update
+  is idempotent through its status filter.
+  - **Bad messages (`socket.ts` message handler):** every 4400, binary included,
+  logs `socket: bad message` with `{ runtimeId }`.
+
+  ## E: Edge cases
+  Clean.
+  - **Upgrade lookup:** the `.catch` after `.then(onRuntime, onError)` catches a
+  throw from `refuse`, `handleUpgrade` or `connect`. It logs `socket: internal
+  error` and destroys the socket.
+  - **Other upgrade paths:** `Promise.resolve().then(() =>
+  other(...)).catch(...)` covers both a synchronous throw and a rejection from
+  Next's handler, so neither can crash the process as an unhandled rejection.
+  - **Request handler (`server.ts:15-20`):** an error logs `server: internal
+  error` through `loggableError`. The handler sets 500 only when headers are not
+  sent yet, then ends the response.
+
+  ## A: Assumptions
+  None fails. Checked and holding:
+  - `server.ts` imports `db.ts` dynamically after `prepare()`, like the other
+  `src/server/` modules, so the AsyncLocalStorage ordering found in the first
+  review still holds.
+  - The mock's production 404 is decided when `next build` builds the app, so
+  production mode in `server.ts` serves an app with the mock routes off.
+  - `loggableError` logs name, code, message and stack only. Next's request and
+  upgrade errors carry no token or Session content.
+
+  ## R: Requirements
+  Clean. Nothing beyond the scope and the review items was added. No `dev` or
+  `start` script changed, and no tests were touched.
+
+  0 must-fix, 0 should-fix, 0 nits: clean.
+
+  Files re-reviewed:
+  - /Users/lyk/skill-scope/apps/web/server.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/socket.ts
+  - /Users/lyk/skill-scope/apps/web/src/server/grading-requests.ts
+  - /Users/lyk/skill-scope/docs/tech/web.md
+
+⏺ Both reviews are clean. Running the full Definition of Done checks once more
+  with nothing else running.
+
+⏺ Bash(uptime && pnpm format:check 2>&1 | tail -1 && pnpm lint 2>&1 | tail -1 &&
+      pnpm typecheck 2>&1 | grep -c "typecheck: Done" &&
+      TEST_DATABASE_URL=postgres://postgr…)
+  ⎿   2:08  up 13:41, 1 user, load averages: 50.86 103.97 116.51
+     All matched files use Prettier code style!
+     … +7 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+⏺ Bash(pnpm --filter @skill-scope/web build 2>&1 | grep -E
+      "Compiled|Failed|Error" | head -3; pnpm audit --audit-level high
+      >/dev/null 2>&1; echo "audit exit $?")
+  ⎿  ✓ Compiled successfully in 3.6s
+     audit exit 0
+  ⎿  (timeout 10m)
+
+⏺ Agent "Code review issue 88" finished · 7m 23s
+
+⏺ That run overlapped with the web build I started alongside it. Rerunning the
+  tests alone.
+
+⏺ Bash(uptime && TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres
+      pnpm test:unit 2>&1 | grep -E "Test Files|Tests |All files|FAIL"; uptime)
+  ⎿   2:14  up 13:47, 1 user, load averages: 132.92 124.91 122.13
+     ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+      FAIL  apps/web/src/server/auth.test.ts > unit (no DB) > register only
+     … +5 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+⏺ Bash(ps -Ao pid,ppid,pcpu,etime,command -r | head -8 | cut -c1-200; sysctl -n
+      hw.ncpu)
+  ⎿    PID  PPID  %CPU  ELAPSED COMMAND
+     34360  9715  19.9 07:01:05 claude
+       134     1  11.5 13:49:35 /System/Library/Frameworks/CoreServices.fra
+     … +12 lines (ctrl+o to expand)
+
+⏺ Bash(TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm
+      test:unit --maxWorkers=2 2>&1 | grep -E "Test Files|Tests |All
+      files|FAIL")
+  ⎿   Test Files  35 passed (35)
+           Tests  939 passed | 4 skipped (943)
+     All files          |   92.88 |    90.14 |    94.3 |   93.29 |
+  ⎿  (timeout 10m)
+
+⏺ All green with two workers. Committing feat(web).
+
+⏺ Bash(git status --short && git add apps/web/server.ts
+      apps/web/src/server/grading-requests.ts apps/web/src/server/socket.ts
+      apps/web/src/server/runtimes.ts docs/tech…)
+  ⎿   M apps/web/src/server/grading-requests.ts
+      M apps/web/src/server/runtimes.ts
+      M apps/web/src/server/socket.ts
+     … +17 lines (ctrl+o to expand)
+
+⏺ Bash(git fetch -q origin && git log --oneline HEAD..origin/main | head)
+  ⎿  (No output)
+
+⏺ Issue #88 is implemented and committed on feat/88-websocket-grading in three
+  commits; nothing is pushed. main hasn't moved, so no merge is needed.
+
+  - fdd2dc3 refactor(web): next/server.js specifiers and header token lookup 
+    (#88)
+  - 96ca7f6 test(web): failing tests for runtime WebSocket and grading (#88)
+  - 0b21f17 feat(web): runtime WebSocket and grading requests (#88)
+
+  No refactor commit followed the feat: the review fixes went into the feat
+  commit itself.
+
+  Checks
+  - Format, lint, typecheck (8 packages), web build: pass.
+  - pnpm audit --audit-level high: clean. It reports 1 low and 2 moderate
+    issues, none high or critical.
+  - pnpm test:unit with the test Postgres: 939 passed, 4 skipped (CI-only
+    checks), coverage 93.3% of lines, but only with --maxWorkers=2. With the
+    default workers it failed twice. Both times, one existing bcrypt test
+    (AUTH-U-19 in auth.test.ts) ran out its 5-second limit while the machine's
+    load average was over 100 on 4 cores. This branch only changed auth.ts's
+    import line, and that test passes when run alone. It's a timing problem on
+    this machine, not a failure caused by the change.
+  - Security checklist: every item passes after the second review.
+  - Code review: clean after one round of fixes. No test changed after the test
+    commit.
+  - Benchmark: not needed, because nothing touches the Session Reader or the
+    Grader.
+  - Hand run of server.ts: in production mode /login answered 200 and a
+    bad-token socket upgrade answered 401. The start-up cleanup was logged, and
+    the mock login answered 404.
+
+  Changes from the approved plan
+  - Ignored messages: decision 24 from the test review, which you approved. An
+    ignored done or failed no longer takes the request off the connection's
+    list.
+  - server.ts loading: it loads the src/server/ modules after app.prepare(),
+    because loading them earlier crashed Next. web.md 4.1 says why.
+  - Production by default: server.ts runs in production unless
+    NODE_ENV=development is set, which fixes the security review's should-fix.
+
+  Doc changes (all in docs/tech/web.md; for the PR body's separate section):
+  - 1.2: starting a grading request is added to the bodies that must be sent as
+    JSON.
+  - 1.3: online is true while the Runtime's socket is open, and a takeover never
+    takes the newer connection offline.
+  - 1.4: option rules and defaults, start answers, the list of the 20 newest,
+    status changes, the uploaded window, the 1–200-character error, and close
+    and start-up rules.
+  - 1.8: the 4400 close code now also covers binary messages and bad shapes.
+  - 3.1: api.ts now holds every type, including the two socket messages.
+  - 3.2: the upgrade, message limits and order, ping, the shape rule, the ignore
+    rule, and the 4409 / 4401 closes.
+  - 4.1: the server.ts, runtimes.ts, grading-requests.ts, socket.ts and
+    test-db.ts rows.
+  - 5: the "Later" parts of the Unit and Integration rows now describe the
+    coverage that exists.
+
+  Still needs you
+  1. The two security nits I asked about earlier are still open: a
+     per-connection message limit, and a rate limit on socket upgrades. I
+     recommend leaving both out of #88, with the upgrade rate limit going with
+     the login rate limit at deployment (#60). Nothing is built for either yet.
+  2. The test Postgres I started is still running in Docker
+     (skill-scope-test-db). I can stop it whenever you like.
+  3. Pushing the branch and opening the PR to main. The PR body would have the
+     skill's sections plus the separate doc-change section above.
+
+  Shall I push feat/88-websocket-grading and open the PR against main?
+
+✻ Sautéed for 1h 6m 48s · done 2:30 AM
+
+※ recap: Issue #88, the Runtime WebSocket and grading requests, is built and committed locally with all checks passing. Next, I need your go-ahead to push `feat/88-websocket-grading` and open the PR against `main`. (turn off recaps in /config)
+
+❯ Yes, leave both nits out of #88. Push the branch. Then do not create the PR   
+  yet: show me the PR title and the full body first and wait for my approval.   
+                                                                                
+  The body must have these sections: Summary / Commits / Checks / Doc changes   
+  (one line per edit; note that docs/tech/web.md is my partner's doc) / Change  
+  to my partner's file: src/login-check.ts, only the two next/server import     
+  specifiers, no behaviour change / Known limitations (the per-connection       
+  message limit and the socket upgrade rate limit; the AUTH-U-19 timeout under  
+  heavy local load) / Out of scope / AI Disclosure: Tool: Claude Code with      
+  planner, test-writer, implementer, reviewer and security-reviewer subagents;  
+  Approx. % AI-generated: about 100% of the code, tests and docs; Human review: 
+  "I scoped the issue, made every design decision listed here, approved the     
+  plan and the test case list, and checked the staged files and commit titles   
+  before each commit; the diff itself was read by the reviewer and              
+  security-reviewer subagents, not line by line by me." End with "Closes #88".  
+  Do not add a "Generated with Claude Code" line.                               
+
+⏺ Bash(git push -u origin feat/88-websocket-grading 2>&1 | tail -3 && git status
+      -sb | head -1)
+  ⎿  To https://github.com/yike2/skill-scope.git
+        4dcc08b..0b21f17  feat/88-websocket-grading -> feat/88-websocket-gr
+     ading
+     … +3 lines (ctrl+o to expand)
+⏺ Bash(git diff main -- docs/tech/web.md | grep -E "^[-+]" | grep -v
+      "^+++\|^---" | cut -c1-260)
+  ⎿  -- Register, login, creating a Runtime (1.3) and uploads (1.5) take on
+     ly a body sent with the media type `application/json` (parameters such
+      as `; charset=utf-8` allowed, case ignored), so a form on another sit
+     … +122 lines (ctrl+o to expand)
+
+  Made 1 scratchpad edit +75 (ctrl+o to expand)
+
+⏺ I pushed feat/88-websocket-grading to origin and left both security nits out
+  of #88. No PR exists yet.
+
+  The draft is in
+  /private/tmp/claude-501/s/019880709726/scratchpad/pr-88-body.md, and I'll
+  create the PR from that file exactly as approved. It has no "Generated with
+  Claude Code" line, as you asked.
+
+  Title: feat(web): runtime WebSocket and grading requests (#88)
+
+  Body:
+
+  ## Summary
+
+  The real server side of grading from the web page (#88): a Skill author can
+  start a grading run on one of their connected Runtimes and follow its status.
+
+  - `src/server/grading-requests.ts`: the option checks (the CLI's `grade` rules
+  and defaults, safe integers, no string where a number belongs, plus the
+  `model` pattern of web.md 1.4); start (`202` `waiting`, `404` for another
+  user's Runtime, `409 runtime_offline`, `409 run_in_progress` through the
+  `one_open_request_per_runtime` unique index, so of two starts at once exactly
+  one wins); the 20 newest requests; the status changes (`started`, `done`,
+  `failed`); and the start-up cleanup that marks every open request `failed`
+  with `Server restarted`.
+  - `src/server/socket.ts`: the Runtime WebSocket at `/api/runtime/socket` with
+  `Authorization: Bearer <token>` on the upgrade (bare `401` otherwise). A
+  second connection closes the first with `4409`. The server pings every 30
+  seconds and terminates a connection after two missed pongs. A daemon message
+  counts only for a request sent on that connection and in the right status;
+  anything else is ignored and logged without content. Invalid JSON, an unknown
+  `type`, a bad shape or a binary message closes with `4400`. A close fails the
+  open requests sent on that connection with `Runtime disconnected`. `done` adds
+  `uploaded`: that Runtime's uploads between the request's creation and `done`.
+  - `src/server/runtimes.ts`: `online` comes from the open sockets, kept in one
+  map on `globalThis` (shared by `server.ts` and the route handlers); revoke
+  closes the open socket with `4401` after its requests are failed.
+  - `server.ts`: the custom Node server (Next.js request handler plus the
+  upgrade), run with `node server.ts`. It runs the start-up cleanup before it
+  listens and runs Next.js in production unless `NODE_ENV=development`, so the
+  mock and its test accounts are never live by accident. The `dev` and `start`
+  scripts and the E2E setup are unchanged.
+  - `grade` holds only `type`, `requestId` and the checked options: never a
+  path, a command or a file (security.md A06).
+
+  ## Commits
+
+  - `fdd2dc3` refactor(web): next/server.js specifiers and header token lookup
+  (#88)
+  - `96ca7f6` test(web): failing tests for runtime WebSocket and grading (#88)
+  - `0b21f17` feat(web): runtime WebSocket and grading requests (#88)
+
+  ## Checks
+
+  - `pnpm format:check`, `pnpm lint`, `pnpm typecheck`: pass
+  - `pnpm test:unit` against the test Postgres (`TEST_DATABASE_URL`): 939
+  passed, 4 skipped (the CI-only checks); coverage 93.29% lines, 90.14%
+  branches, 94.3% functions, 92.88% statements. Run with `--maxWorkers=2`
+  locally (see Known limitations).
+  - `pnpm --filter @skill-scope/web build`: pass
+  - `pnpm audit --audit-level high`: clean (1 low, 2 moderate)
+  - Security checklist (`docs/dev/security.md`): reviewed, every item passes
+  - Hand run of `node server.ts` in production mode: `/login` answers `200`, a
+  bad-token upgrade answers `401`, the start-up cleanup is logged, and the mock
+  login answers `404`
+  - Benchmark: not run; nothing touches the Session Reader or the Grader
+
+  ## Doc changes
+
+  All edits are in `docs/tech/web.md`, which is my partner's doc:
+
+  - 1.2: starting a grading request is added to the bodies that must be sent as
+  JSON.
+  - 1.3: `online` is `true` while the Runtime's WebSocket is open (was "`false`
+  until the Runtime WebSocket exists").
+  - 1.3: the takeover bullet adds that the older connection's close never takes
+  the newer one offline.
+  - 1.4: the options paragraph adds the JSON-only body, defaults for absent
+  fields, `400` naming the field, and unknown keys ignored.
+  - 1.4: the start bullet adds the login, the `404` cases, `202 { request }`,
+  the unique index letting one of two starts win, and a failed send becoming
+  `failed`.
+  - 1.4: new bullet for `GET /api/grading-requests` (the 20 newest).
+  - 1.4: new bullet for the status changes, counted only for a request sent on
+  that connection, with no server timeout.
+  - 1.4: `uploaded` is the outputs that Runtime uploaded between the request's
+  creation and `done`.
+  - 1.4: the daemon's `error` is 1–200 characters with no NUL, stored as given.
+  - 1.4: a close fails the requests sent on that connection; the start-up
+  cleanup runs before the server listens.
+  - 1.8: `4400` also covers a binary message and a bad shape.
+  - 3.1: `api.ts` now holds every type of 3.1 and the messages of 3.2.
+  - 3.2: the upgrade paragraph adds the query string, the token rule, bare
+  `401`/`500`, other paths going to Next.js, the ping rule, the 64 KB text-only
+  limit, arrival order, and messages ignored while closing.
+  - 3.2: `uploaded` counts from the request's creation.
+  - 3.2: new bullet for the message shape and the `4400` rule.
+  - 3.2: the ignore bullet reads "not sent on this connection" and "logged as a
+  warning without its content".
+  - 3.2: new bullet for the `4409` takeover, a close failing its requests, and
+  the `4401` revoke.
+  - 4.1: the `server.ts` row adds the start-up cleanup, `node server.ts`,
+  production by default, and why its modules use `next/server.js` and load after
+  `prepare()`.
+  - 4.1: the `runtimes.ts`, `grading-requests.ts`, `socket.ts` and `test-db.ts`
+  rows describe what they now hold.
+  - 5: the "Later" parts of the Unit and Integration rows now describe the
+  grading-request and WebSocket coverage; "each route handler of 3.1" stays
+  later.
+
+  ## Change to my partner's file
+
+  `apps/web/src/login-check.ts`: only the two `next/server` import specifiers
+  become `next/server.js`; no behaviour change. Plain Node needs that form
+  (`next` has no `exports` map), and `src/server/auth.ts` imports `LOGIN_COOKIE`
+  from this file, so `server.ts` could not start without it.
+
+  ## Known limitations
+
+  - A daemon with a valid token can queue messages on its connection without a
+  limit (no per-connection message limit).
+  - The socket upgrade has no rate limit, like the login (to go with the rate
+  limiting at deployment, #60).
+  - Under heavy local load, the existing bcrypt test `AUTH-U-19` in
+  `auth.test.ts` can exceed its 5-second timeout with the default Vitest
+  workers; it passes on its own and with `--maxWorkers=2`.
+
+  ## Out of scope
+
+  - The Runtime daemon (separate issue, with #47)
+  - Wiring the route handlers in `app/api/**` and switching the pages from the
+  mock
+  - A `start` script for `server.ts`, and deployment (#60)
+  - Migrations: no schema change
+
+  ## AI Disclosure
+
+  - Tool: Claude Code with planner, test-writer, implementer, reviewer and
+  security-reviewer subagents
+  - Approx. % AI-generated: about 100% of the code, tests and docs
+  - Human review: I scoped the issue, made every design decision listed here,
+  approved the plan and the test case list, and checked the staged files and
+  commit titles before each commit; the diff itself was read by the reviewer and
+  security-reviewer subagents, not line by line by me.
+
+  Closes #88
+
+  Two notes:
+  - Your Human review line says you checked the staged files and commit titles
+    before each commit. In this session I made all three commits without showing
+    you the staged files or titles first; you only told me to go ahead with the
+    first two and saw them afterwards. Keep the line as written or reword it;
+    that's your call.
+  - The test Postgres container is still running, and I'll stop it once you no
+    longer need it.
+
+  Shall I create the PR against main with this title and body?
+
+✻ Cogitated for 48s · done 2:36 AM
+
+❯ Create the PR, and stop the test Postgres                                     
+
+⏺ Bash(gh pr create --base main --head feat/88-websocket-grading --title
+      "feat(web): runtime WebSocket and grading requests (#88)" --body-file
+      /private/tmp/claude-501/…)
+  ⎿  https://github.com/yike2/skill-scope/pull/99
+     hint: if you need to wait for this pull request to be reviewed, merged
+     , or closed before continuing, use this instead of polling:
+     … +11 lines (ctrl+o to expand)
+
+⏺ Bash(docker stop skill-scope-test-db && docker ps --format '{{.Names}}')
+  ⎿  skill-scope-test-db
+
+⏺ I created PR #99 against main: https://github.com/yike2/skill-scope/pull/99.
+  It uses the title and body you approved, ends with "Closes #88", and has no
+  "Generated with Claude Code" line.
+
+  The Claude review workflow should start on its own now that the PR is open.
+  Nothing is merged; under the project's rules, merging needs your go-ahead,
+  with a merge commit and no squash.
+
+  I stopped the test Postgres. It was started with --rm, so Docker removed the
+  container too.
+
+✻ Sautéed for 9s · done 2:39 AM
+
+⏺ Background command "Start the throwaway test Postgres in Docker" completed
+  (exit code 0)
+
+⏺ The test Postgres has stopped and its container is gone. That was the last
+  background task from this session, so nothing is left running.
+
+✻ Churned for 2s · done 2:39 AM

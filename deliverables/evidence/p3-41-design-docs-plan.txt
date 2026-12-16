@@ -1,0 +1,135 @@
+# Plan: issue #41, design docs for the local store and the CLI
+
+## Context
+
+Epic #40 (Sprint 1) needs a local SQLite store (#42) and a CLI with `grade` (#43) and `report` (#44).
+#41 writes their design first so tests and code follow reviewed decisions. This task produces **docs only**:
+`docs/tech/store.md` and `docs/tech/cli.md`, both following `docs/tech/TEMPLATE.md`, in the style of
+`docs/tech/core.md` (PR #34) and `docs/tech/report.md`. No other file is touched, nothing is committed.
+
+Sources used: issues #41–#44, PR #31 (`origin/docs/30-manual-grading`: PRD, CLAUDE.md, GLOSSARY), PR #34
+(`origin/feat/13-pipeline`: `storage.ts`, `run-grading.ts`, `select-sessions.ts`, `docs/tech/core.md`),
+`docs/tech/grader.md` and `docs/tech/report.md` on main.
+
+User decisions already made: run with **tsx**, `--model` is **required**, the store lives in **`packages/store`**.
+
+## Facts checked
+
+- Node docs (https://nodejs.org/docs/latest-v22.x/api/sqlite.html): `node:sqlite` is "Stability: 1.1 - Active
+  development". The History table says v22.13.0 removed the `--experimental-sqlite` flag ("still experimental").
+  In v24 it is 1.2, Release candidate. API: `DatabaseSync(path)`, `exec`, `prepare`, `close`; there is no transaction helper.
+- Checked locally on Node v22.18.0: `require('node:sqlite')` loads without a flag but prints
+  `ExperimentalWarning: SQLite is an experimental feature…` to stderr.
+- `util.parseArgs` (https://nodejs.org/docs/latest-v22.x/api/util.html#utilparseargsconfig) is stable since v20.0.0.
+  It supports `strict`, `allowPositionals`, `string`/`boolean` types and `default`.
+- Checked locally: Node 22.18 type stripping cannot run our sources, because `import './b.js'` does not resolve to `b.ts`. Hence tsx.
+- `GradeOutput` holds no events or log text. It does hold `quote`s (exact substrings of Rule File, Skill body or
+  description) and model-written `reason`/`cause`/`suggestion`.
+
+## docs/tech/store.md (`@skill-scope/store`, for #42)
+
+1. **Functional Definition**
+   - Does / does not table. It implements `StorageAdapter` from `@skill-scope/core` (`isGraded`, `save`, `list`), plus `close()`.
+     It does not grade, select, validate output shape, migrate schemas, upload, or run a daemon.
+   - **Library: built-in `node:sqlite` (`DatabaseSync`).** Reason: no new dependency (KISS; A03 supply chain),
+     no native build, and it is unflagged on the `.nvmrc` Node (22.13+). The cost is Stability 1.1 plus a stderr ExperimentalWarning,
+     which the CLI run script hides (cli.md). The store uses only `exec`/`prepare`/`run`/`get`/`all`/`close`,
+     so a later API change stays small. Cite both doc pages.
+   - **Location.** Default `join(os.homedir(), '.skill-scope', 'skill-scope.db')` from `defaultStorePath()`.
+     The CLI overrides it with `--db <path>`. One way only: no env var, no config file. The folder is created with `recursive`
+     and mode `0700`; the file is chmodded to `0600`, because quotes are excerpts of the user's files.
+   - **Schema** (created with `CREATE TABLE IF NOT EXISTS` on open):
+     ```sql
+     CREATE TABLE IF NOT EXISTS grade_outputs (
+       session_id TEXT PRIMARY KEY,
+       output     TEXT NOT NULL   -- JSON.stringify(GradeOutput), as given
+     ) STRICT;
+     ```
+     There is no other table or column (no timestamps, no paths, no schema version) because #42–#44 need none (YAGNI).
+   - **Same Session id saved twice:** `INSERT … ON CONFLICT(session_id) DO UPDATE SET output = excluded.output`.
+     The later output replaces the earlier one and `list()` still gives one per id, matching core.md 1.5.
+   - `list()` returns parsed outputs `ORDER BY session_id` (deterministic; core promises no order).
+   - **Only Grader output is stored.** `save` stores exactly the `GradeOutput` it is given and nothing from the Session.
+     State what that output can contain (quotes, model text) and that it stays local.
+   - Errors table: the path cannot be created or opened, or the file is not SQLite, makes the call throw or reject with the error.
+     A row whose JSON does not parse makes `list` reject with a fixed message naming only the Session id.
+     All SQL is parameterized (A05).
+2. **Internal Flow**: a mermaid diagram of open (mkdir → open → chmod → create table) and of save, isGraded and list.
+3. **External Interface**
+   ```ts
+   function openSqliteStorage(path: string): SqliteStorage; // sync open; throws on failure
+   function defaultStorePath(): string;
+   interface SqliteStorage extends StorageAdapter { close(): void; }
+   ```
+4. **Modules / layout**: `packages/store/` with `package.json` (deps `@skill-scope/core`, `@skill-scope/grader`, workspace),
+   `tsconfig.json`, and `src/{sqlite-storage.ts, sqlite-storage.test.ts, index.ts}`. It depends on PR #34 being merged.
+5. **Test plan** (unit, temp folder). An empty store gives `[]`. An unknown id gives false, and true after `save`. A repeated id leaves
+   one row holding the newer output. Results persist after `close()` and reopen. A missing nested folder is created with modes
+   0700/0600. Graded and skipped outputs round-trip deep-equal. A Session id holding `'` and `;` round-trips (parameterized).
+   The schema holds only `grade_outputs(session_id, output)` (checked via `sqlite_master`/`pragma table_info`). **Rejected:** a row
+   with corrupt JSON makes `list` reject with a message that holds no row text, and a non-SQLite file rejects. `defaultStorePath()`
+   is under `HOME`.
+
+## docs/tech/cli.md (`@skill-scope/cli`, for #43 and #44)
+
+1. **Functional Definition**
+   - Package `packages/cli`, `@skill-scope/cli`, private. **How it runs:** tsx is a pinned root devDependency
+     (released more than two weeks ago). The root script is `"skill-scope": "node --disable-warning=ExperimentalWarning --import tsx packages/cli/src/bin.ts"`,
+     so the user types `pnpm skill-scope grade …`. Reason: there is no build step, and native type stripping cannot resolve `.js` imports.
+   - **`grade`** calls `runGrading` with `openSqliteStorage(db)`. Options (parsed with `node:util` `parseArgs`, `strict: true`, no positionals after the command):
+
+     | Option | Default | Maps to | Valid |
+     | --- | --- | --- | --- |
+     | `--model <name>` | required | `model` | non-empty |
+     | `--days <n>` | 7 | `days` | integer ≥ 1 |
+     | `--skip-changed-within <minutes>` | 30 | `skipChangedWithinMinutes` | integer ≥ 0 |
+     | `--limit <n>` | 20 | `limit` | integer ≥ 1 |
+     | `--db <path>` | `defaultStorePath()` | store path | non-empty |
+     | `-h, --help` | | prints usage, exit 0 | |
+
+     The CLI validates (core leaves user input to the caller) and passes explicit values, so the defaults live in one table that matches the PRD.
+   - **`report`**: `--db`, `-h`. It runs `renderMarkdown(buildReport(await storage.list()))` to stdout. An empty store prints
+     `No graded Sessions yet. Run "skill-scope grade" first.` and exits 0.
+   - **Output of `grade`** (stdout): `Saved N Sessions (G graded, S skipped).`, then `Failed N Sessions:` with
+     `- <sessionId> <read_failed|grade_failed>`. Warnings go to stderr as `- <path>: <reason>`. Fatal errors go to stderr as a fixed
+     message plus the error `code` only (same rule as core's `errorCode`).
+   - **Exit codes**: 0 means done with no failed Session (including nothing to grade, or the report printed). 1 means at least one failed Session,
+     or `runGrading`/the store threw. 2 means usage error (unknown command or option, a positional, a missing `--model`, an invalid number),
+     with the error and usage on stderr, and nothing opened or graded.
+   - **Never printed:** Session content, prompts, model output (other than the report's escaped Evaluation Results), error
+     messages from reading or grading, environment values, or model keys.
+2. **Internal Flow**: a mermaid diagram of argv → parseArgs → validate → command → exit code.
+3. **External Interface**
+   ```ts
+   // bin.ts: process.exitCode = await main(process.argv.slice(2), { stdout, stderr });
+   function main(args: string[], io: CliIo): Promise<number>;
+   interface CliIo {
+     stdout: (text: string) => void;
+     stderr: (text: string) => void;
+     steps?: Pick<RunGradingOptions, 'listSessions' | 'readSession' | 'gradeSession' | 'now'>; // tests only
+   }
+   ```
+4. **Modules / layout**: `src/{bin.ts, main.ts, args.ts, grade.ts, report.ts}` and their tests. Deps: core, store, report (workspace).
+5. **Test plan** (unit/integration with fake steps and a temp `--db`). The defaults 7/30/20 and the model are passed through. Saved, failed
+   and warning lines are printed. Fixed markers in fake Session text, model output and error messages never appear in stdout or stderr.
+   A failed Session gives exit 1; nothing to grade gives exit 0; a `save` or listing rejection gives exit 1 with code only.
+   **Rejected (exit 2, gradeSession never called):** no command, an unknown command, an unknown option, a positional, a missing `--model`,
+   `--limit 0`, `--limit 1.5`, `--days -1`, `--days abc`, `--skip-changed-within -5`. `report`: an empty store prints the message; a store
+   holding a graded output (one with a `grader_failed` result) and a skipped output prints exactly `renderMarkdown(buildReport(…))`; `bin.ts` is covered by one spawn test or excluded from coverage (to decide in #43).
+
+## Open questions (in both docs, where relevant)
+
+1. `engines` is `>=22`, but `node:sqlite` needs a flag below 22.13. Bump it to `>=22.13.0` (package.json, outside this task)?
+2. `--disable-warning=ExperimentalWarning` hides every experimental warning, not only SQLite's. Is that acceptable?
+3. CLAUDE.md should change: the planned packages gain store and cli (now being built), Tech stack gets "Local store: `node:sqlite`" and tsx, Commands gets `pnpm skill-scope …`.
+4. The spending cap: PRD §5 says the local-mode CLI enforces it, but #43 doesn't ask for it, so it is left out of Sprint 1. Confirm?
+5. Two concurrent `grade` runs: there is no `busy_timeout`, so the second may fail with `SQLITE_BUSY` (exit 1). Is that OK for now?
+6. Is "never raw Session content" satisfied by storing only `GradeOutput`, given that quotes and model text can echo file or Session text? (The file is 0600 and stays local.)
+7. #44 says "failed outputs". Core never saves `grade_failed` Sessions, so the test reads that as outputs holding `grader_failed` results, plus skipped outputs. Correct?
+8. `.nvmrc` `22` floats across minors while `node:sqlite` is at 1.1. Pin a minor?
+
+## Verification
+
+- Both files have the TEMPLATE's five numbered sections, mermaid diagrams, and glossary terms ("Session", "Grader", "Evaluation Result").
+- Every option default matches PRD §3/§5 and core.md 1.2. The store rules match core.md 1.5.
+- `git status` shows only the two new files under `docs/tech/`, and nothing is committed. `docs/` is excluded from Prettier and ESLint, so no format run is needed.

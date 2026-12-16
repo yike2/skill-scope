@@ -1,0 +1,2005 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /feature 42 The branch feat/42-sqlite-store already exists and is checked     
+out: use it, do not create a new branch. It is stacked on                       
+docs/41-store-cli-design (PR #45, the design docs), so when you open the PR,    
+use --base docs/41-store-cli-design. The design is docs/tech/store.md on this   
+branch; follow it exactly, so the scope is already settled.                     
+
+⏺ Bash(gh issue view 42 && git log --oneline -3 && ls .feature 2>/dev/null; ls
+      .feature/42 2>/dev/null; wc -l docs/tech/store.md)
+  ⎿  title:  feat(store): SQLite storage adapter
+     state:  OPEN
+     author: yike2
+     … +33 lines (ctrl+o to expand)
+
+  Listed 1 directory (ctrl+o to expand)
+
+⏺ The design doc settles the scope, so step 1 is just recording it. Writing
+  scope.md, then starting the planner.
+
+⏺ Bash(mkdir -p /Users/lyk/skill-scope/.feature/42 && cat >
+      /Users/lyk/skill-scope/.feature/42/scope.md <<'EOF'
+      # Scope: #42 feat(store): SQLite storage adapter…)
+  ⎿  (No output)
+
+⏺ planner(Plan issue 42 store)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I'm on issue #42 (open), branch feat/42-sqlite-store. I've written the scope
+  to .feature/42/scope.md. I took it straight from docs/tech/store.md, as you
+  said the scope is settled, so I skipped the grilling session.
+
+  The planner (step 2) is writing .feature/42/plan.md now. When it finishes, a
+  separate reviewer will check the plan. Then I'll bring it to you for approval
+  before any tests are written.
+
+✻ Cooked for 33s · done 10:41 AM
+
+› Message from planner
+  I wrote the plan to /Users/lyk/skill-scope/.feature/42/plan.md. It is the only
+  file I created. I edited no source, tests or docs and made no commits. There
+  are five open questions below; Q1 is a real conflict inside
+  `docs/tech/store.md`.
+
+  **Environment check**
+  - Node is v22.18.0. `require('node:sqlite')` works without a flag and prints
+  the ExperimentalWarning.
+  - `@types/node` 22.20.5 already has `sqlite.d.ts`, including `DatabaseSync`,
+  `isTransaction`, and the `run`, `get` and `all` statement methods.
+  - `tsconfig.base.json` already has `types: ["node"]`. I ran a throwaway Vitest
+  5.1.0 test that imports `node:sqlite`, in the scratchpad, and it passed.
+  - So no tsconfig, Vitest, ESLint, workspace or root `package.json` change is
+  needed.
+
+  **What the plan covers**
+  - **Files:** a new `packages/store` with `package.json` (dependencies are
+  `@skill-scope/core` and `@skill-scope/grader`, as `workspace:*`),
+  `tsconfig.json`, `src/sqlite-storage.ts`, `src/index.ts` and
+  `src/sqlite-storage.test.ts`. `pnpm-lock.yaml` changes only through `pnpm
+  install`.
+  - **Implementation outline:** one entry per function, mapped to store.md
+  sections 1.3 to 1.7, 2 and 3.
+    - `openSqliteStorage` creates the folder (`mkdirSync`, mode 0o700), opens
+  `DatabaseSync`, runs `chmodSync` 0o600 and the two STRICT `CREATE TABLE`
+  statements, and returns six functions.
+    - `isGraded`, `save` and `list` are async, use parameterized SQL, and `list`
+  throws the fixed invalid-JSON message.
+    - `acquireGradingLock` and the `isAlive` helper (`process.kill(pid, 0)`;
+  `EPERM` means alive, `ESRCH` means gone, anything else is rethrown) follow
+  1.7. If `BEGIN IMMEDIATE` itself throws, nothing is rolled back; later errors
+  roll back only when `db.isTransaction`.
+    - `releaseGradingLock` and `close` follow 1.7.
+    - Within one process, the same process's lock row counts as alive, so a
+  second acquire returns `false`.
+  - **Tests:** every row of store.md section 5, listed.
+  - **TDD order:**
+    - Step 6 is the package files, `pnpm install`, the tests, and a stub that
+  throws `not implemented`.
+    - Then `test(store): SQLite storage adapter tests and stub (#42)`.
+    - Then `feat(store): SQLite storage adapter (#42)`.
+    - No benchmark, because the change cannot alter Evaluation Results.
+  - **Docs:** only `CLAUDE.md`, per store.md 1.9.
+    - In the intro list, add `packages/store`.
+    - Under Tech stack Current, add "Local store: SQLite through Node's built-in
+  `node:sqlite` (`packages/store`)".
+    - Under Tech stack Planned, remove "Local store: SQLite".
+
+  **Open questions**
+  1. **Q1 (store.md 1.4 conflicts with 1.6):** 1.4 says `list` runs `SELECT
+  output ...`, but 1.6's error message must name the Session id, and an output
+  that doesn't parse can't give it. The plan uses `SELECT session_id, output ...
+  ORDER BY session_id`. Please confirm, and say whether store.md 1.4 should be
+  corrected (the scope says no `docs/` changes).
+  2. **Q2 (integration test type):** the fake `readSession` returns a `Session`,
+  which comes from `@skill-scope/session-reader`, and that package is not a
+  store dependency. The plan derives the type as
+  `Awaited<ReturnType<NonNullable<RunGradingOptions['readSession']>>>` instead.
+  Confirm, or allow adding session-reader as a dependency.
+  3. **Q3:** should `openSqliteStorage` close the `DatabaseSync` it just opened
+  before rethrowing when `chmod` or `CREATE TABLE` fails? The plan says yes;
+  store.md doesn't say.
+  4. **Q4:** the CLAUDE.md Architecture line "the real storage and the CLI are
+  built separately" becomes out of date. store.md 1.9 doesn't list it, so the
+  plan leaves it unchanged. Should it be updated?
+  5. **Q5 (minor):** store.md 1.3 writes async-style `mkdir`, but
+  `openSqliteStorage` is synchronous, so the plan uses `mkdirSync` with the same
+  options.
+
+⏺ reviewer(Review plan for issue 42)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Plan issue 42 store" finished · 1m 45s
+
+⏺ The planner has finished .feature/42/plan.md, and a separate reviewer is
+  checking it against docs/tech/store.md now.
+
+  The plan follows the design doc and needs no new dependency or config change.
+  Node 22.18 loads the built-in node:sqlite module with no flag, and the
+  installed Node type definitions already cover it. The only doc it changes is
+  CLAUDE.md, as section 1.9 of the design says.
+
+  The planner left five open questions. I'll bring them to you together with the
+  review results. Here is my current lean on each:
+
+  1. list reads the Session id too. Section 1.4 has list select only output. But
+     section 1.6 says a row that isn't valid JSON must fail with an error
+     naming its Session id, so list also needs session_id. Should store.md 1.4
+     be corrected, even though the scope says no docs/ changes?
+  2. Type in the integration test. The plan reads the Session type off
+     runGrading's options rather than adding @skill-scope/session-reader as a
+     dependency. I think that's right; one more dependency isn't worth it for a
+     test.
+  3. Closing on a failed open. If setting the file mode or creating the tables
+     fails, openSqliteStorage closes the database before rethrowing. The doc
+     doesn't say this; I'd do it anyway.
+  4. Out-of-date line in CLAUDE.md. The Architecture line "the real storage and
+     the CLI are built separately" will be out of date after this. Section 1.9
+     doesn't mention it, so the plan leaves it as is. Do you want it updated?
+  5. Synchronous folder creation. Section 1.3 shows the async mkdir, but
+     openSqliteStorage is synchronous, so the plan uses mkdirSync with the same
+     options. That's fine.
+
+  Questions 1 and 4 need your decision.
+
+✻ Sautéed for 16s · done 10:43 AM
+
+› Message from reviewer
+  Plan review for #42. I reviewed /Users/lyk/skill-scope/.feature/42/plan.md
+  against docs/tech/store.md, docs/tech/core.md 1.5,
+  packages/core/src/storage.ts and run-grading.ts,
+  packages/grader/src/result.ts, .feature/42/scope.md, CLAUDE.md and the feature
+  skill.
+
+  **Verdict: no blocking findings.** The plan matches store.md section by
+  section:
+  - API (section 3) and the six-function plain object (4.1).
+  - Path and file-mode rules (1.3).
+  - Both tables and every SQL statement verbatim, except the one `list` column
+  covered by Q1 (1.4).
+  - Errors (1.6) and lock semantics (1.7), with no wait, timeout or
+  `busy_timeout`.
+  - Layout (4.2), with `package.json` and `tsconfig.json` shaped like
+  `packages/report`.
+  - Every Test plan row of section 5, including the items that should be
+  rejected: invalid JSON, a non-SQLite file, calls after `close`, a stale pid
+  and another pid's row.
+  - The CLAUDE.md edits of 1.9.
+
+  Every issue acceptance criterion is covered: unknown id, graded after `save`,
+  a repeated id replaced, one output per id, an empty store, a reopened store, a
+  nested folder created, a configurable path and temp folders. The TDD order
+  and both commit titles follow the feature skill and are under 72 characters.
+  Conventions are respected: `.ts` relative imports, `import type`, exact pins
+  (no new external package), workspace deps and a `typecheck` script.
+
+  **Behaviour checked with a scratch run** on Node v22.18.0, in my scratchpad
+  and not the repo:
+  - `new DatabaseSync(path)` creates the 0-byte file right away, so step 3
+  (`chmodSync`) has a file to act on.
+  - On a non-SQLite file, the constructor succeeds and the `CREATE TABLE` exec
+  throws "file is not a database". The handle then stays open (`isOpen ===
+  true`).
+  - `db.isTransaction` exists (added in 22.16; `engines` is `>=22.18`).
+  - A statement used after `db.close()` throws `ERR_INVALID_STATE` ("statement
+  has been finalized"). Inside an `async` method that becomes a rejection, as
+  1.6 requires.
+  - Rows come back as null-prototype objects. That doesn't matter because `list`
+  returns `JSON.parse` output.
+  - The ESLint config is untyped `tseslint.configs.recommended`, so `async`
+  functions without `await` are not flagged (no `require-await`).
+  - umask: `mkdirSync`'s mode is masked by umask but `chmodSync`'s is not. Under
+  any normal umask (022, 002, 077) the folder is still exactly 0700, so the
+  0700/0600 assertions hold.
+
+  ## Findings
+
+  1. **minor**, plan.md 2.6 and 2.7, row typing. `get()` and `all()` return
+  `Record<string, SQLOutputValue>`, so `row.pid` is not assignable to
+  `isAlive(pid: number)` and `row.output` is not a `string` for `JSON.parse`
+  without narrowing. Fix: say how each is narrowed. Either `typeof x ===
+  'string'` / `'number'` checks, or a single `as string` / `as number` cast
+  justified by the STRICT schema. The plan already argues for the cast for
+  `list`; extend it to `pid` in `acquireGradingLock`.
+
+  2. **minor**, plan.md section 3, Unit (lock), "lock survives `close()` until
+  released". A closed store cannot release: its statements are finalized, so
+  `releaseGradingLock` on it throws. The test has to release through a store
+  reopened on the same path. That works because the `DELETE ... AND pid = ?`
+  matches this same process's pid. Fix: say so, so the test-writer doesn't call
+  release on the closed store.
+
+  3. **minor**, plan.md 2.3, step order on a non-SQLite file. Per the design
+  order, `chmodSync(path, 0o600)` runs before the table creation fails, so a
+  non-SQLite file passed by mistake has its mode changed before the throw. This
+  is what store.md 2 says, so no change is needed. It is noted so nobody "fixes"
+  the order away from the design.
+
+  ## Open questions
+
+  - **Q1 (`SELECT session_id, output`)**: Agree. 1.6 requires the Session id in
+  the message, and it cannot come from an output that failed to parse, so the
+  extra column is the only way to meet both 1.4 and 1.6. It adds no column to
+  the schema. My view is to also fix the `list()` row of store.md 1.4 in the
+  same `feat` commit, since the DoD says related docs are updated. scope.md
+  excludes `docs/` changes, though, so it is the user's call. Either way, record
+  the deviation in the PR.
+  - **Q2 (`Session` type in the integration test)**: Neither the derived type
+  nor a new dependency is needed. Pass the fakes inline in the `runGrading({ ...
+  })` options object. Then `readSession: async (path) => ({ ... })` is
+  contextually typed against `Session` and type-checked without naming it. If a
+  named helper is really wanted, the derived
+  `Awaited<ReturnType<NonNullable<RunGradingOptions['readSession']>>>` is fine.
+  Do not add `@skill-scope/session-reader` as a dependency (store.md 4.2 names
+  only core and grader).
+  - **Q3 (close on a failed open)**: Keep it. The scratch run shows the handle
+  really stays open after "file is not a database". Closing it is a two-line
+  `try { chmod; exec } catch (e) { db.close(); throw e; }` with no new behaviour
+  or API, and the existing non-SQLite-file test covers it. If the user wants
+  zero deviation from the doc, it can be dropped without breaking any test.
+  - **Q4 (CLAUDE.md Architecture line)**: Leave it. store.md 1.9 lists only the
+  intro and Tech stack, and "the real storage and the CLI are built separately"
+  (separately from core) is still true.
+  - **Q5 (`mkdirSync`)**: Correct. `openSqliteStorage` is synchronous by design
+  (section 3), and the options are the same. No decision needed.
+
+  Files referenced:
+  - /Users/lyk/skill-scope/.feature/42/plan.md
+  - /Users/lyk/skill-scope/docs/tech/store.md
+  - /Users/lyk/skill-scope/.feature/42/scope.md
+  - /Users/lyk/skill-scope/packages/core/src/storage.ts
+  - /Users/lyk/skill-scope/packages/core/src/run-grading.ts
+  ⎿  Resuming agent a49e488
+
+⏺ Agent "Review plan for issue 42" finished · 1m 20s
+
+⏺ The reviewer found nothing blocking: the plan follows docs/tech/store.md
+  section by section and covers every acceptance criterion on the issue. It made
+  three minor points, and the planner is now updating .feature/42/plan.md for
+  them:
+  - Type casts: say how values read from the database are cast to strings and
+    numbers.
+  - Lock test: releasing the lock after close() has to go through a store
+    reopened on the same path, because a closed store can't release.
+  - Order of steps: on a file that isn't a SQLite database, the file mode is set
+    before table creation fails. That order comes from the design doc and
+    stays.
+
+  Where the open questions landed:
+  - Q2 (integration test type): I took the reviewer's simpler option. The fake
+    steps go straight into the runGrading({...}) call, so TypeScript checks them
+    against Session without a type alias or a new dependency.
+  - Q3 (close on a failed open): kept. The reviewer checked that the database
+    stays open after a "file is not a database" error, so closing it before
+    rethrowing is worth the two lines.
+  - Q4 (CLAUDE.md Architecture line): left unchanged. The reviewer pointed out
+    it is still true, since storage and the CLI are built separately from core.
+  - Q5 (synchronous folder creation): settled.
+
+  One decision is yours (Q1). list has to read session_id as well as output,
+  because an error for an output that isn't valid JSON must name the Session,
+  and a broken output can't supply its own id. That differs from the list() row
+  in store.md 1.4. Which do you want?
+  - (a) Correct that row in the feat commit. This is what the reviewer and I
+    recommend; the Definition of Done asks for related docs to be updated.
+  - (b) Leave docs/ alone, as the scope says, and note the difference in the PR.
+
+  Once you've answered and the planner has confirmed its update, please approve
+  the plan. Then I'll start the test case list (step 4).
+
+✻ Cooked for 14s · done 10:44 AM
+
+› Message from planner
+  I applied all five review points to /Users/lyk/skill-scope/.feature/42/plan.md
+  and edited nothing else.
+
+  1. **Narrowing (2.6 and 2.7):** values are read with one cast each,
+  `row.session_id as string` and `row.output as string` in `list`, and `row.pid
+  as number` in `acquireGradingLock`. The STRICT schema justifies them, so there
+  are no runtime `typeof` checks.
+  2. **Lock test (section 3):** "lock stays after close() until released" now
+  opens a new store on the same path and releases through it. That works because
+  `DELETE ... WHERE id = 1 AND pid = ?` matches `process.pid`, and a closed
+  store's statements are finalized.
+  3. **Open order (2.3):** opening the database, `chmodSync` and `CREATE TABLE`
+  run inside the try/catch that closes the database. A note now says that
+  `chmodSync` runs before `CREATE TABLE`, as in store.md section 2. For a file
+  that is not a SQLite database, the mode is set to `0600` before `CREATE TABLE`
+  throws, and that order is intentional.
+  4. **Integration test (Q2):** the fakes are passed inline in the `runGrading({
+  ... })` options, so `Session` is typed from the context. There is no derived
+  type alias and no session-reader dependency.
+  5. **Settled points:** Q2 to Q5 are in a new section 7, "Settled after plan
+  review". It records the close-on-failed-open try/catch, the unchanged
+  CLAUDE.md Architecture line, and `mkdirSync`. The note in section 5 about the
+  Architecture line now says it stays unchanged.
+
+  Q1 is the only question left in section 6. The plan keeps `SELECT session_id,
+  output FROM grade_outputs ORDER BY session_id`, and whether to fix store.md
+  1.4 is marked as waiting on the user.
+
+⏺ The planner has applied the review fixes, so the plan in .feature/42/plan.md
+  is ready for your review. Only Q1 is still open:
+
+  - Q1 (list reads session_id too): the plan has list run SELECT session_id, 
+    output because the error for an output that isn't valid JSON must name its
+    Session id. That differs from the list() row in docs/tech/store.md 1.4.
+    Which do you want?
+    - (a) Correct that row in the feat commit. This is what the reviewer and I
+      recommend.
+    - (b) Leave docs/ alone and note the difference in the PR.
+
+  Reply with (a) or (b) and whether you approve the plan. I'll then start the
+  test case list (step 4).
+
+✻ Crunched for 3s · done 10:44 AM
+
+⏺ Agent "Plan issue 42 store" finished · 23s
+
+❯ Q1: (a), correct the list() row of store.md 1.4 in the feat commit and        
+  mention it in the PR.                                                         
+  The rest as you settled it. Plan approved; go on to the test case list.       
+
+⏺ Bash(cd /Users/lyk/skill-scope/.feature/42 && cat >> scope.md <<'EOF'…)
+  ⎿  (No output)
+
+⏺ test-writer(Write test case list 42)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I've recorded your decisions in .feature/42/scope.md. The list() row of
+  docs/tech/store.md 1.4 gets fixed in the feat commit, and the PR will mention
+  it.
+
+  The test-writer is now writing .feature/42/test-cases.md (step 4). It covers
+  every row of the design doc's test plan and every acceptance criterion on the
+  issue, including the cases that must be rejected. When it's done, a separate
+  reviewer checks the list, and then I'll bring it to you for approval.
+
+✻ Cooked for 13s · done 10:47 AM
+
+› Message from test-writer
+  I wrote the test case list for step 4 of #42 to
+  `/Users/lyk/skill-scope/.feature/42/test-cases.md`. It has 20 cases, DB-01 to
+  DB-20. I edited nothing else, committed nothing and wrote no test files.
+
+  **ID prefix:** I used `DB-NN` because `STORE-NN` is already taken by the
+  in-memory storage adapter tests in `packages/core/src/storage.test.ts`. All
+  cases go in `packages/store/src/sqlite-storage.test.ts`. Each entry gives the
+  setup, action and expected result, and the store.md section and acceptance
+  criteria it covers.
+
+  **Shared setup:**
+  - Every test gets a fresh `mkdtemp(join(tmpdir(), 'store-'))` folder, removed
+  in `afterEach`, and every open store or `DatabaseSync` is closed there.
+  - No test touches `~/.skill-scope`. DB-10 only calls `defaultStorePath()` and
+  never opens that path.
+  - The fixtures are a `GradedSession` with a Skill result (`quote`, `cause`,
+  `suggestion`) and a Rule File result whose instructions hold `quote`s, plus a
+  `SkippedSession`. The Skill `reason` carries the fixed marker
+  `STORED-OUTPUT-MARKER`.
+
+  **Cases by store.md section 5 row:**
+
+  | Row | Cases | What they check |
+  | --- | --- | --- |
+  | Unit | DB-01 to DB-10 | Empty store; unknown id, plus a never-saved id
+  staying not graded; round-trip; same id saved twice gives one row, the newer
+  output; reopen; nested folder `0700` and file `0600`; a Session id with `'`,
+  `;` and `--`; exactly two tables and their columns; `list` order;
+  `defaultStorePath()` |
+  | Unit (rejected) | DB-11 to DB-13 | Invalid-JSON row: the error message is
+  exact and contains neither the marker nor the row text. A non-SQLite file
+  makes open throw. `isGraded`, `save` and `list` reject after `close()` |
+  | Unit (lock) | DB-14 to DB-19 | Empty lock is taken and holds `process.pid`;
+  a second store gets `false`, then `true` after release; stale lock of an
+  exited `spawnSync` child is taken over; another pid's row is kept; lock stays
+  after `close()` and is released through a reopened store, as plan section 3
+  says; the three methods work while another store holds the lock |
+  | Integration | DB-20 | `runGrading` with inline fakes and real log mtimes,
+  run twice with the store reopened between runs. Run 2 lists `session-a` and
+  `session-b` and reads only `session-b` |
+
+  A coverage table at the end of the file maps every row and every acceptance
+  criterion (AC1 to AC6) to its cases.
+
+  **Choices the reviewer should check:**
+  - **DB-17** needs "another pid" in the lock row. I used `process.ppid`, a live
+  process other than this one. The plan does not name a pid for this case.
+  - **DB-04** also checks the row count with a direct `SELECT COUNT(*)` through
+  a separate `DatabaseSync`, to confirm the "one row" part.
+  - **DB-13** is one case with three assertions, one per method, rather than
+  three cases.
+  - **Left out on purpose:** `SQLITE_BUSY` and other SQL failures, the `EPERM`
+  branch of the alive check, a folder that cannot be created, and an existing
+  folder's mode being left as is. store.md 5 does not list them and they need
+  extra processes or OS setup. They are listed at the end of the file so the
+  reviewer can see this was deliberate.
+
+⏺ reviewer(Review test case list 42)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write test case list 42" finished · 1m 6s
+⏺ The test case list is written: 20 cases, DB-01 to DB-20, in
+  .feature/42/test-cases.md. They cover every row of the design doc's test plan
+  and every acceptance criterion. A separate reviewer is now checking them, and
+  I'll bring you the list for approval once the review is clean.
+
+  The test-writer flagged three choices for the reviewer:
+  - DB-17, the lock row held by another process: it uses process.ppid, the
+    parent process, because that is a live process other than the test's own.
+  - DB-04, the same Session id saved twice: it also counts the rows with a
+    direct SQL query, to show only one row is left.
+  - Left out on purpose: busy-database and other SQL failures, a process that
+    exists but belongs to another user, a folder that can't be created, and
+    leaving an existing folder's mode unchanged. The design doc's test plan
+    doesn't list them, and they would need extra processes or OS setup.
+
+✻ Sautéed for 10s · done 10:48 AM
+
+› Message from reviewer
+  Review of /Users/lyk/skill-scope/.feature/42/test-cases.md (issue #42, step 5)
+
+  Verdict: no blocking findings. Every row of store.md section 5 and every
+  acceptance criterion (AC1 to AC6) maps to at least one case. The coverage
+  table is accurate. Each rejected or filtered-out item is named: the earlier
+  output (DB-04), the unsaved id (DB-02, DB-05), the invalid-JSON row (DB-11),
+  the non-database file (DB-12), the other pid's lock row (DB-17) and the
+  already graded Session (DB-20). The cases add nothing beyond store.md,
+  scope.md or plan.md. Glossary terms are used correctly. No case opens
+  `~/.skill-scope`: DB-10 only calls `defaultStorePath()`.
+
+  Determinism checks:
+  - **DB-16 (exited child's pid):** deterministic. `spawnSync` waits for and
+  reaps the child, so `kill(pid, 0)` gives ESRCH. Pid reuse in that short window
+  is the limitation the doc already accepts (store.md 1.8).
+  - **DB-17 (`process.ppid`):** deterministic. `releaseGradingLock` never runs
+  the alive check. It only deletes `WHERE pid = process.pid`, so any integer
+  other than `process.pid` works. `ppid` is always different from `pid`,
+  including when the process was reparented to pid 1.
+  - **DB-06 (file modes):** umask cannot break it. umask only clears bits, so
+  `0o700 & ~umask` stays `0o700` for any normal umask, and `chmodSync` ignores
+  umask. CI is ubuntu-latest, so POSIX modes apply.
+  - **DB-12:** I checked it in the scratchpad on Node 22.18. A 14-byte text file
+  opens, then `CREATE TABLE ... STRICT` throws "file is not a database". The
+  case works as written.
+  - **DB-20 (mtimes):** deterministic only if both runs pass the same fixed
+  `now` and the mtimes are set with `utimes` relative to it. The case implies
+  this but should say it explicitly (finding 1).
+
+  Findings
+
+  1. minor: DB-20 needs a few details pinned down.
+     - **Exact ages.** Say both logs get an mtime of `NOW - 1 hour` and `NOW - 2
+  hours` (set with `utimes`), and that both `runGrading` calls pass the same
+  `now: NOW`. Use a fixed past date, as `run-grading.test.ts` does. Defaults
+  stay at 7 days, 30 minutes and 20, so a missing `now` selects nothing and the
+  test fails loudly instead of passing by accident.
+     - **Session id flow.** Today it says "returns `graded(sessionId)`" without
+  saying where the id comes from. Fix: the fake `readSession` returns a minimal
+  `Session` whose `sessionId` is `basename(path, '.jsonl')`, and `gradeSession`
+  returns `graded(session.sessionId)`. If the saved id differed from the log's
+  basename, `isGraded` in run 2 would not match.
+     - **Run 1 must really save.** Assert that run 1's `saved` holds
+  `session-a`. Also state that the `graded()` fixture has no `grader_failed`
+  result. Otherwise `allGraderFailed` in run-grading.ts would drop the output,
+  and the run 2 assertion could fail for the wrong reason.
+     - The existing assertion that run 2 does read `session-b` is good. It shows
+  `session-a` was filtered by `isGraded`, not by the selection window. Keep it.
+
+  2. minor: plan.md 2.7 says a second `acquireGradingLock()` on the same store
+  returning `false` is "worth stating in tests", but no case has it. store.md 5
+  does not require it. Either add one assertion to DB-14 (a second
+  `acquireGradingLock()` on the same store returns `false`) or confirm with the
+  plan author that it is dropped on purpose. Do not add a new case for it.
+
+  3. nit: DB-17 calls the other pid "a live process". Liveness is irrelevant to
+  release. Reword to "a pid other than `process.pid` (e.g. `process.ppid`)" so
+  nobody later thinks the test depends on the alive check.
+
+  4. nit: DB-08 says the table names are "exactly" `grade_outputs` and
+  `grading_lock` but gives no order. Say "compared after sorting" or add `ORDER
+  BY name` to the query. The same applies to the `pragma table_info` column
+  lists, which come back in definition order and can be compared as given.
+
+  5. nit: the reason given for the deliberate omissions ("need a second process
+  or OS setup") does not fit "the existing folder's mode being left as is". That
+  one only needs a temp folder chmodded to `0o755`.
+
+  Deliberate omissions: I agree with all of them.
+  - SQLITE_BUSY, disk full, the EPERM branch and an uncreatable folder are not
+  in store.md 5 and would need a second process or OS setup. Leaving them out is
+  correct under YAGNI, and coverage stays above 70% without them.
+  - The existing folder's mode and "chmod `0600` on each open" (reopening a
+  `0644` file) are 1.3 rules that are cheap to test. store.md 5 does not list
+  them, so leaving them out is acceptable. Only the wording of the reason needs
+  fixing (finding 5).
+
+  No test pins an implementation detail beyond the design. The direct SQL reads
+  in DB-04, DB-08, DB-14 and DB-16 to DB-19 check the schema and lock-row
+  contract that store.md 1.4, 1.7 and 5 specify.
+
+  Relevant files:
+  - /Users/lyk/skill-scope/.feature/42/test-cases.md
+  - /Users/lyk/skill-scope/.feature/42/plan.md
+  - /Users/lyk/skill-scope/docs/tech/store.md
+  - /Users/lyk/skill-scope/packages/core/src/run-grading.ts
+  - /Users/lyk/skill-scope/packages/core/src/select-sessions.ts
+  - /Users/lyk/skill-scope/packages/core/src/run-grading.test.ts
+  ⎿  Resuming agent a528001
+
+⏺ Agent "Review test case list 42" finished · 1m 18s
+
+⏺ The review of the test case list found nothing blocking: every row of the
+  design doc's test plan and every acceptance criterion is covered. It also
+  checked the cases that depend on process ids, file modes and file times, and
+  found they all give the same result every run. The test-writer is now applying
+  two minor fixes and three wording fixes:
+
+  - DB-20 (the integration test): spell out the fixed time and log ages so both
+    grading runs select the same Sessions. Say how each Session id is derived
+    from its log name, and check that run 1 really saved session-a.
+  - DB-14 (the lock test): add one check that a second acquireGradingLock() on
+    the same store returns false.
+  - Wording only:
+    - DB-17 doesn't need the other process to be alive.
+    - DB-08 compares the table names in sorted order.
+    - The reason given for leaving out the "existing folder's mode" case is
+      corrected.
+
+  The reviewer agreed with every case left out on purpose. Once the fixes are
+  in, the reviewer re-checks the list and I'll bring it to you for approval.
+
+✻ Baked for 12s · done 10:50 AM
+
+› Message from test-writer
+  I made all five fixes in `/Users/lyk/skill-scope/.feature/42/test-cases.md`
+  and changed no other file.
+
+  1. **DB-20:** The setup is now exact:
+     - `NOW` is a fixed past date, as in `run-grading.test.ts`.
+     - The two logs get their mtimes from `utimes`, at `NOW - 1h` and `NOW -
+  2h`.
+     - Both `runGrading` calls pass `now: NOW` and use the default selection
+  limits.
+     - `readSession` returns a minimal `Session` with `sessionId =
+  basename(path, '.jsonl')`.
+     - `gradeSession` returns `graded(session.sessionId)`, and the `graded()`
+  fixture has no `grader_failed` result.
+     - New assertion: run 1's `saved` holds `session-a`. The assertion that run
+  2 reads only `session-b` stays.
+  2. **DB-14:** It now also asserts that a second `acquireGradingLock()` on the
+  same store returns `false` (plan.md 2.7). There is no new case.
+  3. **DB-17:** It now reads "a pid other than `process.pid` (e.g.
+  `process.ppid`)".
+  4. **DB-08:** Table names come from `ORDER BY name` and are compared to
+  `['grade_outputs', 'grading_lock']`. Column lists are compared in definition
+  order: `['session_id', 'output']` and `['id', 'pid']`.
+  5. **Deliberate omissions:** The existing folder's mode is now listed on its
+  own. It is left out only because store.md 5 does not list it, not because it
+  needs a second process or OS setup.
+
+  The case IDs (DB-01 to DB-20) and the coverage table are the same as before.
+  ⎿  Resuming agent a8b407c
+
+⏺ Agent "Write test case list 42" finished · 18s
+
+⏺ The test-writer has applied all five review fixes to
+  .feature/42/test-cases.md. The case IDs (DB-01 to DB-20) and the coverage
+  table are unchanged. The same reviewer is now re-checking the list, and once
+  it's clean I'll bring it to you for approval.
+
+✻ Churned for 5s · done 10:50 AM
+
+› Message from reviewer
+  Re-review of /Users/lyk/skill-scope/.feature/42/test-cases.md: clean. All five
+  earlier findings are fixed in the file, and the edits did not introduce any
+  new problem. I did not edit any file.
+
+  1. **DB-20 (lines 151-163):** both logs now get fixed mtimes, `NOW - 1h` and
+  `NOW - 2h`, from a fixed past `NOW`, and both runs pass the same `now: NOW`
+  with default limits. `readSession` returns a `Session` whose `sessionId` is
+  the log's file name without `.jsonl`, and `gradeSession` returns
+  `graded(session.sessionId)`. The fixture is stated to hold no `grader_failed`
+  result, and the case asserts that run 1's `saved` holds `session-a`. Run 2
+  still asserts that `readSession` is called only for `session-b`. Fixed.
+  2. **DB-14 (lines 111-116):** it now also asserts that a second
+  `acquireGradingLock()` on the same store returns `false`. Fixed.
+  3. **DB-17 (lines 129-133):** it now uses "a pid other than `process.pid`,
+  e.g. `process.ppid`" and no longer says the process must be live. Fixed.
+  4. **DB-08 (lines 69-76):** the table names are now read with `ORDER BY name`,
+  and both column lists are compared in definition order. Fixed.
+  5. **Omissions (lines 182-185):** the existing folder's mode is now listed
+  separately. The reason is correct: it needs no extra setup, but store.md
+  section 5 does not list it. Fixed.
+
+⏺ The re-review of the test case list came back clean: all five fixes are in and
+  nothing new was flagged. It's ready for your approval in
+  .feature/42/test-cases.md. There are 20 cases, all in
+  packages/store/src/sqlite-storage.test.ts. Each test uses its own temporary
+  folder, and none touches ~/.skill-scope.
+
+  Cases: DB-01 – DB-10
+  What they check: Empty store lists []. An unknown Session id is not graded;
+    it is graded after save. Graded and skipped outputs come back exactly as
+    saved, quotes included. The same id saved twice leaves one row, the newer
+    output. Results survive closing and reopening. A missing nested folder is
+    created with mode 0700, and the file gets 0600. A Session id containing ',
+    ; and -- round-trips. The database holds exactly the two tables and their
+    columns. list comes back ordered by Session id. defaultStorePath() is
+    under the home folder.
+  ────────────────────────────────────────
+  Cases: DB-11 – DB-13 (rejected)
+  What they check: A row that isn't valid JSON makes list reject with the
+    fixed message, which leaves out the row's text. A file that isn't a SQLite
+    database makes opening throw. All three methods reject after close().
+  ────────────────────────────────────────
+  Cases: DB-14 – DB-19 (grading lock)
+  What they check: An empty lock is taken and holds this process's id; a
+    second take on the same store returns false. A second store gets false
+    while the first holds the lock, then true after it releases. A lock left
+    by a child process that has exited is taken over. A lock row holding
+    another process's id is left alone on release. The lock stays after
+    close() until a reopened store releases it. Saving and reading work while
+    another store holds the lock.
+  ────────────────────────────────────────
+  Cases: DB-20 (integration)
+  What they check: runGrading from packages/core runs twice against the real
+    store with fixed times, reopening the store between runs. The Session
+    saved in run 1 is not read again in run 2.
+
+  These cases are left out on purpose, because the design doc's test plan
+  doesn't list them:
+  - a database that is busy with another write
+  - other SQL failures such as a full disk
+  - a process that exists but belongs to another user
+  - a folder that can't be created
+  - an existing folder's mode staying unchanged
+
+  Do you approve the test case list? If so, the next step is the test files and
+  a stub that throws "not implemented", so every new test fails. After a review,
+  they go in as the test(store) commit.
+
+✻ Worked for 8s · done 10:50 AM
+
+⏺ Agent "Review test case list 42" finished · 1m 56s
+
+❯ Approved, with one addition: DB-21, an existing folder keeps its mode. Create 
+  the folder with                                                               
+  mode 0o755 first, open a store in it, and check the folder is still 0o755     
+  while the file is                                                             
+  0o600 (store.md 1.3). Then go on to the test files.                           
+
+⏺ test-writer(Write test files and stub 42)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I've added DB-21 to the brief for step 6. A new test-writer is creating a
+  store in a folder that already has mode 0o755 and checking the folder keeps
+  that mode while the file gets 0o600. It is also adding the case to
+  .feature/42/test-cases.md.
+
+  That test-writer is now writing the test files (step 6):
+
+  - New package: packages/store.
+  - Stub: openSqliteStorage, defaultStorePath and SqliteStorage with the planned
+    signatures, each throwing "not implemented".
+  - Tests: DB-01 to DB-21 in packages/store/src/sqlite-storage.test.ts.
+
+  It will then confirm that typecheck, lint and format pass, and that every new
+  test fails only because of the stub. After that, a separate reviewer checks
+  the test files, and they go in as the test(store) commit.
+
+✻ Worked for 16s · done 10:52 AM
+
+› Message from test-writer
+  ## Step 6 report: #42, test files and stub (red)
+
+  All 21 new tests fail, and each one fails because of the stub. None fails on
+  an import, syntax or helper error. `pnpm typecheck`, `pnpm lint` and `pnpm
+  format:check` all pass. Nothing is committed and no branch was created.
+
+  ### Files
+  - Created: `/Users/lyk/skill-scope/packages/store/package.json`. Same shape as
+  report; depends on `@skill-scope/core` and `@skill-scope/grader`
+  (`workspace:*`).
+  - Created: `/Users/lyk/skill-scope/packages/store/tsconfig.json`. Extends
+  `../../tsconfig.base.json` and includes `src`.
+  - Created: `/Users/lyk/skill-scope/packages/store/src/index.ts`. Exports
+  `defaultStorePath`, `openSqliteStorage` and `type SqliteStorage`, as in
+  store.md 3.
+  - Created: `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts`. This
+  is the stub:
+    - It has the `SqliteStorage extends StorageAdapter` interface with
+  `acquireGradingLock(): boolean`, `releaseGradingLock(): void` and `close():
+  void`.
+    - `openSqliteStorage(path: string): SqliteStorage` and `defaultStorePath():
+  string` both `throw new Error('not implemented')`.
+    - It uses `void path;` so lint does not flag an unused argument.
+  - Created: `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.test.ts`,
+  with DB-01 to DB-21. Each test name starts with its ID.
+  - Changed: `/Users/lyk/skill-scope/pnpm-lock.yaml`, only through `pnpm
+  install`. It adds the `packages/store` importer with links to `../core` and
+  `../grader` (+9 lines) and no external package.
+  - Changed: `/Users/lyk/skill-scope/.feature/42/test-cases.md` (git-ignored):
+    - Added DB-21 under Unit, citing store.md 1.3 and AC5, marked as the user's
+  addition.
+    - Added a DB-21 row to the coverage table (store.md 1.3) and added DB-21 to
+  the AC5 row.
+    - Replaced the "Also not tested: the mode of an existing folder" sentence
+  with a note that the user added it as DB-21.
+
+  ### Red run (`pnpm exec vitest run packages/store`): 21 tests, 21 failed
+  - **DB-01 to DB-11, DB-13 to DB-21:** fail with `Error: not implemented`,
+  thrown by the stub's `openSqliteStorage`. DB-10 throws from `defaultStorePath`
+  instead.
+  - **DB-12:** fails with `AssertionError: expected Error: not implemented to
+  match object { code: 'ERR_SQLITE_ERROR', … }`.
+
+  The three throw/reject tests cannot pass against the stub:
+  - **DB-11** catches the rejection from `list()`. It checks that the message is
+  exactly `stored output for Session session-bad is not valid JSON` and
+  contains neither `STORED-OUTPUT-MARKER` nor `{not json`.
+  - **DB-12** checks the error with `toMatchObject({ code: 'ERR_SQLITE_ERROR',
+  message: 'file is not a database' })`. I checked on Node 22.18.0 that a
+  non-SQLite file gives this error, with errcode 26, at the first `exec`, not in
+  the constructor.
+  - **DB-13** calls the three methods, so a synchronous throw would fail the
+  test. It checks that each call rejects with `{ code: 'ERR_INVALID_STATE' }`.
+  That code is used both for "database is not open" and for "statement has been
+  finalized", so the test does not depend on when the implementation prepares
+  its statements.
+
+  ### Test notes and deviations from test-cases.md
+  - **Helpers:**
+    - Rows are read and written through a separate `DatabaseSync` that is opened
+  and closed inside each call. The `query` and `exec` helpers use `?`
+  parameters.
+    - `query` spreads each row into a plain object, because `node:sqlite` rows
+  have a null prototype.
+    - `afterEach` closes every store opened through `open()`. It catches the
+  error when a test already closed the store; that is the "guarded" close.
+  - **DB-13:** test-cases.md says each method "rejects". I made that concrete as
+  a rejection with `code: 'ERR_INVALID_STATE'`, which store.md 1.6 calls "the
+  `node:sqlite` error". This is a little stricter than the list, so the test is
+  not trivially green.
+  - **DB-12:** this one also asserts the specific `node:sqlite` error, where the
+  list only says "throws". The brief asked for this.
+  - **DB-16 and DB-17:** each adds a guard that the inserted pid is not
+  `process.pid`.
+  - **DB-20:** the fakes are inline in the `runGrading` options, as Q2 settled.
+  There is no session-reader dependency. Each `run()` opens the store; run 1
+  closes it before run 2 reopens.
+  - **DB-21:** the test order puts DB-21 at the end of the Unit `describe`,
+  after DB-10.
+  - Otherwise the tests follow test-cases.md.
+
+  ### Not run
+  I did not run the `pnpm test:unit` coverage gate. Coverage may drop while the
+  tests are red.
+
+
+⏺ reviewer(Review test files 42)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write test files and stub 42" finished · 2m 56s
+
+⏺ The test files and stub are written in packages/store. All 21 tests fail, each
+  only because the stub throws "not implemented". pnpm typecheck, pnpm lint and
+  pnpm format:check pass, and nothing is committed yet. pnpm install added the
+  new package to pnpm-lock.yaml with no outside dependency, and DB-21 is now in
+  .feature/42/test-cases.md and its coverage table.
+
+  The test-writer made three checks stricter than the approved list so they
+  can't pass against the stub:
+  - DB-11: a row that isn't valid JSON must give exactly stored output for 
+    Session session-bad is not valid JSON, and the message must not contain the
+    row's text.
+  - DB-12: a file that isn't a SQLite database must throw node:sqlite's own
+    error, code ERR_SQLITE_ERROR with the message file is not a database.
+  - DB-13: each of the three methods must reject after close() with code
+    ERR_INVALID_STATE.
+
+  A separate reviewer is now checking the tests. Among other things, it is
+  checking whether the node:sqlite error codes and messages DB-12 and DB-13 rely
+  on stay the same across the Node 22 versions CI may run. Once that review is
+  clean, the test(store) commit goes in.
+
+✻ Brewed for 14s · done 10:55 AM
+
+› Message from reviewer
+  Test review for #42, step 7. There is nothing blocking: two minor findings and
+  one nit, all in
+  `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.test.ts`.
+
+  **Checks run:**
+  - `pnpm exec vitest run packages/store`: all 21 tests fail. DB-01 to DB-11 and
+  DB-13 to DB-21 fail with `Error: not implemented` from the stub. DB-12 fails
+  on its assertion because the stub's error is "not implemented". Nothing fails
+  on an import, syntax or helper problem.
+  - `pnpm typecheck` and `pnpm lint` pass. `prettier --check packages/store`
+  passes.
+  - The `pnpm-lock.yaml` diff only adds the `packages/store` importer with links
+  to `../core` and `../grader`. No external package is added.
+  - The package files follow the conventions and match `packages/report`.
+  `index.ts` exports what store.md 3 lists.
+  - The stub matches store.md 3: `openSqliteStorage(path): SqliteStorage`,
+  `defaultStorePath(): string`, and `SqliteStorage extends StorageAdapter` with
+  `acquireGradingLock(): boolean`, `releaseGradingLock(): void` and `close():
+  void`.
+
+  **Each test against its test-cases.md entry and against wrong
+  implementations:**
+  - DB-01 to DB-10 and DB-21 follow their entries.
+  - **DB-04** saves graded and then skipped for the same id, expects `[skipped]`
+  and runs `COUNT(*)` through a separate connection. Keeping the first output
+  or adding a second row would fail it.
+  - **DB-08** checks the exact table list and the exact column order.
+  - **DB-11** checks the exact message and that the marker and `{not json` are
+  absent. `session-a` sorts before `session-bad`, so the good row parses before
+  the bad one.
+  - **DB-17** uses `process.ppid`, inserted directly. An unconditional `DELETE`
+  would fail it, and whether that process is alive does not matter here.
+  - **DB-14 to DB-19** follow their entries.
+  - **DB-20:** the two mtimes are 1h and 2h before the fixed `NOW` of 2020,
+  which is inside the default 7-day / 30-minute window. So in run 2, `session-a`
+  can only be excluded by `isGraded`, and a store that loses data or always
+  returns false fails `reads === [logB]`. An implementation that dropped `now`
+  would select nothing in run 1, so run 1's exact `saved` assertion would fail.
+  - **Determinism:**
+    - Every test uses its own `mkdtemp` folder, and `afterEach` removes it.
+    - Stores are closed in `afterEach`; a second close is guarded.
+    - The separate connections in `query`/`exec` close in a `finally`.
+    - Nothing touches `~/.skill-scope`; DB-10 only calls the function.
+    - The file modes do not depend on the umask: DB-06 creates with 0700, the
+  file gets an explicit chmod, and DB-21 chmods the folder explicitly.
+
+  **Findings**
+
+  1. **Minor, DB-12 (line 322) and DB-13 (line 337): the assertions go beyond
+  the approved test-cases.md.**
+     - The approved entries only say "throws" and "rejects". The tests also pin
+  `{ code: 'ERR_SQLITE_ERROR', message: 'file is not a database' }` and `{ code:
+  'ERR_INVALID_STATE' }`.
+     - DB-12 needs something like this: with a bare `toThrow()`, the stub's "not
+  implemented" would make it pass, so it would not be red. DB-13's code also
+  matches store.md 1.6 ("rejects with the `node:sqlite` error").
+     - I probed Node v22.18.0 (local, and the minimum in `engines`):
+       - A non-SQLite file opens without error; the first `exec` throws
+  `ERR_SQLITE_ERROR` with message `file is not a database` and errcode 26.
+       - After `close()`, `db.prepare` throws `ERR_INVALID_STATE` ("database is
+  not open").
+       - A statement prepared before `close()` throws `ERR_INVALID_STATE`
+  ("statement has been finalized").
+       - So DB-13 passes whether the implementation prepares its statements once
+  or on every call.
+     - On other 22.x versions: CI uses `.nvmrc` `22`, which means the latest
+  22.x. Node has used these codes for SQLite errors on 22 since before 22.18.
+  The message comes from SQLite itself (the SQLITE_NOTADB text), not from Node.
+  So the risk is low, but I could not run another 22.x here.
+     - Fix: keep the assertions, and update the DB-12 and DB-13 entries in
+  `/Users/lyk/skill-scope/.feature/42/test-cases.md` to name the asserted code
+  and message (with the reason above). Because the list is user-approved, the
+  user should confirm the change.
+
+  2. **Minor, DB-11 (lines 303-312): the test does not check that the error has
+  no `cause` that holds the row text.**
+     - plan.md 2.6 says "no `cause` holding the text", and store.md 1.6 says
+  error messages never hold stored output text.
+     - V8's `JSON.parse` errors can quote the input, for example `Unexpected
+  token 'n', "not json" is not valid JSON`. An implementation doing `new
+  Error(msg, { cause: e })` would pass the current test and still carry row
+  text.
+     - Fix: add `expect((error as Error).cause).toBeUndefined();`, and record it
+  in the DB-11 entry of test-cases.md with the user's ok. If you see this as
+  beyond the approved list, leave it to the code review in step 8 instead.
+
+  3. **Nit, DB-13 (lines 330-338): an early failure leaves unhandled
+  rejections.**
+     - All three promises are created first and then awaited one by one. If the
+  first one does not match, the other two rejections are never handled, and
+  Vitest reports them as extra unhandled errors that hide the real failure.
+     - Fix: `const results = await Promise.allSettled(calls);`, then assert that
+  each one is `{ status: 'rejected', reason: expect.objectContaining({ code:
+  'ERR_INVALID_STATE' }) }`. This still keeps the check against a synchronous
+  throw, because the array is built before anything is awaited.
+
+  The probe script I used is
+  `/private/tmp/claude-501/s/850101970492/scratchpad/probe.mjs`.
+  ⎿  Resuming agent a68df3c
+
+⏺ Agent "Review test files 42" finished · 1m 47s
+
+⏺ The test review found nothing blocking. All 21 tests fail only because of the
+  stub, typecheck, lint and format pass, and the reviewer found no case where a
+  wrong implementation would still pass. Two minor findings change the test case
+  list you approved, so they need your OK before the test(store) commit:
+
+  1. DB-12 and DB-13 check the exact error, not just that one happens.
+     - DB-12, a file that isn't a SQLite database: the test expects code
+       ERR_SQLITE_ERROR and the message file is not a database.
+     - DB-13, calls after close(): each call must reject with code
+       ERR_INVALID_STATE.
+     - Your approved list says only "throws" and "rejects". But a bare "throws"
+       check would pass against the stub's "not implemented" error, so DB-12
+       wouldn't fail first as TDD requires.
+     - The reviewer confirmed both errors on Node 22.18. CI uses the latest Node
+       22, which it couldn't run here, so there is a small chance the exact
+       code or message differs there.
+     - My suggestion: keep these assertions and update DB-12 and DB-13 in
+       .feature/42/test-cases.md to match.
+  2. DB-11 should also check that the error has no attached cause.
+     - The "not valid JSON" error must not carry the row's text. JSON.parse
+       errors can quote their input, so an implementation that attaches the
+       parse error as cause would pass today's test and still leak the text.
+     - My suggestion: add expect(error.cause).toBeUndefined() and note it in
+       DB-11.
+
+  A third finding, a small fix so one failing call in DB-13 doesn't also produce
+  unhandled-rejection noise, didn't change the approved list. The test-writer
+  is applying it now.
+
+  Do you agree to both changes? If you do, they go in, the reviewer re-checks
+  the tests, and I make the test(store) commit.
+
+✻ Churned for 13s · done 10:57 AM
+
+› Message from test-writer
+  I made the DB-13 change you asked for, and all 21 tests are still red because
+  of the stub.
+
+  **The change** is in
+  `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.test.ts`. The three
+  calls (`isGraded`, `save`, `list`) still go into an array first, so if any of
+  them throws synchronously the test fails right there. The test then awaits
+  `const results = await Promise.allSettled(calls)` and checks each result with
+  `toEqual({ status: 'rejected', reason: expect.objectContaining({ code:
+  'ERR_INVALID_STATE' }) })`. Nothing else in the file changed.
+
+  **Re-run of `pnpm exec vitest run packages/store`:** 21 tests, 21 failed.
+  - DB-12 fails on its assertion, `AssertionError: expected Error: not
+  implemented to match object {...}`.
+  - The other 20 fail with `Error: not implemented`, which the stub throws.
+  - DB-13 itself still fails at `openSqliteStorage` with `not implemented`.
+
+  None fails on an import, syntax or helper error. `pnpm lint`, `pnpm
+  format:check` and `pnpm typecheck` all pass.
+
+⏺ The DB-13 fix is in. Its three calls are now awaited together, so if one fails
+  the test reports it cleanly without unhandled-rejection noise. All 21 tests
+  still fail only because of the stub, and lint, format and typecheck pass.
+
+  I'm still waiting on your answer to the two changes to the test case list you
+  approved:
+
+  1. DB-12 and DB-13 check the exact error. DB-12 expects code ERR_SQLITE_ERROR
+     with the message file is not a database. DB-13 expects each call after
+     close() to reject with code ERR_INVALID_STATE. Without that, DB-12 would
+     pass against the stub instead of failing.
+  2. DB-11 also checks that the error has no cause. That way the parse error
+     can't carry the row's text along.
+
+  Do you agree to both? Once you reply, the changes go in, the reviewer
+  re-checks the tests, and I make the test(store) commit.
+
+✻ Cooked for 4s · done 10:57 AM
+
+⏺ Agent "Write test files and stub 42" finished · 33s
+
+❯ Agree to both: keep the exact error checks in DB-12 and DB-13, add the        
+  no-cause check to DB-11,                                                      
+  and update test-cases.md to match. If CI's Node 22 gives a different code or  
+  message, we adjust                                                            
+  the assertion then. Go ahead with the re-review and the test(store) commit.     ⎿  Resuming agent a68df3c
+
+⏺ Both changes have gone to the test-writer:
+
+  - DB-11: it gets the no-cause check.
+  - DB-12 and DB-13: they keep their exact error checks.
+  - Test case list: .feature/42/test-cases.md is being updated to match.
+
+  When it confirms all 21 tests still fail only because of the stub, the
+  reviewer re-checks the tests and I make the test(store) commit.
+
+✻ Worked for 8s · done 10:59 AM
+
+› Message from test-writer
+  I made both approved changes, and all 21 tests are still red because of the
+  stub.
+
+  **Test change:** DB-11 in
+  `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.test.ts` now also
+  checks `expect((error as Error).cause).toBeUndefined();`. Nothing else in the
+  file changed.
+
+  **`/Users/lyk/skill-scope/.feature/42/test-cases.md`:**
+  - **DB-11:** adds the check that `cause` is `undefined`, so the row text
+  cannot be carried through it.
+  - **DB-12:** names the error, `{ code: 'ERR_SQLITE_ERROR', message: 'file is
+  not a database' }`. It gives the reason: a bare "throws" would pass against
+  the stub, and the error was confirmed on Node 22.18.
+  - **DB-13:** names the check: the three calls are awaited with
+  `Promise.allSettled`, and each must be a rejection with `code:
+  'ERR_INVALID_STATE'`.
+  - **New note before the lock section:** the user approved these named errors
+  on 2026-12-08, and the assertions will be adjusted if CI's Node 22 gives a
+  different error.
+
+  **Checks:** `pnpm lint`, `pnpm format:check` and `pnpm typecheck` all pass.
+
+  **Red run:** `pnpm exec vitest run packages/store` gives 21 failed out of 21.
+  Twenty fail with `Error: not implemented` (DB-11 among them), and DB-12 fails
+  on its assertion against the stub's error, `AssertionError: expected Error:
+  not implemented to match object`. None fails on an import, syntax or helper
+  error.
+  ⎿  Resuming agent ad0537a
+
+⏺ Agent "Write test files and stub 42" finished · 39s
+
+⏺ Both of your approved changes are in:
+
+  - DB-11: now also checks the error has no cause.
+  - Test case list: .feature/42/test-cases.md names the exact errors for DB-12
+    and DB-13 and records your approval.
+
+  All 21 tests are still red, each because of the stub, and lint, format and
+  typecheck pass. The reviewer is re-checking the tests now. Once it reports
+  clean, I'll make the test(store) commit.
+
+✻ Cogitated for 6s · done 11:00 AM
+
+› Message from reviewer
+  Clean. All three findings are fixed, and none is still open.
+
+  1. **DB-12 and DB-13 (exact errors):** the tests still check the exact errors.
+  DB-12 expects `{ code: 'ERR_SQLITE_ERROR', message: 'file is not a database'
+  }` and DB-13 expects `code: 'ERR_INVALID_STATE'`.
+  `/Users/lyk/skill-scope/.feature/42/test-cases.md` now names those errors in
+  its DB-12 and DB-13 entries. It also gives the reason (a bare "throws" would
+  pass against the stub) and records that the user approved this on 2026-12-08.
+  2. **DB-11 (no cause):** `expect((error as Error).cause).toBeUndefined()` is
+  added, and the DB-11 entry in test-cases.md now says the same.
+  3. **DB-13 (`Promise.allSettled`):** the test now waits for all three calls
+  with `Promise.allSettled` and checks that each one is `{ status: 'rejected',
+  reason: expect.objectContaining({ code: 'ERR_INVALID_STATE' }) }`. The array
+  is still built before anything is awaited, so an implementation that throws
+  straight away instead of returning a rejected Promise still fails the test.
+
+  **Checks:**
+  - `pnpm exec vitest run packages/store`: all 21 tests fail, each for a stub
+  reason. In 20 of them the stub throws `Error: not implemented`. In DB-12 the
+  assertion fails because the error it gets is the stub's `not implemented`. No
+  unhandled rejections and no failures from imports, syntax or helpers.
+  - `pnpm typecheck`, `pnpm lint` and `prettier --check packages/store` all
+  pass.
+
+  The step 7 `test(...)` commit can go ahead.
+
+⏺ Bash(cd /Users/lyk/skill-scope && git status --short && git add
+      packages/store/package.json packages/store/tsconfig.json
+      packages/store/src/index.ts packages/store/s…)
+  ⎿   M pnpm-lock.yaml
+     ?? packages/store/
+      packages/store/package.json               |  16 +
+     … +7 lines (ctrl+o to expand)
+
+⏺ Agent "Review test files 42" finished · 28s
+
+⏺ Bash(git commit -q -F - <<'EOF'
+      test(store): SQLite storage adapter tests and stub (#42)…)
+  ⎿  68efcb0 test(store): SQLite storage adapter tests and stub (#42)
+
+⏺ implementer(Implement SQLite store 42)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The test review came back clean, so I committed the tests and stub as 68efcb0 
+  test(store): SQLite storage adapter tests and stub (#42). It holds the new
+  packages/store package, DB-01 to DB-21, and the pnpm-lock.yaml update.
+
+  Step 8 has started. A new implementer is filling in
+  packages/store/src/sqlite-storage.ts to the plan without changing any test. It
+  is also making the two doc changes:
+  - CLAUDE.md: add packages/store to the package list and move the SQLite local
+    store from Planned to Current.
+  - docs/tech/store.md 1.4: correct the list() row, as you decided.
+
+  Then it runs every Definition of Done check. A separate reviewer and a
+  separate security reviewer will check the code after that.
+
+✻ Cogitated for 20s · done 11:01 AM
+
+› Message from implementer
+  The SQLite storage adapter for #42 is done. All 21 store tests (DB-01 to
+  DB-21) pass, no test was changed, and every Definition of Done check passes.
+  Nothing is committed.
+
+  **Files changed**
+  - `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts`: the stub is
+  replaced with the implementation, following plan section 2 and store.md.
+    - `openSqliteStorage` creates the folder with mode 0700 (an existing folder
+  keeps its mode), opens the database, sets the file to 0600 and creates both
+  STRICT tables. If setting the mode or creating the tables fails, it closes the
+  database and rethrows (Q3).
+    - The three `StorageAdapter` methods are `async`, so errors, including use
+  after `close()`, come back as rejections.
+    - `list` runs `SELECT session_id, output ... ORDER BY session_id` (Q1).
+  Invalid JSON gives the fixed error naming the Session id, with no row text and
+  no `cause`.
+    - The grading lock and the `isAlive` check follow plan 2.7 and 2.8.
+  `close()` does not release the lock.
+    - All SQL uses `?` parameters.
+  - `/Users/lyk/skill-scope/CLAUDE.md`:
+    - `packages/store` is added to the intro package list.
+    - In the Tech stack, the Current list gains "Local store: SQLite through
+  Node's built-in `node:sqlite` (`packages/store`)" and that line is removed
+  from Planned.
+    - The Architecture line is unchanged.
+  - `/Users/lyk/skill-scope/docs/tech/store.md`: only the `list()` row of 1.4
+  changed, to `SELECT session_id, output FROM grade_outputs ORDER BY session_id`
+  (Q1). Nothing else was reformatted.
+
+  **Check results**
+  | Check | Result |
+  | --- | --- |
+  | `pnpm format:check` | Passes |
+  | `pnpm lint` | Passes |
+  | `pnpm typecheck` | Passes in all packages, `packages/store` included |
+  | `pnpm test:unit` | 17 files and 456 tests pass |
+  | `pnpm audit --audit-level high` | Passes: 1 low and 2 moderate issues, none
+  high or critical |
+
+  Overall coverage:
+  | Measure | Coverage |
+  | --- | --- |
+  | Statements | 91.02% |
+  | Branches | 86.69% |
+  | Functions | 93.13% |
+  | Lines | 91.92% |
+
+  `packages/store/src/sqlite-storage.ts` alone has 89.13% statements, 60%
+  branches, 100% functions and 93.02% lines. The lines no test reaches are
+  82-83, the rollback-and-rethrow path in `acquireGradingLock`, and 109, the
+  rethrow for a `process.kill` error other than EPERM or ESRCH.
+
+  **Security checklist** (`docs/dev/security.md`): SQL is parameterized, nothing
+  goes over the network, error messages hold no stored output text, and no
+  dependency was added. The server and team-scope items do not apply. No
+  benchmark is needed, because the change cannot alter Evaluation Results.
+
+  **Choices the plan left open**
+  - The six statements are prepared once at open, after the try/catch, rather
+  than on each call. That is why a call after `close()` fails with
+  `ERR_INVALID_STATE`, which DB-13 expects.
+  - The CLAUDE.md intro line is wrapped after `packages/store` and to stay
+  within the 100-character print width.
+  - There are no other deviations from the plan.
+
+  The tests print Node's SQLite `ExperimentalWarning`, as the plan expects;
+  hiding it is the CLI's job.
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ reviewer (Code review issue 42)
+   └ security-reviewer (Security review issue 42)
+
+⏺ Agent "Implement SQLite store 42" finished · 2m 21s
+
+⏺ The SQLite store is implemented. All 21 store tests pass with no test changed,
+  and every check the implementer ran passes:
+
+  ┌──────────────────────────┬──────────────────────────────────────────────┐
+  │          Check           │                    Result                    │
+  ├──────────────────────────┼──────────────────────────────────────────────┤
+  │ pnpm format:check        │ passes                                       │
+  ├──────────────────────────┼──────────────────────────────────────────────┤
+  │ pnpm lint                │ passes                                       │
+  ├──────────────────────────┼──────────────────────────────────────────────┤
+  │ pnpm typecheck           │ passes                                       │
+  ├──────────────────────────┼──────────────────────────────────────────────┤
+  │ pnpm test:unit           │ 456 tests pass; lines 91.9%, branches 86.7%  │
+  │                          │ (minimum is 70%)                             │
+  ├──────────────────────────┼──────────────────────────────────────────────┤
+  │ pnpm audit --audit-level │ no high or critical issues                   │
+  │  high                    │                                              │
+  └──────────────────────────┴──────────────────────────────────────────────┘
+
+  It also made the two planned doc changes. CLAUDE.md now lists packages/store
+  and has SQLite under Current in the Tech stack. In docs/tech/store.md 1.4,
+  only the list() row changed, as you decided.
+
+  Two error paths have no test:
+  - the rollback when taking the grading lock fails partway
+  - the rethrow when the check on the lock's process fails with something other
+    than "gone" or "no permission"
+
+  A separate code reviewer and a separate security reviewer are now checking the
+  code. Once both reports are in, the implementer fixes anything they find and
+  I make the feat(store) commit.
+
+✻ Brewed for 20s · done 11:04 AM
+
+› Message from security-reviewer
+  Security review of #42 (SQLite storage adapter), branch feat/42-sqlite-store,
+  commit 68efcb0 plus the uncommitted diff. Nothing is blocking. There are two
+  minor findings and two nits. All of them are within what docs/tech/store.md
+  accepts, so none need a change before the feat commit.
+
+  Checklist items I went through (docs/dev/security.md):
+  - **No upload of Session content, code, tokens or model keys:** pass. The
+  store only uses node:fs, node:os, node:path and node:sqlite, and has no
+  network call. `save` stores `JSON.stringify(output)` under `output.sessionId`
+  and nothing else. The lock row holds only a pid.
+  - **Server queries scoped by team, new endpoints authorized:** does not apply
+  (no server code).
+  - **All SQL parameterized, no shell interpolation:** pass. All six prepared
+  statements use `?` placeholders. The only `exec` calls are the fixed SCHEMA
+  string and the literals BEGIN IMMEDIATE, COMMIT and ROLLBACK. Nothing is
+  concatenated into SQL, and no shell is used. DB-?? also round-trips a Session
+  id containing `'`, `;` and `--`.
+  - **No secrets or Session content in logs, errors, tests or fixtures:** pass.
+    - The invalid-JSON error in `list()` (packages/store/src/sqlite-storage.ts,
+  `list`) is a new `Error` with a fixed message. It uses a bare `catch {}`, so
+  there is no `cause`, and neither the SyntaxError nor the row text reaches it.
+  It contains only the Session id, which store.md 1.6 allows.
+    - Other errors are raw node:sqlite or fs errors. Those carry SQLite codes
+  and paths, not bound values.
+    - The fixtures are synthetic.
+  - **Dependencies pinned, two weeks old, audit clean:** pass.
+  packages/store/package.json adds only `@skill-scope/core` and
+  `@skill-scope/grader` as `workspace:*`. The pnpm-lock.yaml diff in 68efcb0
+  only adds the `packages/store` importer with two `link:` entries, with no new
+  external package. `pnpm audit --audit-level high` exits 0 (1 low and 2
+  moderate, which already existed and are below the threshold).
+  - **Tests stay out of the real ~/.skill-scope:** pass. Every store path comes
+  from `mkdtemp(join(tmpdir(), 'store-'))` and is removed in `afterEach`. DB-10
+  only calls `defaultStorePath()` and creates nothing. I ran the store tests: 21
+  of 21 passed, and `/Users/lyk/.skill-scope` still does not exist afterwards.
+
+  Findings:
+
+  1. **Minor:** the file is readable by other users between creation and
+  `chmodSync`, but the folder makes this unexploitable in the default case.
+  File: /Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts,
+  `openSqliteStorage`, the `new DatabaseSync(path)` then `chmodSync(path,
+  0o600)` lines. Checklist item: no Session content exposed / A04.
+     - I checked this in the scratchpad (umask 022). Right after `new
+  DatabaseSync`, the new file is mode 0644 and 0 bytes. After the chmod, the
+  `-journal` file SQLite creates copies 0600 from the main file. So no data is
+  ever written while the file is 0644.
+     - The remaining risk: another local user who opens the empty file during
+  that window keeps their file descriptor after the chmod, and could read data
+  written later. That needs the folder to be reachable by them.
+     - With a freshly created 0700 folder it is not reachable. With an existing
+  folder whose mode is kept (DB-21 keeps 0755), or with `--db` pointing into a
+  shared folder, it is.
+     - The umask can only make the 0700 folder stricter, so it cannot loosen
+  anything. The file mode is set explicitly, so it does not depend on the umask.
+     - This matches what store.md 1.3 accepts ("the mode of an existing folder
+  is not changed").
+     - Fix, if wanted: create the file 0600 before SQLite opens it
+  (`closeSync(openSync(path, 'a', 0o600))` before `new DatabaseSync`). If the
+  design should stay as it is, add one line to store.md 1.8 Known Limitations
+  naming the window for existing, looser folders.
+
+  2. **Minor:** symlinks and existing files at `path` are followed. Same file
+  and function. Checklist item: A05/A10 (unsafe handling of external input).
+     - Both `new DatabaseSync` and `chmodSync` follow symlinks.
+     - An existing file or symlink target owned by another user makes
+  `chmodSync` fail with EPERM, so `openSqliteStorage` throws. That is safe.
+     - A symlink to one of the user's own files changes that file to 0600 before
+  `CREATE TABLE` fails on a non-SQLite file. This order is intentional (plan
+  2.3).
+     - Worse, if the target is an empty file the user owns, SQLite writes the
+  store into it.
+     - This only matters when `--db` points into a folder that someone else can
+  write to. The default path is not affected.
+     - Fix (optional): `lstatSync(path)` before opening, and throw when the path
+  is a symlink or not a regular file. Or record this as a known limitation for
+  `--db` in store.md 1.8.
+
+  3. **Nit:** a pid of 0 or below in the lock row keeps the lock "held" forever.
+  File: /Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts, `isAlive`
+  and the `grading_lock` schema. Checklist item: A10.
+     - I checked: `process.kill(0, 0)` and `process.kill(-1, 0)` both succeed
+  (they target the process group and all processes), so a row with pid 0 or a
+  negative pid counts as alive and is never taken over.
+     - Signal 0 never delivers a signal, so the pid cannot be used to kill or
+  signal anything.
+     - Pids outside int32 make `process.kill` throw ERR_INVALID_ARG_TYPE, which
+  is rethrown, so the lock is not taken.
+     - Only the file's owner can write the row, so the only possible harm is a
+  self-inflicted stuck lock.
+     - Fix: in `isAlive`, `if (!Number.isInteger(pid) || pid <= 0) return
+  false;`. Or add `CHECK (pid > 0)` to the schema, but that changes the schema
+  in store.md 1.4.
+
+  4. **Nit:** no output-size or shape check on `save`. This follows store.md 1.1
+  ("does not validate the shape"). Any extra runtime properties on the object
+  passed to `save` would be stored as they are. It is not reachable today
+  because the Grader builds the object. No change is needed; I mention it only
+  because the brief asks that nothing beyond the GradeOutput is stored.
+
+  Other points checked:
+  - **No network:** there is no fetch, http or child_process in the source.
+  `spawnSync` is used only in the tests, to get the pid of a process that has
+  exited.
+  - **Lock transaction:** `BEGIN IMMEDIATE` is outside the `try`, so a failed
+  BEGIN leaves no transaction open, and ROLLBACK runs only when
+  `db.isTransaction` is true. That is correct.
+  - **No handle leak on a failed open:** `db.close()` runs before the error is
+  rethrown.
+
+  Verdict: no blocking issues; I would call it clean, with the minor and nit
+  items above as optional changes or additions to store.md 1.8.
+
+⏺ The security review found nothing blocking: SQL is parameterized, the store
+  sends nothing over the network, error messages hold no stored text, no
+  dependency was added, the audit is clean, and the tests never touch
+  ~/.skill-scope.
+
+  It raised two minor findings and two nits. All of them fall within what
+  docs/tech/store.md already accepts:
+
+  1. A short window before the file is made private. SQLite creates the file
+     with normal permissions, and the code then sets it to 0600. Nothing is
+     written in between, but another user who opened the empty file in that
+     moment could keep reading it later. They can only reach it when the folder
+     already existed with looser permissions (DB-21 keeps an existing 0755
+     folder) or when --db points at a shared folder.
+     - Possible fix: create the file as 0600 before SQLite opens it, one line.
+     - Or: add the window to Known Limitations in store.md 1.8.
+  2. Links at the database path are followed. If --db points at a link someone
+     else planted in a folder they can write to, the store can end up writing
+     into another of your files. The default path isn't affected.
+     - Possible fix: refuse a path that is a link or not a regular file.
+     - Or: note it in store.md 1.8.
+  3. Nit: a process id of 0 or below in the lock row makes the lock look held
+     forever. Only the file's owner can write that row, so the only harm is a
+     lock you stuck yourself.
+  4. Nit: save doesn't check the shape of what it stores. That is how the design
+     defines it, so nothing to change.
+
+  I'll bring these to you together with the code review, which is still running.
+  Fixing 1 or 2 means changing the design, so those choices are yours.
+
+✻ Worked for 6s · done 11:05 AM
+
+⏺ Agent "Security review issue 42" finished · 1m 10s
+
+› Message from reviewer
+  Step 8 code review for #42 (uncommitted diff on feat/42-sqlite-store). I
+  changed no files.
+
+  **Verdict:** there is nothing blocking or minor, only the two nits below. The
+  implementation follows store.md 1.3–1.7 and section 3, the approved plan and
+  the scope.
+
+  **Checks**
+  - `pnpm format:check`, `pnpm lint` and `pnpm typecheck` all pass.
+  - `pnpm test:unit` passes: 17 files, 456 tests.
+  - Total coverage is 91.92% lines and 86.69% branches.
+  `packages/store/src/sqlite-storage.ts` is at 93.02% lines and 60% branches;
+  lines 82-83 and 109 are not covered.
+  - I did not run `pnpm audit`, which the brief didn't ask for. It is still on
+  the Definition of Done list.
+
+  **What I verified, in
+  /Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts**
+  - **Folder and file modes:**
+    - The folder is created with `mkdirSync(dirname(path), { recursive: true,
+  mode: 0o700 })`, so an existing folder keeps its mode.
+    - The file is set with `chmodSync(path, 0o600)` on every open, after `new
+  DatabaseSync` and before `CREATE TABLE`, matching the order in section 2 and
+  plan 2.3.
+  - **SQL:**
+    - The schema matches 1.4. Only the SQL comments are left out.
+    - The six statements match the 1.4 table word for word, with the corrected
+  `list()` row.
+    - The `save` statement is split into two string literals joined with `+`.
+  That joins fixed text only; every value goes in through `?`.
+  - **acquireGradingLock:**
+    - `BEGIN IMMEDIATE` runs outside the `try`. If BEGIN fails (for example with
+  SQLITE_BUSY), no transaction is open and the error goes straight to the
+  caller with nothing left to roll back.
+    - The live-holder branch rolls back and returns `false`. The take branch
+  commits and returns `true`.
+    - The `catch` rolls back only when `db.isTransaction` is true, then
+  rethrows. No transaction is left open.
+    - `isTransaction` exists from Node 22.16, which is below the `>=22.18`
+  engines floor.
+  - **isAlive:** no error or `EPERM` means alive, `ESRCH` means gone, and any
+  other error is rethrown. This matches 1.7 and "on any error it rolls back and
+  throws".
+  - **Promise vs sync:** `isGraded`, `save` and `list` are `async` arrows, so a
+  sync throw from `node:sqlite` (closed database, SQLITE_BUSY) becomes a
+  rejection. `acquireGradingLock`, `releaseGradingLock`, `close` and
+  `openSqliteStorage` are synchronous.
+  - **Error messages:** the invalid-JSON error uses the fixed text, holds only
+  the Session id, and has no `cause`. Nothing else the store throws contains
+  stored output text.
+  - **Failed open:** if `chmodSync` or the schema `exec` throws, the database is
+  closed before the error is rethrown. A failure in `mkdirSync` or the
+  constructor leaves nothing open.
+  - **KISS/YAGNI:** it is one file with no extra options, no `busy_timeout`, no
+  retry, no timestamps and no new dependency.
+  - **Conventions:**
+    - Imports use the `node:` prefix, and the two type imports use `import
+  type`.
+    - The casts `row.session_id as string`, `row.output as string` and `row.pid
+  as number` each carry a comment pointing to the STRICT columns.
+    - `noUncheckedIndexedAccess` is respected: `get()` returning `undefined` is
+  handled.
+  - **CLAUDE.md:** the edits match store.md 1.9 and plan section 5.
+  `packages/store` is added to the intro list, "Local store: SQLite through
+  Node's built-in `node:sqlite` (`packages/store`)" moves to Current, and the
+  Planned bullet is removed. The Architecture line is unchanged (Q4).
+  - **docs/:** `git diff --stat` shows only `docs/tech/store.md`, with one line
+  changed: the `list()` row of 1.4 (`SELECT session_id, output ...`). Nothing
+  else under docs/ was touched or reformatted.
+
+  **Uncovered lines 82-83 and 109: acceptable, and the code should stay as it
+  is**
+  - **Line 109 (rethrow in isAlive):** this is the "any other error throws" rule
+  of 1.7. Treating unknown errors as "gone" would be no simpler and could take
+  a lock that is really held.
+  - **Lines 82-83 (catch in acquireGradingLock):**
+    - The `isTransaction` guard is needed. SQLite rolls back on its own after
+  some errors (for example SQLITE_FULL or IOERR). A plain `ROLLBACK` would then
+  throw "cannot rollback - no transaction is active" and hide the first error.
+    - test-cases.md deliberately leaves SQL failures untested.
+    - All three lines could be covered cheaply if wanted, as a separate
+  `test(...)` commit:
+      1. Insert `(1, 2**31)` into `grading_lock`. STRICT INTEGER accepts it.
+      2. `process.kill(2**31, 0)` throws `ERR_INVALID_ARG_TYPE`. I confirmed
+  this on the local Node.
+      3. `acquireGradingLock()` should then throw, and `db.isTransaction` should
+  be false afterwards.
+    - This is optional; coverage is already above the 70% minimum.
+
+  **Findings**
+
+  1. **nit**, `packages/store/src/sqlite-storage.ts:42-52`
+     - **Problem:** the six `db.prepare` calls run after the `try` that closes
+  the database on a failed open. If a prepare threw, the handle would leak. In
+  practice this can't happen once the schema `exec` has succeeded, which is why
+  this is only a nit.
+     - **Fix (optional):** move the prepares, and the `return`, inside the
+  existing `try` so every failure after `new DatabaseSync` closes the database.
+  Or leave it as it is.
+
+  2. **nit**, `packages/store/src/sqlite-storage.ts:11`
+     - **Problem:** the JSDoc on `acquireGradingLock` leaves out "(1.7)" and
+  "Throws on SQL errors." from the store.md section 3 interface. This line came
+  from the stub in 68efcb0, not from this diff.
+     - **Fix:** copy the section 3 comment as written: "Takes the grading lock
+  of this database (1.7). `false` when a live process holds it. Throws on SQL
+  errors."
+
+  Files reviewed:
+  - /Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts
+  - /Users/lyk/skill-scope/packages/store/src/sqlite-storage.test.ts
+  - /Users/lyk/skill-scope/CLAUDE.md
+  - /Users/lyk/skill-scope/docs/tech/store.md
+  - /Users/lyk/skill-scope/.feature/42/plan.md, scope.md and test-cases.md
+
+⏺ Answered Claude's questions:
+  ⎿  · Security finding 1: SQLite creates the database file with default 
+     permissions, and the store sets it to 0600 right after. Nothing is written 
+     in between, but another user could open the empty file in that window and 
+     keep reading it later. They can only reach it when the folder already 
+     existed with looser permissions, or when --db points into a shared folder. 
+     What should we do? → Pre-create 0600 (Recommended)
+     · Security finding 2: the store follows a symlink at the database path. If 
+     --db points into a folder another user can write to, a planted symlink 
+     could make the store write into one of your own files. The default path is 
+     not affected. What should we do? → Document only (Recommended)
+     · Security nit: a lock row whose pid is 0 or negative counts as held 
+     forever, because process.kill(0, 0) succeeds. Only the database file's 
+     owner can write that row, so the only harm is a lock you stuck yourself. 
+     Should isAlive treat a pid of 0 or below as gone? → Leave as is 
+     (Recommended)
+
+⏺ Agent "Code review issue 42" finished · 1m 45s
+  ⎿  Resuming agent a67639d
+
+⏺ The code review is in, and neither review has a blocking finding. The code
+  reviewer confirmed the code matches the design, including the exact SQL, the
+  lock transaction and its rollback, file modes, and the rule that errors return
+  as rejections. It raised two nits. It also said the two lines with no test
+  are fine as they are.
+
+  The implementer is now making these changes:
+  1. The file is created as 0600 before SQLite opens it. The existing set to
+     0600 on every open stays. store.md 1.3 is updated to match.
+  2. The store follows a symlink at the database path. That goes as a bullet in
+     Known Limitations in store.md 1.8, with no code change.
+  3. Code review nit: a failure while setting up the store's SQL statements now
+     also closes the database.
+  4. Code review nit: the comment on acquireGradingLock now matches section 3 of
+     store.md word for word.
+
+  As you decided, a lock row with a process id of 0 or below stays as it is.
+
+  Then it reruns every check. After that, the two reviewers re-check the code
+  and I make the feat(store) commit.
+
+✻ Worked for 24s · done 11:09 AM
+
+› Message from implementer
+  I applied all four review changes to the uncommitted work, and all five checks
+  pass again. No test was changed and nothing is committed.
+
+  **Changes**
+  1. **File created at 0600:** in `openSqliteStorage`, `closeSync(openSync(path,
+  'a', 0o600))` now runs after `mkdirSync` and before `new DatabaseSync(path)`.
+  `chmodSync(path, 0o600)` still runs on every open. `closeSync` and `openSync`
+  are added to the `node:fs` import.
+  2. **store.md 1.3 File row** now reads: "Created with mode `0600` (owner read
+  and write only) before SQLite opens it, when missing, then set to mode `0600`
+  on each open". I left section 2 unchanged. Its flowchart and steps leave out
+  the file-creation step, but they don't say anything the code contradicts.
+  3. **Symlink limitation:** one bullet is added to store.md 1.8: "**Symlinks at
+  the database path.** The store follows a symlink at the database path, so a
+  `--db` path inside a folder that other users can write to is not safe. The
+  default path is not affected."
+  4. **Prepares inside the try:** the six `db.prepare` calls and the `return`
+  are now inside the existing `try`. The `catch` closes the database and
+  rethrows, so any failure after `new DatabaseSync` closes it.
+  5. **JSDoc:** the comment on `acquireGradingLock` is now the store.md section
+  3 text, word for word. It stays on one line of about 115 characters; Prettier
+  doesn't wrap comments and `format:check` passes.
+
+  The pid <= 0 case is unchanged, as the user decided. Nothing else under
+  `docs/` was touched.
+
+  **Check results**
+  | Check | Result |
+  | --- | --- |
+  | `pnpm format:check` | Passes |
+  | `pnpm lint` | Passes |
+  | `pnpm typecheck` | Passes |
+  | `pnpm test:unit` | 17 files and 456 tests pass |
+  | `pnpm audit --audit-level high` | Passes: 1 low and 2 moderate issues, none
+  high or critical |
+
+  Overall coverage:
+  | Measure | Coverage |
+  | --- | --- |
+  | Statements | 91.03% (975/1071) |
+  | Branches | 86.69% (632/729) |
+  | Functions | 93.13% (190/204) |
+  | Lines | 91.92% (877/954) |
+
+  `packages/store/src/sqlite-storage.ts` has 89.36% statements, 60% branches,
+  100% functions and 93.18% lines. The lines no test reaches are 80-81, the
+  rollback-and-rethrow path in `acquireGradingLock`, and 111, the rethrow for a
+  `process.kill` error other than EPERM or ESRCH.
+
+  **Diff summary against HEAD (68efcb0), uncommitted**
+  | File | Diff | Content |
+  | --- | --- | --- |
+  | `/Users/lyk/skill-scope/CLAUDE.md` | +3 / -2 | `packages/store` in the intro
+  list; local store moved from Planned to Current in the Tech stack |
+  | `/Users/lyk/skill-scope/docs/tech/store.md` | +3 / -2 | The 1.4 `list()` SQL
+  (Q1), the 1.3 File row, the 1.8 symlink bullet |
+  | `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts` | about +96 /
+  -4 | Stub replaced by the implementation |
+  ⎿  Resuming agent aed13bb  ⎿  Resuming agent a178ac1
+
+⏺ Agent "Implement SQLite store 42" finished · 1m 4s
+
+⏺ The implementer has applied all four review fixes without changing any test,
+  and every check passes again:
+
+  ┌──────────────────────────────┬──────────────────────────────────────────┐
+  │            Check             │                  Result                  │
+  ├──────────────────────────────┼──────────────────────────────────────────┤
+  │ pnpm format:check            │ passes                                   │
+  ├──────────────────────────────┼──────────────────────────────────────────┤
+  │ pnpm lint                    │ passes                                   │
+  ├──────────────────────────────┼──────────────────────────────────────────┤
+  │ pnpm typecheck               │ passes                                   │
+  ├──────────────────────────────┼──────────────────────────────────────────┤
+  │ pnpm test:unit               │ 456 tests pass; lines 91.9%, branches    │
+  │                              │ 86.7%                                    │
+  ├──────────────────────────────┼──────────────────────────────────────────┤
+  │ pnpm audit --audit-level     │ no high or critical issues               │
+  │ high                         │                                          │
+  └──────────────────────────────┴──────────────────────────────────────────┘
+
+  - Database file: it is now created as 0600 before SQLite opens it, and it is
+    still set to 0600 on every open.
+  - docs/tech/store.md: three edits, nothing else reformatted: the list() row in
+    1.4, the File row in 1.3, and a new Known Limitations bullet in 1.8 on
+    symlinks at the database path.
+
+  The code reviewer and the security reviewer are re-checking the changes. If
+  both come back clean, I'll make the feat(store) commit.
+
+✻ Churned for 12s · done 11:10 AM
+
+› Message from security-reviewer
+  Re-review of the uncommitted diff for #42
+  (/Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts and
+  /Users/lyk/skill-scope/docs/tech/store.md): clean. Fix 1 closes the window,
+  and the doc edits describe the remaining limitation accurately. Nothing is
+  blocking. One optional nit on the doc wording is below.
+
+  **Fix 1 closes the window.**
+  - `closeSync(openSync(path, 'a', 0o600))` runs before `new
+  DatabaseSync(path)`, so a new file is created with mode 0600 from the start.
+  SQLite then opens a file that already exists, and the store file is never
+  0644.
+  - I checked this in the scratchpad: with umask 022, the new file is 0600.
+  - The umask can only take bits away from 0600, and the `chmodSync(path,
+  0o600)` that still runs on every open sets it back to exactly 0600. So the end
+  mode is 0600 whatever the umask.
+  - The `'a'` flag never truncates, so an existing store keeps its data.
+  - If the file already exists, its mode is left alone at creation and the chmod
+  fixes it. If another user owns it, the chmod fails with EPERM and
+  `openSqliteStorage` throws, which is the same safe result as before.
+  - The `-journal` file copies the main file's mode, so it is also 0600.
+  - The implementer also moved the `db.prepare` calls inside the `try`, so a
+  failed prepare now closes the database too. That is an improvement.
+  - I re-ran the store tests: 21 of 21 pass.
+
+  **The doc edits are accurate.**
+  - store.md 1.3 now says the file is created with mode 0600 before SQLite opens
+  it, then set to 0600 on each open. That matches the code.
+  - The new store.md 1.8 bullet says a symlink at the database path is followed,
+  so a `--db` path inside a folder other users can write to is not safe, and
+  the default path is not affected. That is correct.
+  - One more effect of fix 1: the `openSync` also follows a dangling symlink and
+  creates a 0600 file owned by the user at its target. The bullet's general
+  warning about shared writable folders already covers that.
+
+  **Nit (optional, store.md 1.8, the symlink bullet):** another user could also
+  plant a hard link in a shared writable folder. That works where the OS allows
+  hard links to other users' files, such as macOS or Linux without
+  `protected_hardlinks`. Its effect is the same as a symlink: the chmod and the
+  SQLite writes land on the linked file. If you want the bullet to be complete,
+  write "a symlink or hard link at the database path". Otherwise it can stay as
+  it is.
+
+  **Findings 3 and 4 left as they are:** both were nits and both follow the
+  design, so neither is open.
+
+  **`pnpm audit --audit-level high`:** exits 0 (1 low and 2 moderate, the same
+  as before and below the threshold). No dependency was added.
+
+⏺ The security re-review came back clean:
+
+  - File window closed: the file is now created as 0600 before SQLite opens it,
+    whatever the umask.
+  - Doc edits accurate: the store.md 1.3 and 1.8 changes match the code.
+  - Audit: no high or critical issues.
+
+  It made one optional wording suggestion: the 1.8 bullet could say "a symlink
+  or hard link at the database path". A hard link planted in a folder other
+  users can write to has the same effect as a symlink. Unless you'd rather keep
+  the wording as is, I'll have the implementer apply it together with anything
+  the code re-review raises. The code re-review is still running.
+
+✻ Baked for 4s · done 11:11 AM
+
+⏺ Agent "Security review issue 42" finished · 27s
+
+› Message from reviewer
+  Re-review of the uncommitted #42 diff. I changed no files.
+
+  **Verdict:** clean apart from one nit in store.md section 2. Both earlier nits
+  are fixed, and the two security fixes match the code.
+
+  **Checks:** `pnpm format:check`, `pnpm lint` and `pnpm typecheck` pass. `pnpm
+  test:unit` passes: 17 files, 456 tests, 91.92% lines in total.
+  `sqlite-storage.ts` is at 93.18% lines; lines 80-81 and 111 are not covered.
+  These are the same `isTransaction` rollback guard and `isAlive` rethrow as
+  before, only moved down a few lines, so my earlier reasoning still holds.
+
+  **Code, /Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts**
+  - **Earlier nit 1 (fixed):** the six prepares and the `return` are now inside
+  the `try`, at lines 36-94. Any failure after `new DatabaseSync` closes the
+  database and rethrows. The steps run in this order: `mkdirSync` 0700,
+  pre-create, `new DatabaseSync`, `chmodSync`, schema.
+  - **Earlier nit 2 (fixed):** the `acquireGradingLock` JSDoc at line 11 now
+  matches store.md section 3.
+  - **Pre-create fix:** line 34 is `closeSync(openSync(path, 'a', 0o600))`.
+    - It creates a missing file as 0600 (the umask can only make that stricter).
+    - It leaves an existing file's contents alone, so DB-12 (a non-SQLite file)
+  still gets "file is not a database".
+    - It leaks no descriptor.
+    - Any error it throws comes before the database exists, so nothing needs
+  closing. This fits the 1.6 row "the file cannot be opened or set to `0600`".
+  - **Chmod on every open:** `chmodSync(path, 0o600)` still runs on every open.
+  - **Unchanged:** the SQL, the lock transaction handling, `isAlive` and the
+  Promise/sync split are the same as in the first review.
+
+  **Docs**
+  - `git diff --stat -- docs/` shows only `docs/tech/store.md`, with 3
+  insertions and 2 deletions:
+    - **1.3 File row:** it now says the file is created as 0600 before SQLite
+  opens it, then set to 0600 on each open. This matches lines 33-37.
+    - **1.4 list() row:** the change already approved in scope.md.
+    - **New 1.8 bullet on symlinks:** accurate. Both `openSync` and
+  `DatabaseSync` follow a symlink at the path, and the code does not try to
+  block it.
+  - Nothing else under docs/ changed or was reformatted.
+  - The CLAUDE.md edits are unchanged and still match store.md 1.9.
+
+  **Findings**
+
+  1. **nit**, `/Users/lyk/skill-scope/docs/tech/store.md` section 2 (the mermaid
+  flowchart and step 1)
+     - **Problem:** the flow still goes straight from `mkdir folder, 0700` to
+  `new DatabaseSync`, without the new pre-create step. Step 1 also says only
+  "creates the folder, opens the database, sets the file mode...". It doesn't
+  contradict the code, but it no longer shows the steps in their real order, now
+  that 1.3 describes the pre-create.
+     - **Fix (optional, one line each):**
+       - Flowchart: add a node between the two, for example `B --> P[create file
+  0600 if missing] --> C[new DatabaseSync]`.
+       - Step 1: "creates the folder, creates the file as `0600` when missing,
+  opens the database, ...".
+     - Leaving it as it is also fits the instruction to keep docs/ edits
+  minimal; that is the user's call.
+
+  No other findings.
+  ⎿  Resuming agent a67639d
+
+⏺ Agent "Code review issue 42" finished · 1m 5s
+
+⏺ The code re-review also came back clean. It confirmed both earlier nits are
+  fixed, the security fixes match the code, the doc edits match store.md, and
+  all checks pass.
+
+  Each re-review raised one optional wording fix in docs/tech/store.md. I've had
+  the implementer apply both, since they only make the doc match the code:
+  - 1.8: the bullet now says "a symlink or hard link at the database path".
+  - Section 2: the flowchart and step 1 now include creating the file as 0600
+    when it's missing.
+
+  Once it confirms that formatting passes and only store.md changed under docs/,
+  I'll make the feat(store) commit. Tell me before then if you'd rather leave
+  those two doc lines as they were.
+
+✻ Cogitated for 10s · done 11:11 AM
+
+› Message from implementer
+  I applied both doc nits to `/Users/lyk/skill-scope/docs/tech/store.md` and
+  changed nothing else. Nothing is committed.
+
+  1. **1.8 symlink bullet:** it now says "a symlink or hard link at the database
+  path"; the rest of the bullet is as it was.
+  2. **Section 2 pre-create step:**
+     - In the flowchart, `B --> C` is replaced by `B --> P[create file 0600 if
+  missing]` and `P --> C[new DatabaseSync]`.
+     - Step 1 now reads "creates the folder, creates the file as `0600` when
+  missing, opens the database, sets the file mode and creates both tables (1.3,
+  1.4)."
+
+  `pnpm format:check` passes. `git diff --stat -- docs/` lists only
+  `docs/tech/store.md` (6 insertions, 4 deletions); that total includes the
+  earlier 1.3, 1.4 and 1.8 edits.
+
+⏺ Bash(git status --short && pnpm -s format:check >/dev/null && pnpm -s lint
+      >/dev/null && pnpm -s typecheck >/dev/null && pnpm -s test:unit 2>&1 |
+      grep -E "Tests|All…)
+  ⎿   M CLAUDE.md
+      M docs/tech/store.md
+      M packages/store/src/sqlite-storage.ts
+     … +5 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+⏺ Agent "Implement SQLite store 42" finished · 12s
+
+⏺ Bash(git add packages/store/src/sqlite-storage.ts CLAUDE.md docs/tech/store.md
+      && git diff --cached --stat && git commit -q -F - <<'EOF'
+      feat(store): SQLite storage…)
+  ⎿   CLAUDE.md                            |   5 +-
+      docs/tech/store.md                   |  10 ++--
+      packages/store/src/sqlite-storage.ts | 100 ++++++++++++++++++++++++++
+     … +5 lines (ctrl+o to expand)
+
+⏺ The SQLite storage adapter for #42 is built and committed on
+  feat/42-sqlite-store. Nothing is pushed yet.
+
+  Commits
+  - 68efcb0 test(store): SQLite storage adapter tests and stub (#42): the new
+    packages/store package with 21 failing tests (DB-01 to DB-21) and a stub.
+  - 0742af8 feat(store): SQLite storage adapter (#42): the implementation, plus
+    the doc changes:
+    - CLAUDE.md: packages/store is listed, and the local store moved to Current
+      in the Tech stack.
+    - docs/tech/store.md: five small edits, all matching the code:
+      - 1.4: list() also reads session_id, as you decided.
+      - 1.3: the file is created as 0600.
+      - 1.8: a new Known Limitations bullet on symlinks and hard links.
+      - Section 2: the flowchart and steps include creating the file.
+
+  I made no separate refactor commit, because the review fixes went in before
+  the feat commit.
+
+  Checks, rerun just before the commit
+
+  ┌─────────────────────────────────┬───────────────────────────────────────┐
+  │              Check              │                Result                 │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ pnpm format:check, pnpm lint,   │ pass                                  │
+  │ pnpm typecheck                  │                                       │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ pnpm test:unit                  │ 456 tests pass; lines 91.9%, branches │
+  │                                 │  86.7% (minimum 70%)                  │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ pnpm audit --audit-level high   │ exit 0: 1 low and 2 moderate issues,  │
+  │                                 │ none high or critical                 │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Security checklist              │ security review clean                 │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Code review                     │ clean                                 │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Benchmark                       │ not needed: the change can't alter    │
+  │                                 │ Evaluation Results                    │
+  └─────────────────────────────────┴───────────────────────────────────────┘
+
+  Two lines in sqlite-storage.ts have no test: the rollback when taking the
+  grading lock fails partway, and the rethrow of an unexpected error when
+  checking the lock's process. The code reviewer judged both acceptable.
+
+  The DB-12 and DB-13 tests assert exact node:sqlite errors, which were checked
+  only on Node 22.18. CI uses the latest Node 22. If its error code or message
+  differs, we adjust those assertions then, as you said.
+
+  Still needs you
+  - Approval to push the branch.
+  - Approval to open the PR with --base docs/41-store-cli-design. The body will
+    say that store.md changed as the reviews decided, and that the remaining
+    symlink limitation is documented, not fixed.
+  - CI on that PR, the last Definition of Done item.
+
+✻ Churned for 33m 0s · done 11:13 AM
+
+❯ Push the branch. Before running gh pr create, show me the full PR title and   
+  body; use                                                                     
+  --base docs/41-store-cli-design.                                              
+
+⏺ Bash(git push -u origin feat/42-sqlite-store 2>&1 | tail -3)
+  ⎿  To https://github.com/yike2/skill-scope.git
+        5441c87..0742af8  feat/42-sqlite-store -> feat/42-sqlite-store
+     branch 'feat/42-sqlite-store' set up to track 'origin/feat/42-sqlite-s
+     tore'.
+
+⏺ Bash(cat > /private/tmp/claude-501/s/850101970492/scratchpad/pr-42.md <<'EOF'
+      ## Summary…)
+  ⎿        51
+
+⏺ I've pushed feat/42-sqlite-store to origin (5441c87..0742af8). Here is the PR
+  I'd open with --base docs/41-store-cli-design.
+
+  Title: feat(store): SQLite storage adapter (#42)
+
+  Body (saved at /private/tmp/claude-501/s/850101970492/scratchpad/pr-42.md):
+
+  ## Summary
+
+  Adds `@skill-scope/store` (`packages/store`): the SQLite storage adapter,
+  following `docs/tech/store.md` (#41, PR #45). It keeps each Session's Grader
+  output in one local file on Node's built-in `node:sqlite`, so a Session is
+  never graded twice and Evaluation Results survive between runs. No dependency
+  was added.
+
+  - `openSqliteStorage(path)` and `defaultStorePath()`
+  (`~/.skill-scope/skill-scope.db`).
+  - `StorageAdapter` methods `isGraded`, `save` and `list` return Promises.
+  Saving the same Session id again replaces the earlier output, so `list`
+  returns one output per Session id, ordered by Session id.
+  - The grading lock (`acquireGradingLock`, `releaseGradingLock`) allows one
+  grading run per database. A stale lock left by a process that has exited is
+  taken over.
+  - The folder is created as `0700`. The file is created as `0600` and set to
+  `0600` on each open. Both tables are STRICT, and all SQL is parameterized.
+
+  Changes to `docs/tech/store.md` agreed during review:
+  - 1.4: `list()` selects `session_id, output`, so the 1.6 error for an output
+  that is not valid JSON can name the Session id.
+  - 1.3 and section 2: the file is created as `0600` before SQLite opens it
+  (security review).
+  - 1.8: new Known Limitations bullet. A symlink or hard link at the database
+  path is followed, so a `--db` path inside a folder other users can write to is
+  not safe. The default path is not affected.
+
+  `CLAUDE.md` lists `packages/store`, and its Tech stack now shows the local
+  store as Current (store.md 1.9).
+
+  ## Commits
+
+  - `68efcb0` test(store): SQLite storage adapter tests and stub (#42)
+  - `0742af8` feat(store): SQLite storage adapter (#42)
+
+  ## Checks
+
+  - format:check: pass
+  - lint: pass
+  - typecheck: pass
+  - test:unit: pass, 456 tests. Coverage: 91.92% lines, 86.69% branches, 93.13%
+  functions and 91.03% statements. Two error paths in `sqlite-storage.ts` have
+  no test: the rollback when taking the lock fails partway, and the rethrow of
+  an unexpected `process.kill` error. The code review judged both acceptable.
+  - pnpm audit --audit-level high: pass (1 low and 2 moderate, none high or
+  critical)
+  - Security checklist (`docs/dev/security.md`): reviewed, clean
+  - Benchmark: not run, because the change cannot alter Evaluation Results
+
+  DB-12 and DB-13 assert the exact `node:sqlite` errors (`ERR_SQLITE_ERROR` with
+  "file is not a database", and `ERR_INVALID_STATE`), checked on Node 22.18. If
+  CI's Node 22 differs, the assertions will be adjusted.
+
+  ## Out of scope
+
+  - The CLI (`skill-scope grade` and `report`, `--db`, hiding the `node:sqlite`
+  ExperimentalWarning): `docs/tech/cli.md`, separate issue.
+  - Uploads and the Runtime daemon.
+  - Migrations, timestamps and a schema version.
+  - `busy_timeout`, and waiting for or retrying a held lock.
+  - Rejecting symlinks or hard links at the database path: documented in
+  store.md 1.8 instead.
+  - Guarding against a lock row with a pid of 0 or below.
+
+  ## AI Disclosure
+
+  - Tool: Claude Code (Claude Opus 5.5), using the subagent-driven feature
+  workflow: planner, test-writer, implementer, reviewer and security-reviewer.
+  - Approx. % AI-generated: ~100% of the code and tests
+  - Human review: approved the plan and the test case list. Added test DB-21 (an
+  existing folder keeps its mode). Approved the exact-error assertions in DB-11
+  to DB-13. Decided on the store.md 1.4 `list()` fix and on the security
+  findings: create the file as 0600, document symlinks, leave the pid guard out.
+
+  Closes #42
+
+  🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+  Please check "Human review" and the AI-generated percentage, since those
+  describe your part.
+
+  Because this PR targets docs/41-store-cli-design and not main, GitHub won't
+  auto-close #42 on merge. "Closes #42" takes effect once the work reaches main
+  through PR #45, or you close the issue by hand.
+
+  Should I run gh pr create --base docs/41-store-cli-design with this title and
+  body, or do you want changes first?
+
+✻ Baked for 31s · done 11:17 AM
+
+❯ Remove the "Generated with Claude Code" line at the end; the AI Disclosure    
+  covers it. Keep the                                                           
+  rest as is. Then run gh pr create with --base docs/41-store-cli-design.       
+
+⏺ Bash(f=/private/tmp/claude-501/s/850101970492/scratchpad/pr-42.md && python3
+      -I - "$f" <<'EOF'
+      import sys…)
+  ⎿  - Human review: approved the plan and the test case list. Added test D
+     B-21 (an existing folder keeps its mode). Approved the exact-error ass
+     ertions in DB-11 to DB-13. Decided on the store.md 1.4 `list()` fix an
+     … +14 lines (ctrl+o to expand)
+
+⏺ Bash(sleep 5; gh pr checks 51 2>&1 | head)
+  ⎿  Format, lint, typecheck, test, audit    pending 0
+     https://github.com/yike2/s
+     kill-scope/actions/runs/48104435501/job/147612221832
+
+⏺ I opened PR #51 against docs/41-store-cli-design:
+  https://github.com/yike2/skill-scope/pull/51. The title and body are the ones
+  you approved, without the "Generated with Claude Code" line.
+
+  CI ("Format, lint, typecheck, test, audit") is still running. A green run is
+  the last Definition of Done item. It's also the first test on CI's latest Node
+  22 of the exact node:sqlite errors in DB-12 and DB-13. If either fails there,
+  the assertion gets adjusted in its own test(store) commit, as you said.
+
+  Two things are still open:
+  - Merging: use a merge commit, not squash or rebase, so the test → feat
+    history survives.
+  - Issue #42: since the base isn't main, it closes when this work reaches main
+    through PR #45, or when you close it by hand.
+
+✻ Brewed for 20s · done 11:19 AM

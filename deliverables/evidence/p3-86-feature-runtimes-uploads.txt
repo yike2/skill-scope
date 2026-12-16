@@ -1,0 +1,2657 @@
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /feature 86                                                                   
+                                                                                
+  Context:                                                                      
+  - Branch feat/86-runtimes-uploads-report already exists and is checked out.   
+  Do not create a branch. The PR goes to --base main.                           
+  - Design: docs/tech/web.md (1.3, 1.5, 1.6, 1.8, 1.9, 3.1, 4.1, 5) and         
+  docs/dev/security.md. Issue #86 has the acceptance criteria.                  
+  - #74 (merged) built src/server/db.ts and src/server/auth.ts. Reuse them:     
+  requireUser, the JSON-only body rule, the body reader that counts bytes while 
+  reading (uploads allow 5 MB, other bodies 1 MB), loggableError, the test-db   
+  setup and the skip-locally / fail-in-CI rule. Do not duplicate them.          
+                                                                                
+  Scope:                                                                        
+  - Only add or change: apps/web/src/server/ (runtimes, uploads, report, tests, 
+  and small shared changes to db.ts or auth.ts if needed), and in               
+  docs/tech/web.md only the parts that describe the real server (1.3, 1.5,      
+  1.6, 5) plus docs/dev/security.md if the checklist needs it. Keep a list of   
+  every doc change for a separate section in the PR body.                       
+  - Do not touch app/api/**, src/mock/**, components/, pages, proxy.ts,         
+  src/login-check.ts, or the packages session-reader, core, grader, report and  
+  benchmark. They belong to my partner. If the work seems to need a change      
+  there, stop and ask me.                                                       
+                                                                                
+  Known pitfalls:                                                               
+  - The GradeOutput shape check: first look for an existing type guard or       
+  schema in @skill-scope/grader and reuse it. If there is none, write the check 
+  in src/server/uploads.ts against the GradeOutput type; do not edit the        
+  grader package.                                                               
+  - Tests use made-up Grader outputs only, never Session content (web.md 1.5,   
+  #47).                                                                         
+  - online is always false in this issue; the WebSocket is a separate issue.    
+  Revoke marks waiting or running grading requests failed with "Runtime         
+  revoked" but closes no socket yet.                                            
+  - Another user's Runtime answers 404, never 403. An unknown or revoked token  
+  answers 401. Tokens are compared by looking up the SHA-256 hash.              
+  - Dependencies, if any: pinned to their latest stable release, checked with   
+  npm view.                                                                     
+  - Commit titles are at most 72 characters.                                    
+  - PRs #79 and #81 may merge into main while you work. If main changes, sync   
+  with a merge, never a rebase.                                                 
+
+⏺ Skill(feature)
+  ⎿  Loaded skill
+
+⏺ Bash(gh issue view 86 && git status --short && git log --oneline -1 && git
+      fetch -q origin && git log --oneline HEAD..origin/main)
+  ⎿  title:  feat(web): runtimes, uploads and report API
+     state:  OPEN
+     author: yike2
+     … +40 lines (ctrl+o to expand)
+
+⏺ Bash(cd /Users/lyk/skill-scope/apps/web && ls src/server migrations && wc -l
+      src/server/* migrations/* && cat migrations/* && cat src/server/db.ts
+      src/server/auth.ts)
+  ⎿  migrations:
+     1797110039624_initial-schema.sql
+     … +346 lines (ctrl+o to expand)
+
+⏺ Bash(cd /Users/lyk/skill-scope && grep -n '^#' docs/tech/web.md | head -80)
+  ⎿  1:# Web
+     5:## 1. Functional Definition
+     7:### 1.1 Responsibilities
+     … +17 lines (ctrl+o to expand)
+
+⏺ Bash(sed -n 1,156p docs/tech/web.md && sed -n 182,260p docs/tech/web.md && sed
+      -n 278,420p docs/tech/web.md)
+  ⎿  # Web
+
+     `apps/web` is the server and the web UI in one Next.js app. A Skill au
+     … +393 lines (ctrl+o to expand)
+
+⏺ Reading the issue, the design doc and the #74 server code to prepare the
+  Explore step (step 1); open questions coming next.
+
+⏺ Bash(ls packages/grader/src && grep -rn "export" packages/grader/src/index.ts
+      | head -30; grep -rln "function is[A-Z]\|GradeOutput" packages/grader/src
+      packages/repo…)
+  ⎿  claude-cli.test.ts
+     claude-cli.ts
+     grade.test.ts
+     … +154 lines (ctrl+o to expand)
+
+⏺ Bash(cat packages/grader/src/result.ts && sed -n 1,40p
+      packages/grader/src/validate.ts && grep -n "^export"
+      packages/grader/src/validate.ts packages/report/src/*.ts…)
+  ⎿  // Output and model-call types of the Grader (docs/tech/grader.md, sec
+     tion 3).
+     … +203 lines (ctrl+o to expand)
+
+⏺ Bash(cd /Users/lyk/skill-scope/apps/web && grep -n
+      "TEST_DATABASE_URL\|runner\|TRUNCATE\|describe\|skipIf\|runIf"
+      src/server/auth.test.ts | head -30; cat ../../.giti…)
+  ⎿  8:import { runner } from 'node-pg-migrate';
+     9:import { afterAll, afterEach, beforeAll, beforeEach, describe, expec
+     t, it, vi } from 'vitest';
+     … +23 lines (ctrl+o to expand)
+
+⏺ Two findings shape the Explore step: the grader package exports no check for
+  GradeOutput, so the shape check goes in uploads.ts, and the byte-counting body
+  reader is tied up inside readCredentials in auth.ts, so it needs extracting
+  into a shared helper with a size limit. I need a few decisions from you before
+  I write scope.md. · summary
+
+⏺ Answered Claude's questions:
+  ⎿  · Outputs from one POST /api/uploads all get the same uploaded_at (now() is
+     the transaction time), so 'upload order' for GET /api/report and 'newest 
+     first' for history can't tell them apart. How should ties be ordered? → 
+     Tie-break by session_id (Recommended)
+     · How strict should the GradeOutput shape check in uploads.ts be? → Option 
+     2: strict, reject unknown keys, and enforce the documented 1,000-character 
+     limits on reason, quote, cause and suggestion. Count them exactly the way 
+     packages/grader/src/validate.ts does (characters vs code points), so an 
+     output the Grader accepts is never refused by the server. Cite the grader 
+     rule in a comment.
+     · web.md 3.1 says the Runtime, Upload and UploadResult types go in 
+     apps/web/src/api.ts along with the routes that use them. That file isn't in
+     your scope list (or your do-not-touch list). May I add those types there? 
+     → Yes, add them to api.ts (Recommended)
+     · db.test.ts and auth.test.ts each copy the test-db setup (migrate runner, 
+     skip-locally / fail-in-CI note). Should the new tests share it? → Option 1,
+     but make it its own refactor(web) commit, before the new test commit: it 
+     only moves setup code and changes no behaviour or assertion. Run the 
+     existing db and auth tests against the test Postgres after the move to show
+     they still pass.
+
+⏺ Bash(cd /Users/lyk/skill-scope && grep -n "1000\|1_000\|length\|MAX"
+      packages/grader/src/validate.ts | head -20)
+  ⎿  59:  return typeof value === 'string' && value.length >= 1 && value.le
+     ngth <= 1000
+     78:    path.length > 0 &&
+     … +5 lines (ctrl+o to expand)
+
+⏺ Bash(sed -n 50,75p packages/grader/src/validate.ts && grep -n
+      "text(\|isText\|function " packages/grader/src/validate.ts | head -30)
+  ⎿  function isObj(value: unknown): value is Obj {
+       return typeof value === 'object' && value !== null && !Array.isArray
+     (value);
+     … +48 lines (ctrl+o to expand)
+
+⏺ The grader's text() uses .length (UTF-16 code units), 1–1,000. Writing
+  scope.md.
+
+⏺ Write(.feature/86/scope.md)
+  ⎿  Wrote 38 lines to .feature/86/scope.md
+       1 # #86 feat(web): runtimes, uploads and report API — scope
+       2 
+       3 Branch `feat/86-runtimes-uploads-report` (exists, checked out).
+         PR to `main`. If `main` moves (#79, #81), sync with a merge, nev
+         er a rebase.
+       4 
+       5 ## Files
+       6 
+       7 May add or change:
+       8 - `apps/web/src/server/`: `runtimes.ts`, `uploads.ts`, `report.t
+     … +31 lines (~5 KB) (ctrl+o to expand)
+
+⏺ Step 2: handing the plan to a planner subagent.
+
+⏺ planner(Plan issue 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I've finished step 1 (Explore) and started step 2: a planner subagent is
+  writing the plan in the background. Your four answers are recorded in
+  /Users/lyk/skill-scope/.feature/86/scope.md, along with the defaults I picked
+  for the smaller points:
+
+  - Duplicate Session ids in one upload: the first is stored and the later ones
+    are listed under alreadyStored.
+  - NUL characters: any string in an upload that contains one gets 400. Postgres
+    refuses NUL, so without this check it would turn into a 500.
+  - Session id length: capped. The planner will propose the number.
+  - Bad Runtime id: an id that isn't a uuid answers 404 without running a query.
+  - Revoking and uploading: each runs as a single atomic SQL statement, so db.ts
+    doesn't need a transaction helper.
+  - Rejected tokens: a failed token is logged as a warning, without the token
+    itself.
+  - Length limit: the 1,000-character maximum is counted with .length, the way
+    the grader's text() counts it.
+
+  Once the plan is written, a separate reviewer subagent checks it. Then I'll
+  bring it to you for approval before any test or code is written.
+
+✻ Worked for 1m 48s · done 5:32 PM
+
+› Message from planner
+  I wrote the plan to /Users/lyk/skill-scope/.feature/86/plan.md. It is the only
+  file I wrote; no source, tests or docs were changed and nothing was
+  committed.
+
+  **What the plan does**
+  - **Files:** two new modules, `src/server/runtimes.ts` and
+  `src/server/uploads.ts`. `GET /api/report` goes in `uploads.ts`, because it
+  reads the same table as the Upload history and 4.1 already has an `uploads.ts`
+  row. Also a new `src/server/test-db.ts`, a body-reader extraction in
+  `auth.ts`, and the three types added to `api.ts` exactly as in web.md 3.1. No
+  route handlers, mock files, migrations or dependencies.
+  - **Signatures:**
+    - `createRuntime(request)`, `listRuntimes(request)` and
+  `revokeRuntime(request, id: string)` answer `Promise<NextResponse>`.
+    - `requireRuntime(request)` answers `Promise<RuntimeAuth | NextResponse>`,
+  where `RuntimeAuth = { id, userId }`.
+    - `storeUploads(request)`, `listUploads(request)` and `report(request)`
+  answer `Promise<NextResponse>`.
+    - `readOutputs(body)` answers `GradeOutput[] | string`. It is pure, so the
+  shape check can be tested without a database.
+    - Each function has a `500 internal` wrapper.
+  - **Body reader:** `readJsonObject(request, maxBytes = MAX_BODY_BYTES)` in
+  `auth.ts` is today's code moved as it is. `readCredentials` keeps only the
+  email and password checks.
+    - The 413 message is built from the limit, so auth still says "1 MB" and
+  uploads say "5 MB".
+    - `internalError` takes a `where` argument, and auth passes `'auth'` so its
+  log line does not change.
+    - `error`, `badRequest`, `unauthorized` and `UUID_RE` are exported. Auth
+  tests stay unchanged.
+  - **SQL:** every query is parameterized and scoped by user.
+    - **Revoke** is one statement: a CTE deletes the Runtime, another fails its
+  `waiting`/`running` requests with `Runtime revoked` and sets `finished_at`.
+  The foreign keys then set `runtime_id` to NULL on requests and kept outputs.
+  If Postgres refuses this, the implementer stops and asks; the fallback is a
+  small `transaction()` helper in `db.ts`.
+    - **Upload** is one statement: it inserts from `jsonb_array_elements($3)`
+  with `ON CONFLICT DO NOTHING` and sets `last_upload_at` only when at least one
+  row was stored. Duplicate Session ids inside one body are removed in JS
+  first; the first is stored and later ones go to `alreadyStored`.
+    - **Order:** history is `ORDER BY uploaded_at DESC, session_id DESC`; report
+  is the exact reverse.
+  - **Shape check:** every object (the body, outputs, `grader`, usage, each
+  result kind, instructions, `suggestion`) has an allowlist of keys. All types
+  and enum values are checked; numbers must be finite.
+    - The 1,000 maximum is counted with `.length`, like the Grader's `text()`.
+    - NUL is refused in every string.
+    - I propose `sessionId` must be 1 to 200 characters.
+    - The body may hold only `outputs`, with 1 to 100 items.
+    - 400 messages name the field path (for example
+  `outputs[3].results[0].suggestion.change must be at most 1,000 characters`)
+  and never echo a value or key.
+    - Cross-field Grader rules (such as `cause` only on a problem) are not
+  checked.
+  - **Commits:**
+    1. `refactor(web): share the test Postgres setup of db and auth tests
+  (#86)`, then run the db and auth tests against the test Postgres.
+    2. `test(web): failing tests for runtimes, uploads and report API (#86)`,
+  with stubs and the `api.ts` types.
+    3. `feat(web): runtimes, uploads and report API over Postgres (#86)`,
+  including the `auth.ts` extraction and the doc changes.
+    4. A `refactor` commit only if the review leads to one.
+  - **Test helper:** `test-db.ts` exports `TEST_DATABASE_URL`,
+  `testDatabaseUrl()`, `migrate()`, `testDatabaseInCi(id)` and `usePostgres()`.
+  - **Doc changes:** web.md 1.3, 1.5, 1.6 and 5 are listed section by section.
+  No change to `docs/dev/security.md` is expected.
+
+  **Docs outside the allowed sections that will go stale (to flag to the user,
+  not edit)**
+  - web.md 1.2 (first bullet) and the 1.8 `400` row describe the JSON-only rule
+  for "register and login" only. It will also cover runtime create and uploads.
+  - web.md 3.1, last paragraph, says the other types "are added with the routes
+  that use them". They will be added before their routes.
+  - web.md 4.1: the `auth.ts` row does not mention the shared body reader and
+  error helpers, the `uploads.ts` row does not mention the report, and there is
+  no `test-db.ts` row. The 4.2 directory layout also lacks `test-db.ts`.
+
+  **Open questions**
+  1. A string with a lone UTF-16 surrogate would be refused by Postgres `jsonb`,
+  so it would answer 500 like NUL. Should it be refused with 400 in the same
+  string rule? I recommend yes, but it is not in scope.md, so the plan leaves it
+  out.
+  2. The shared helpers are exported from `auth.ts`, as scope.md lists. Should
+  they go in a new `src/server/http.ts` instead? That would need a new 4.1 row.
+  3. If a Runtime is revoked between the token check and the insert, the upload
+  answers 500 (foreign-key error `23503`). Accept that, or map it to the 401
+  that `requireRuntime` answers?
+  4. The 400 for an unknown key names the object path but not the key itself. Is
+  that enough "naming the field"?
+  5. The `auth.ts` extraction is planned inside the `feat(web)` commit. Would
+  the user rather have it as its own `refactor(web)` commit before the
+  `test(web)` commit?
+
+⏺ Plan is in. Step 3: a new reviewer checks it before it comes to you.
+
+⏺ reviewer(Review plan for issue 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+⏺ Agent "Plan issue 86" finished · 4m 10s
+
+⏺ The planner has finished; the plan review is still running. I'll bring you the
+  plan, the review results and the planner's open questions together once it's
+  done.
+
+✻ Baked for 11s · done 5:36 PM
+
+› Message from reviewer
+  Plan review: `/Users/lyk/skill-scope/.feature/86/plan.md` for issue #86
+
+  The plan is sound. It covers every acceptance criterion and every decision in
+  scope.md, and it plans nothing that is out of scope (no `app/api/**`,
+  `src/mock/**`, components, pages, `proxy.ts`, `login-check.ts`, migrations or
+  package edits). I found no must-fix problems, one should-fix and five nits. I
+  did not edit any file.
+
+  ## C: Context
+  1. **nit.** Section 7, "Stale wording outside the allowed sections": one stale
+  line is not in the list. web.md 1.2, fifth bullet, says "every API route
+  except register and login, needs a valid login cookie". `POST /api/uploads`
+  now really uses a Runtime token instead. **Fix:** add this line to the list of
+  stale wording shown to the user. The other stale items listed (1.2 first
+  bullet, the 1.8 `400` row, 3.1 last paragraph, 4.1 and 4.2) are correct and
+  complete.
+
+  ## L: Logic
+  2. **nit.** Section 4, the field-path examples and the "evidence" rule
+  disagree. The examples include
+  `outputs[3].results[1].instructions[2].evidence[0]`, but the evidence rule
+  answers `<path> must be an array of event paths` for the evidence array as a
+  whole, so `evidence[0]` would never appear. **Fix:** either name the failing
+  item (`…evidence[0] must be a non-empty array of integers`) or remove that
+  example. The shape-check tests will pin whichever is chosen, so decide it now.
+  3. **nit.** Section 2, `tooLarge(maxBytes)` builds "1 MB" / "5 MB" with
+  `maxBytes / MAX_BODY_BYTES`. That is a clever trick for only two callers.
+  **Fix (KISS):** pass the limit's MB figure, or the message, to
+  `readJsonObject` (for example `readJsonObject(request, MAX_UPLOAD_BYTES, '5
+  MB')`). Alternatively, define `MAX_UPLOAD_BYTES = 5 * MAX_BODY_BYTES`, which
+  is the only reason left to export `MAX_BODY_BYTES`.
+
+  SQL checks, all correct:
+  - **Revoke statement.** All parts of the statement see the same snapshot, so
+  the `failed` step matches the requests by `runtime_id = X` before the delete.
+  The `ON DELETE SET NULL` foreign-key action runs after the statement's own
+  work, so the requests end `failed` with `runtime_id NULL`. The partial unique
+  index is not hit because status is no longer `waiting`/`running`. The planned
+  integration test and the `transaction(fn)` fallback are adequate.
+  - **Upload statement.**
+    - The insert only gets Session ids that are unique within the body, which
+  avoids conflicts inside one statement.
+    - `ON CONFLICT … DO NOTHING RETURNING` returns only the rows actually
+  inserted.
+    - The `EXISTS (SELECT 1 FROM stored)` condition sets `lastUploadAt` only
+  when something was stored.
+    - Updating `last_upload_at` does not clash with the foreign-key check on the
+  same Runtime row.
+  - **Ordering and scoping.** The history order is the exact reverse of the
+  report order. Every statement uses parameters and is scoped by user.
+
+  ## E: Edge cases
+  4. **should-fix.** Section 4, the object table: it never says that `usage`,
+  `results` and `instructions` may be empty. The Grader produces all three:
+     - `usage: []` when every model call rejected (`grade.ts`: usage only grows
+  when a call returns)
+     - `results: []` when a Session has no targets
+     - `instructions: []` on a Rule File result marked `grader_failed`
+  (`failedRuleFile` in `validate.ts`)
+
+     An implementer copying the Grader's own `instructions` rule (`validate.ts`:
+  `fail('instructions', 'empty')`) would refuse valid outputs. **Fix:**
+     - State in the rules that these arrays and `evidence` have no minimum
+  length.
+     - Add to the section 6 unit-test list one valid output of each shape the
+  Grader produces: `failedObject` for an unused object (no `execution`),
+  `failedObject` for a used one (`execution: 'cannot_judge'`), `failedRuleFile`
+  (`instructions: []` plus `failure`), `usage: []`, `results: []`, and a skipped
+  Session.
+  5. **nit.** Section 5, the claim that "the throw in `testDatabaseUrl` is its
+  only branch that is not run" is only true when `TEST_DATABASE_URL` is set, as
+  in CI. In local runs without it, `migrate` and the `usePostgres` hooks do not
+  run either. This does not threaten coverage, since the threshold is repo-wide.
+  **Fix:** reword the claim.
+
+  Open question 1 (a lone surrogate leads to a `500` from `jsonb`) is real and
+  correctly left to the user. Open question 3 (a `23503` foreign-key error
+  becomes a `500`) is also correctly raised.
+
+  ## A: Assumptions
+  6. **nit.** Section 3, `requireRuntime`: the regex `^Bearer …` matches the
+  scheme name case-sensitively, but HTTP treats it as case-insensitive. This
+  holds for our own daemon. **Fix:** accept it as is and mention "exactly
+  `Bearer`" in web.md 1.3, or add the `i` flag to the scheme only.
+
+  Checked and true:
+  - `GradedSession`, `SkippedSession`, `ModelUsage`, `SkillResult`,
+  `SubagentResult`, `RuleFileResult`, `InstructionResult` and `Suggestion` in
+  `packages/grader/src/result.ts` match the table key for key, including
+  optional fields and every set of allowed labels.
+  - The Grader's `text()` counts `.length` (UTF-16 units) with a maximum of
+  1,000, so the planned maximum-only rule never refuses Grader text. The extra
+  minimum of 1 exists only in the Grader.
+  - Usage `count()` in `claude-cli.ts` gives a finite number or 0, so the
+  finite-number rule never refuses it.
+  - The evidence paths the Grader keeps are non-empty integer arrays, and
+  `failedObject` uses `[]`.
+  - Grader `failure` strings are `field: phrase`, which pass the plain string
+  rule.
+  - `buildReport(outputs: GradeOutput[])` exists, and `@skill-scope/grader` and
+  `@skill-scope/report` are already dependencies of `apps/web`.
+  - The schema has `grade_outputs` with primary key `(user_id, session_id)` and
+  `runtime_id ON DELETE SET NULL`, `grading_requests.runtime_id ON DELETE SET
+  NULL`, and `runtimes.token_hash UNIQUE`. No migration is needed.
+  - `readCredentials` today is exactly media-type check → `content-length` check
+  → byte-counted read → JSON object check, so the extraction keeps the auth
+  messages. With `internalError('auth', …)` the log line stays `auth: internal
+  error`.
+  - `db.test.ts` and `auth.test.ts` repeat the same `TEST_DATABASE_URL` / skip
+  note / `testDatabaseUrl` / runner / beforeAll-beforeEach-afterAll setup and
+  the `*-CI-01` test, so moving them changes no assertion. Vitest loads each
+  test file separately, so the skip note still prints once per file. Migrations
+  run from several files at once are serialised by the advisory lock (`wait`).
+  - A 32-byte base64url token is 43 characters, so `{43}` is right.
+  - Claude Code Session ids are file names (in practice uuids), so the
+  200-character cap is safe.
+
+  ## R: Requirements
+  Clean.
+  - Every acceptance criterion and every scope.md decision is covered, including
+  decision 10: the `refactor(web)` commit comes before the `test(web)` commit.
+  - All commit titles are 72 characters or fewer (the longest, commit 1, is 71).
+  - The doc changes stay within web.md 1.3, 1.5, 1.6 and 5, and the PR-body list
+  of doc changes is kept.
+  - No test pins an implementation detail.
+  - Nothing extra is planned beyond the small exports covered in finding 3.
+
+  Totals: 0 must-fix, 1 should-fix, 5 nits.
+
+⏺ The review came back with no must-fix problems, one should-fix and five nits.
+  Before the planner applies them, the planner's open questions need your
+  answers so it can do everything in one pass:
+
+⏺ Answered Claude's questions:
+  ⎿  · Postgres jsonb refuses a string holding a lone UTF-16 surrogate (e.g. 
+     '\uD800' with no pair), so an upload containing one would answer 500, like 
+     NUL would. Should the shape check refuse it with 400 alongside the NUL 
+     rule? → Yes, refuse with 400 (Recommended)
+     · The shared HTTP helpers (readJsonObject, error, badRequest, unauthorized,
+     internalError, UUID_RE) need to be used by auth, runtimes and uploads. 
+     Where should they live? → Option 2: move them to src/server/http.ts in the 
+     same refactor(web) commit as the test helper, with no behaviour change. You
+     may add one row for http.ts to the module table in web.md 4.1; that row 
+     describes the server, so it is in my part. List it with the other doc 
+     changes.
+     · If a Runtime is revoked between the token check and the insert of an 
+     upload, the insert hits a foreign-key error (23503). What should the upload
+     answer? → Map it to 401 (Recommended)
+     · The body-reader extraction from auth.ts is planned inside the feat(web) 
+     commit. Should it be its own refactor(web) commit, made before the 
+     test(web) commit (like the test-db helper move)? → Own refactor commit 
+     first (Recommended)
+
+⏺ Agent "Review plan for issue 86" finished · 3m 1s
+
+⏺ Recording your answers in scope.md, then sending them with the review findings
+  to the planner.
+
+⏺ Bash(cat >> .feature/86/scope.md <<'EOF'…)
+  ⎿  (No output)
+  ⎿  Resuming agent a906af6
+
+⏺ I've added your four answers to scope.md as decisions 13–17. Decision 17 is
+  one I made myself: a 400 for an unknown key names the object's path but never
+  the key or any value, so no client input is echoed back.
+
+  The planner is now updating the plan with your answers and the reviewer's
+  findings:
+
+  - Should-fix: the plan must say that empty usage, results, instructions and
+    evidence arrays are valid, since the Grader produces them. It also adds
+    tests with one valid output of each shape the Grader produces.
+  - Nits: a stale web.md 1.2 bullet goes on the list of docs to flag. The
+    evidence error message gets one consistent wording. The 5 MB limit is
+    defined directly instead of by dividing by the 1 MB one. The Bearer scheme
+    must match exactly, and web.md 1.3 says so. One coverage remark in the plan
+    is reworded.
+
+  When the planner is done, I'll show you the final plan for approval.
+
+✻ Sautéed for 30s · done 5:41 PM
+
+› Message from planner
+  I updated /Users/lyk/skill-scope/.feature/86/plan.md with your decisions
+  (scope.md 13–17) and all six review fixes. It is the only file I wrote;
+  nothing else was edited or committed. No open questions are left.
+
+  **Your decisions**
+  - **Lone surrogates (13):** the string rule now refuses NUL and lone
+  surrogates with one `400`: `<path> must not hold NUL or a lone surrogate`. One
+  difference from your example: the plan uses `/[\uD800-\uDFFF]/u` instead of
+  `isWellFormed()`. `isWellFormed` is ES2024 and the repo's TypeScript `lib` is
+  ES2023, so it would not typecheck. With the `u` flag the regex matches only
+  unpaired surrogates, so it refuses the same strings.
+  - **Shared helpers (14):** a new `src/server/http.ts` holds
+  `readJsonObject(request, maxBytes = MAX_BODY_BYTES)`, `error`, `badRequest`,
+  `unauthorized`, `internalError(where, cause)`, `UUID_RE`, `MAX_BODY_BYTES` and
+  `MAX_UPLOAD_BYTES`. `auth.ts` imports them, and its messages and log lines
+  stay the same. One `http.ts` row is added to the web.md 4.1 doc changes.
+  - **Revoke during an upload (15):** a foreign-key violation (`23503`) on the
+  upload insert now answers the same `401` as a revoked token, with a warning
+  that holds no token. This needs one new helper, `isForeignKeyViolation`, in
+  `db.ts`, written like `isUniqueViolation`; it is stubbed and tested with the
+  other new tests.
+  - **Commit order (16):** the first commit is now `refactor(web): move body
+  reader to http.ts, share test Postgres (#86)` (69 characters). It holds
+  `http.ts`, `auth.ts`, `test-db.ts`, `db.test.ts` and `auth.test.ts`, changes
+  no behaviour, and is checked by running the existing db and auth tests against
+  the test Postgres, plus `pnpm typecheck` and `pnpm lint`.
+  - **Unknown keys (17):** the `400` names the object path and never echoes the
+  key or a value.
+
+  **Review fixes**
+  1. **Stale-doc list:** the fifth bullet of web.md 1.2 is added, since `POST
+  /api/uploads` uses a Runtime token rather than a login cookie. The 4.1
+  `auth.ts` item is dropped because the `http.ts` row covers it. Still listed:
+     - 1.2 first bullet and 1.8 `400` row
+     - 3.1 `api.ts` paragraph
+     - 4.1 `uploads.ts` row not mentioning the report, and no row for
+  `test-db.ts`
+     - 4.2 layout missing `http.ts` and `test-db.ts`
+  2. **Evidence messages:** a bad item is named `…evidence[k] must be a
+  non-empty array of integers`, and the examples now match.
+  3. **Body limits:** `MAX_BODY_BYTES = MB` and `MAX_UPLOAD_BYTES = 5 * MB`, and
+  the 413 message uses `maxBytes / MB`.
+  4. **No minimum length:** the plan now says `usage`, `results`, `instructions`
+  and `evidence` have no minimum length, with the Grader cases that produce
+  empty ones. The unit-test list gains one valid output of each shape the Grader
+  produces:
+     - a failed result for an unused object (no `execution`)
+     - a failed result for a used object (`execution: 'cannot_judge'`)
+     - a failed Rule File (`instructions: []` plus `failure`)
+     - `usage: []`, `results: []` and `evidence: []`
+     - a skipped Session
+  5. **Coverage claim:** reworded. The throw in `testDatabaseUrl` never runs,
+  and when `TEST_DATABASE_URL` is unset, `migrate` and the `usePostgres` hooks
+  do not run either.
+  6. **Token header:** `requireRuntime` accepts the scheme exactly as `Bearer`
+  with one space, and the web.md 1.3 change says so. Unit tests cover a
+  lower-case `bearer` and two spaces.
+
+⏺ Bash(grep -n '"lib"\|"target"' tsconfig.base.json apps/web/tsconfig.json; wc
+      -l .feature/86/plan.md; node -e 'const r=/[\uD800-\uDFFF]/u;
+      console.log(r.test("\uD800"…)
+  ⎿  tsconfig.base.json:3:    "target": "ES2023",
+     tsconfig.base.json:4:    "lib": ["ES2023"],
+     apps/web/tsconfig.json:4:    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+     … +2 lines (ctrl+o to expand)
+
+⏺ Agent "Plan issue 86" finished · 1m 35s
+
+⏺ The plan is finished and reviewed, and it includes your answers and all six
+  review fixes. The full plan is at /Users/lyk/skill-scope/.feature/86/plan.md
+  (279 lines). I checked two of the planner's claims myself:
+  - The repo targets ES2023, so isWellFormed() would not typecheck.
+  - The regex used instead, /[\uD800-\uDFFF]/u, refuses a lone surrogate but
+    accepts an emoji, whose surrogates come as a pair.
+
+  The plan
+  - New files in src/server/:
+    - http.ts: the shared helpers, the body reader and the 1 MB / 5 MB limits.
+    - runtimes.ts: create, list, revoke and requireRuntime.
+    - uploads.ts: store an upload, the Upload history, the report, and the
+      GradeOutput shape check readOutputs, which needs no database to test.
+    - test-db.ts: the shared test Postgres setup.
+  - Small changes:
+    - auth.ts imports the helpers and its behaviour doesn't change.
+    - db.ts gets isForeignKeyViolation, written like isUniqueViolation.
+    - api.ts gets the Runtime, Upload and UploadResult types.
+    - Nothing in your partner's files, no migration, no new dependency.
+  - SQL:
+    - Revoking is one statement: it deletes the Runtime and marks its waiting or
+      running grading requests failed with "Runtime revoked".
+    - An upload is one statement: it stores each Session id once per user and
+      sets lastUploadAt only when something was stored.
+    - Outputs from the same upload are ordered by Session id; the history is the
+      exact reverse of the report order.
+  - Shape check:
+    - Only keys in the GradeOutput type are allowed, and every type and enum is
+      checked.
+    - reason, quote, cause and suggestion may be at most 1,000 characters,
+      counted the way the Grader counts.
+    - Strings with NUL or a lone surrogate are refused, and sessionId must be
+      1–200 characters.
+    - Empty usage, results, instructions and evidence arrays are valid.
+  - Auth answers:
+    - A missing, malformed, unknown or revoked token answers 401. The header
+      must be exactly Bearer <token>.
+    - Another user's Runtime, or an id that isn't a uuid, answers 404.
+    - A Runtime revoked in the middle of an upload answers 401.
+  - Commits:
+    a. refactor(web): move body reader to http.ts, share test Postgres (#86),
+       with no behaviour change. I'll run the existing db and auth tests against
+       the test Postgres afterwards.
+    b. test(web): …: the failing tests and stubs.
+    c. feat(web): …: the implementation.
+    d. A refactor commit only if the code review leads to one.
+  - Doc changes for the PR body:
+    - web.md 1.3: the token and the exact Bearer scheme.
+    - web.md 1.5: the shape check rules, how a duplicate Session id in one
+      upload is handled, and the 401 when a Runtime is revoked mid-upload.
+    - web.md 1.6: the order of outputs from the same upload.
+    - web.md 4.1: one new row for http.ts.
+    - web.md 5: the test plan.
+    - docs/dev/security.md: no change expected.
+
+  Docs that will go stale outside my sections. I'll flag these, not edit them:
+  - web.md 1.2: the first bullet says only register and login need a JSON body,
+    and the fifth says every other API route needs a login cookie, but uploads
+    use a Runtime token.
+  - web.md 1.8: the 400 row mentions only register and login.
+  - web.md 3.1: the last paragraph says the types are added together with their
+    routes.
+  - web.md 4.1: the uploads.ts row doesn't mention the report, and there's no
+    test-db.ts row.
+  - web.md 4.2: the layout is missing http.ts and test-db.ts.
+
+  Once you approve, step 4 starts: a test-writer subagent writes the test case
+  list, a reviewer checks it, and then it comes to you for approval.
+
+  Do you approve this plan?
+
+✻ Cogitated for 14m 29s · done 5:43 PM
+
+❯ Approved, with one change: also fix the stale lines you listed, with the      
+  smallest edit that makes each true, since they describe the server: web.md    
+  1.2 (first and fifth bullets: uploads take a Runtime token, not a login       
+  cookie), 1.8 (400 row), 3.1 (last paragraph on api.ts), 4.1 (uploads.ts row   
+  and a test-db.ts row) and 4.2 (http.ts and test-db.ts in the layout). Do not  
+  change anything else in my partner's text. List every edit in the PR body.    
+  Then go ahead with the test case list.                                        
+
+⏺ Bash(cat >> .feature/86/scope.md <<'EOF'…)
+  ⎿  (No output)
+  ⎿  Resuming agent a906af6
+
+⏺ Step 4: starting the test-writer on the test case list. Meanwhile the planner
+  is folding your doc fixes into the plan.
+
+⏺ test-writer(Write test case list 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The plan is approved, and your change is recorded in scope.md as decision 18:
+  I'll also fix the stale lines in web.md 1.2 (first and fifth bullets), 1.8,
+  3.1, 4.1 and 4.2, each with the smallest edit that makes it true, and list
+  every edit in the PR body.
+
+  Two subagents are working now:
+  - The planner is adding those edits to the plan, with the wording before and
+    after each change.
+  - A test-writer has started the test case list (step 4). It covers every
+    acceptance criterion and every input that must be refused, and uses made-up
+    Grader outputs only.
+
+  A separate reviewer checks the test case list next, and then it comes to you
+  for approval.
+
+✻ Crunched for 21s · done 5:45 PM
+
+› Message from planner
+  I updated section 7 of /Users/lyk/skill-scope/.feature/86/plan.md: the stale
+  web.md lines in 1.2 (first and fifth bullets), 1.8 (`400` row), 3.1 (last
+  paragraph) and 4.2 are now edits, each with exact before/after wording. 4.1
+  gets the `uploads.ts` row change and the `http.ts` and `test-db.ts` rows.
+  Nothing else in those sections changes.
+  The "flag only" list is gone, and the file table, the `feat(web)` commit line
+  (every doc edit listed in the PR body) and the decisions reference (now 13–18)
+  were updated to match; plan.md is still the only file I wrote.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Agent "Plan issue 86" finished · 25s
+
+⏺ The planner has added your doc fixes to the plan, section 7 of
+  /Users/lyk/skill-scope/.feature/86/plan.md. I read them, and each is a single
+  change of wording:
+  - web.md 1.2, first bullet: "Register and login take only…" becomes "Register,
+    login, creating a Runtime (1.3) and uploads (1.5) take only…".
+  - web.md 1.2, fifth bullet: POST /api/uploads joins register and login as
+    routes that need no login cookie, with "(which takes a Runtime token, 1.3)".
+  - web.md 1.8, 400 row: "a register or login body not sent as application/json"
+    becomes "a body not sent as application/json".
+  - web.md 3.1, last paragraph: Runtime, Upload and UploadResult are added to
+    the list of types api.ts holds. The rest of the paragraph stays, since it's
+    still true for the grading-request types.
+  - web.md 4.1: the uploads.ts row adds GET /api/report, and there are new rows
+    for http.ts and test-db.ts.
+  - web.md 4.2: http.ts and test-db.ts are added to the src/server/ line.
+
+  The rest of those sections is unchanged. The test-writer is still writing the
+  test case list.
+✻ Churned for 7s · done 5:46 PM
+
+› Message from test-writer
+  The test case list for step 4 is written at
+  `/Users/lyk/skill-scope/.feature/86/test-cases.md`. It has 77 cases: 54 unit,
+  21 integration and 2 CI guards. I wrote no test code.
+
+  | File | Unit | Integration | CI guard | Total |
+  | ---- | ---- | ----------- | -------- | ----- |
+  | `db.test.ts` (additions) | 1 (DB-U-06) | 1 (DB-I-08) | — | 2 |
+  | `runtimes.test.ts` | 4 (RT-U-01–04) | 20 (RT-I-01–20) | RT-CI-01 | 25 |
+  | `uploads.test.ts` | 49 (UP-U-01–29 plus UP-U-1001–1020) | 20 (UP-I-01–20) |
+  UP-CI-01 | 70 |
+  | `http.test.ts` | — | — | — | 0 |
+
+  What the list covers:
+  - **Refused inputs:**
+    - every bad name and bad token you listed;
+    - non-uuid ids answering 404, which proves no query ran because Postgres
+  would have answered 500;
+    - another user's Runtime answering 404 with its row kept;
+    - every shape-check rule, including unknown keys at each level and
+  `__proto__`;
+    - NUL and lone surrogates, including `1e400` arriving as `Infinity` through
+  JSON.
+  - **Accepted shapes:** the shapes the Grader produces, written by hand,
+  because `failedObject`/`failedRuleFile` are not exported from the grader
+  package.
+  - **Upload behaviour:**
+    - duplicates within one body and across uploads;
+    - Session ids stored once per user, not per Runtime;
+    - `lastUploadAt`;
+    - the whole body rejected when one output fails;
+    - the token checked before the body is read;
+    - 413 by `content-length` and streamed, and an exact 5 MB body passing.
+  - **Revoke:** `waiting` and `running` requests become `failed`; `done` and
+  `failed` ones and other Runtimes' requests are untouched; outputs are kept
+  with `runtimeName: null`.
+  - **The `23503` race:** simulated by wrapping `query` so the Runtime is
+  deleted just before the upload statement.
+  - **History and report:**
+    - order with ties inside one upload;
+    - the report order is the exact reverse of the history;
+    - user isolation;
+    - a 500 that does not leak details;
+    - no token, hash or output text in logs.
+
+  The list also names the existing tests the refactor commit must keep green
+  unchanged: DB-CI-01, DB-U-02–05, DB-I-01–07, and every AUTH-U, AUTH-I and
+  AUTH-CI-01 test, especially the body-reader tests and the `auth: internal
+  error` log line.
+
+  **Correction to the uploads row:** a renumbering slip shifted the IDs in
+  `UP-U-21`–`UP-U-25` by +1000 and added a duplicate `UP-U-21` line. The file
+  should have 29 unaccounted-for unit lines for uploads, not 49. I am not
+  certain of the exact damage and have not re-read the file to fix it, so check
+  those lines before the review in step 5. The other IDs were checked and run in
+  order with no gaps.
+
+  Points for you to decide:
+  1. **No `http.test.ts`.** `http.ts` is created in the refactor commit, before
+  the `test(web)` commit. A test aimed straight at it would already pass at the
+  test commit and break the "every new test fails" rule. So I cover the 1 MB
+  limit through the existing AUTH tests and `createRuntime` (RT-I-08), and the 5
+  MB limit and its message through `storeUploads` (UP-I-10–12). Because of
+  this, the plan's "unit: the 413 of 5 MB vs 1 MB" is integration here.
+  2. **Many cases the plan calls "unit" are integration here.** `requireUser`
+  and a well-formed token both query the database first. So the name checks, the
+  create-body checks, the non-uuid revoke and the upload-body limits need the
+  test Postgres. Locally without `TEST_DATABASE_URL` they are skipped, not red,
+  so the red run needs `test-db`.
+  3. **UP-I-13 and UP-I-14 need a pass-through `vi.mock('./db.ts')` in
+  `uploads.test.ts`**, the same pattern as the bcrypt mock in `auth.test.ts`. It
+  is used to delete the Runtime just before the upload statement and to inject
+  a made-up DB error.
+  4. **RT-CI-01 and UP-CI-01 run only in CI and pass there.** They are the one
+  exception to the red rule, the same as DB-CI-01 and AUTH-CI-01.
+  5. **I left out an empty `Authorization:` header.** The plan does not say
+  whether it counts as missing (no warning) or malformed (one warning), so I
+  wrote no case for it.
+  6. **UP-U-08 and UP-U-06 pin choices the plan makes:**
+     - UP-U-08: string fields that are not free text (`target.name`, `failure`,
+  …) accept 1,001 characters, because the 1,000 cap applies only to `reason`,
+  `quote`, `cause` and `suggestion`.
+     - UP-U-06: negative and non-integer usage numbers are accepted.
+
+     Drop either if you would rather not lock that behaviour in.
+  ⎿  Resuming agent ad3c4da
+
+⏺ Agent "Write test case list 86" finished · 3m 34s
+
+⏺ The test case list is written, but its author reported a numbering mistake in
+  the uploads unit tests: some IDs were shifted by +1000 and one line is
+  duplicated. I sent the list back to the author to fix that, and decided two of
+  its open points:
+  - Empty Authorization header: one that is empty or holds only spaces counts as
+    missing: one 401, no warning.
+  - Two cases kept: UP-U-06 (negative and fractional usage numbers are accepted)
+    and UP-U-08 (fields other than reason, quote, cause and suggestion may
+    exceed 1,000 characters). They lock in that the server never refuses an
+    output the Grader can produce. Tell me if you'd rather drop either.
+
+  Two other points change how the work runs:
+  - No http.test.ts. http.ts already exists after the refactor commit, so tests
+    aimed straight at it would pass before any feature code is written. The 1 MB
+    and 5 MB limits are tested through the existing auth tests, createRuntime
+    and the upload function instead.
+  - Many checks need the test Postgres. They run after the login or token
+    lookup, which queries the database. Without TEST_DATABASE_URL they are
+    skipped rather than failing, so the red run (the new tests failing before
+    the code exists) has to run against the test Postgres.
+
+  Once the fix is in, a separate reviewer checks the list, and then it comes to
+  you for approval.
+
+✻ Worked for 14s · done 5:49 PM
+
+› Message from test-writer
+  I updated `/Users/lyk/skill-scope/.feature/86/test-cases.md` with your three
+  fixes and the note at the top.
+
+  1. My earlier renumbering report was wrong, so there was nothing to fix. I
+  re-checked the file: the uploads unit IDs already ran UP-U-01 to UP-U-29, each
+  once and in order, with no +1000 IDs and no duplicate line. The count table
+  was already correct (uploads: 29 unit, 20 integration, 1 CI guard).
+  2. RT-U-01 now treats an empty `Authorization:` header, or one holding only
+  spaces (`Headers` trims it to empty), as missing: one 401, no warning and no
+  query. UP-U-26 now covers an empty header too. The case count is unchanged.
+  3. UP-U-06 and UP-U-08 are unchanged. The note at the top says the red run
+  needs `pnpm --filter @skill-scope/web test-db` with `TEST_DATABASE_URL` set;
+  without it, every integration case is skipped rather than red.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Agent "Write test case list 86" finished · 3m 56s
+
+⏺ The IDs check out: 29 unique UP-U IDs, none shifted. The few repeats are
+  cross-references in the notes. Step 5: a new reviewer checks the list.
+
+⏺ reviewer(Review test case list 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ While that runs, I'll check whether the test Postgres can be started here,
+  since the red run and the refactor check need it.
+
+⏺ Bash(docker info --format '{{.ServerVersion}}' 2>&1 | head -2; docker ps
+      --filter name=skill-scope-test-db --format '{{.Names}} {{.Status}}' 2>&1 |
+      head)
+  ⎿  29.9.3
+
+⏺ The test case list is with a separate reviewer now (step 5). Docker is
+  available here, so I can start the test Postgres when the refactor commit and
+  the red run need it. Nothing is running yet. Once the review is back and its
+  findings are fixed, the list comes to you for approval.
+
+✻ Cooked for 28s · done 5:50 PM
+
+› Message from reviewer
+  Review of `/Users/lyk/skill-scope/.feature/86/test-cases.md` (step 5, issue
+  #86)
+
+  **Summary:** No must-fix findings. Five should-fix findings: four add missing
+  cases or details, and one corrects a false claim about what the existing tests
+  already cover. The list covers every acceptance criterion and scope decision
+  1–18. Every case can go red against the `not implemented` stubs.
+
+  ## C: Context
+  Clean. The list uses the glossary terms (Session, Runtime, Grader outputs,
+  Upload history) and follows the style of `auth.test.ts`: the `unit (no DB)`
+  and `against Postgres` blocks, `inspect`-based leak checks and the exact
+  `ErrorBody` assertions. `DB-U-06` and `DB-I-08` match the pattern of `DB-U-04`
+  and `DB-I-03`. The list of existing tests the refactor commit must keep green
+  is correct: `DB-CI-01`, `DB-U-02` to `05` (there is no `DB-U-01`), `DB-I-01`
+  to `07`, every `AUTH-U-*` and `AUTH-I-*`, and `AUTH-CI-01`.
+
+  ## L: Logic
+  1. **nit, UP-I-07** (test-cases.md:137). `1e400` is listed under "strings
+  Postgres would refuse". Postgres would not refuse it: `JSON.parse` turns it
+  into `Infinity`, and `JSON.stringify` writes that as `null`, so the value
+  would be stored silently changed, not answered with a 500. Fix: reword to
+  "values that would be a 500 or would be stored changed".
+
+  ## E: Edge cases
+  2. **should-fix, UP-U-12 / UP-U-18 / UP-U-19.** No case leaves out a required
+  object, array or number. UP-U-16 covers only missing strings. An
+  implementation that checks only the keys present would accept a graded output
+  with no `results`. `buildReport` reads `output.results`, so `GET /api/report`
+  would then answer 500 for that user every time. Fix: add absent `grader`,
+  `target`, `usage`, `results`, `instructions`, `evidence`, `chars` and `limit`,
+  each refused at its path with its type message (`must be an object`, `must be
+  an array` or `must be a number`).
+  3. **should-fix, UP-I-13 and UP-I-14** (test-cases.md:143-144).
+     - "`query` wrapped so the Runtime row is deleted just before the upload
+  statement" can only be done by matching the SQL text or counting `query`
+  calls. Either way the test is tied to an implementation detail.
+     - The case also does not say the outputs must be new. With `ON CONFLICT DO
+  NOTHING`, a Session id the user already has inserts no row, so no `23503` is
+  raised and the answer is `200`.
+     - Fix: say the body holds only new Session ids. In `uploads.test.ts`, use a
+  pass-through `vi.mock('./runtimes.ts')` whose `requireRuntime` answers the
+  real result and then deletes the Runtime row (UP-I-13), or makes the next
+  `query` call reject once with the made-up error (UP-I-14). Neither then
+  matches SQL text or counts calls.
+  4. **should-fix, missing concurrent case** (next to UP-I-04). Two uploads of
+  the same new Session id run at once with `Promise.all`, from two Runtimes of
+  one user. Expected: exactly one answer lists it in `stored`, the other in
+  `alreadyStored`, one row exists, and there is no 500. This follows
+  `AUTH-I-08`. It holds "at most once per user" while a daemon resends, and a
+  select-then-insert implementation would fail it with a `23505` 500.
+
+  ## A: Assumptions
+  5. **should-fix, "Refactor commit" section** (test-cases.md:21 and :26).
+     - The list says the existing AUTH tests pin the 413 message ("message
+  unchanged") and the `auth: internal error` log line. They do not:
+       - `AUTH-U-09`, `10` and `40` call `expectError` with no field, so the 413
+  text is never checked.
+       - `AUTH-U-33` and `34` only check that the error log contains
+  `AUTH_SECRET`.
+       - `AUTH-U-32`, `35` and `36`, `AUTH-I-09` and `AUTH-I-16` never check the
+  prefix.
+     - So neither the new `${maxBytes / MB} MB` text nor the new `where`
+  argument of `internalError` is covered at the refactor commit.
+     - Fix:
+       - Correct the text.
+       - In the refactor step, compare both strings by reading the diff.
+       - Make RT-U-03 and UP-U-28 assert that the first `console.error` argument
+  is exactly `runtimes: internal error` and `uploads: internal error`. Both go
+  red through the stubs and pin `where`. RT-I-08 (`1 MB`) and UP-I-10 (`5 MB`)
+  already pin the 413 text from the test commit on.
+  6. **nit, RT-I-07 and UP-I-09**, the "none" content type. A string body gets
+  `text/plain;charset=UTF-8` added automatically (I checked this in node). Fix:
+  say the body is sent as bytes with no content type, as in `AUTH-U-38`.
+
+  Assumptions checked that hold:
+  - `Headers` trims a value of only spaces to `""`, and allows an empty
+  `Authorization:` (checked in node), so RT-U-01 is achievable. The
+  implementation must test `!header`, not `=== null`.
+  - `content-length` can be set on a `NextRequest`, as `AUTH-U-09` and
+  `AUTH-U-37` already do.
+  - `JSON.parse('"\ud800"')` gives a lone surrogate. `/[\uD800-\uDFFF]/u`
+  matches a lone surrogate and a reversed pair, and does not match a real pair
+  (checked in node).
+  - `jsonb` refuses `\u0000` and lone-surrogate escapes, so the 400s of UP-I-07
+  replace real 500s.
+  - `requireUser` runs a query on `users`, so every check after it has to be an
+  integration test (RT-I-05 to 08, RT-I-17, UP-I-15 to 20).
+  - A valid-token `requireRuntime` also needs the database, so the body and 5 MB
+  checks of `storeUploads` (UP-I-08 to 12) are integration tests too.
+  - No `http.test.ts` is correct: tests against `http.ts` would already pass at
+  the `test(web)` commit, which breaks the red rule. Its behaviour is reached
+  through the stubbed callers (RT-I-08, UP-I-10 to 12).
+  - Every new case (except the CI guards) goes red only through a `not
+  implemented` stub. The integration setup calls the `createRuntime` stub, and
+  `DB-I-08` calls the `isForeignKeyViolation` stub.
+  - `now()` is one value per statement, so `uploaded_at` equal to `lastUploadAt`
+  (UP-I-05) holds.
+  - `buildReport` keeps `gradedSessionIds` in input order
+  (`packages/report/src/build.ts:192`), so UP-I-18 can see the upload order.
+  - The two `ON DELETE SET NULL` foreign keys exist in the migration, as RT-I-12
+  to 14 and UP-I-17 expect. RT-I-12 uses two Runtimes because of the
+  `one_open_request_per_runtime` index.
+  - UP-U-03 matches the output of `failedObject` and `failedRuleFile`
+  (`packages/grader/src/validate.ts:259-283`). Every field in `result.ts` and
+  every one of its labels is covered.
+
+  ## R: Requirements
+  7. **should-fix, UP-U-26.** No case shows that a login cookie cannot upload.
+  Uploads take only a Runtime token (web.md 1.2 after decision 18, and web.md
+  lists accepting uploads from the browser as a non-goal). Fix: add a JWT login
+  cookie signed with the stubbed `AUTH_SECRET` and no `Authorization` header. It
+  answers the token 401 with no query.
+  8. **nit, RT-CI-01 and UP-CI-01.** `DB-CI-01` already fails CI when
+  `TEST_DATABASE_URL` is unset, so two more guards add tests that can never be
+  red. Fix: drop them, or keep them only to stay consistent with `AUTH-CI-01`.
+  Either is fine.
+  9. **nit, test-cases.md:3 and :14.** The red-run note is written twice. Fix:
+  keep one copy.
+
+  Otherwise: every acceptance criterion and decision 1–18 has a case. The list
+  holds the items that must be refused or filtered: names, empty and malformed
+  tokens, bodies, every shape rule, another user's data answering 404, a revoked
+  token answering 401, the `23503` race answering 401, duplicate ids,
+  `lastUploadAt`, revoke failing only `waiting` and `running` requests, ties in
+  the order, logs with no token, hash or output text, and the 500 with no
+  details. There are no cases for the WebSocket, grading requests or route
+  handlers.
+
+  Count: 0 must-fix, 5 should-fix (2, 3, 4, 5, 7), 4 nits (1, 6, 8, 9).
+
+  Files: `/Users/lyk/skill-scope/.feature/86/test-cases.md`,
+  `/Users/lyk/skill-scope/apps/web/src/server/auth.test.ts`,
+  `/Users/lyk/skill-scope/packages/grader/src/validate.ts`,
+  `/Users/lyk/skill-scope/packages/report/src/build.ts`
+  ⎿  Resuming agent ad3c4da
+
+⏺ Agent "Review test case list 86" finished · 3m 55s
+
+⏺ The review found no must-fix problems, five should-fix and four nits. The
+  author is applying all of them now. The ones that matter most:
+  - Missing required parts: new cases refuse an output that leaves out results,
+    usage, grader and the like. Without them, an output with no results could be
+    stored and then make GET /api/report answer 500 for that user every time.
+  - Uploads at the same moment: a new case sends the same Session id from two
+    Runtimes at once. Exactly one stores it, the other lists it under
+    alreadyStored, and neither answers 500.
+  - Login cookie: a new case shows a login cookie cannot upload; only a Runtime
+    token can.
+  - A gap in the refactor check: the existing auth tests don't actually check
+    the 413 message or the auth: internal error log prefix, so the refactor
+    commit's check of those two strings will be done by reading the diff. The
+    new runtimes and uploads tests check their own log prefixes exactly.
+  - Revoke-during-upload test: it now simulates the revoke through the token
+    check instead of matching SQL text, so it doesn't depend on how the query is
+    written.
+
+  I also dropped two CI-only guards (RT-CI-01 and UP-CI-01). The existing
+  DB-CI-01 already fails CI when the test database is missing.
+
+  Once the fixes are in, I'll send the list back to the same reviewer for a last
+  check, then bring it to you for approval.
+
+✻ Crunched for 15s · done 5:54 PM
+
+› Message from test-writer
+  I applied all 9 review fixes to
+  `/Users/lyk/skill-scope/.feature/86/test-cases.md`. IDs run in order with no
+  gaps or duplicates, and the cross-references point at the new IDs.
+  - **New cases and IDs:** absent required
+  `grader`/`target`/`usage`/`results`/`instructions`/`evidence`/`chars`/`limit`
+  is UP-U-26, which shifts the old 26–29 to 27–30. The concurrent
+  same-Session-id upload is UP-I-05, which shifts the old 05–20 to 06–21. The
+  login-cookie-without-token case is added inside UP-U-27.
+  - **Reworded:**
+    - UP-I-07: the values that would be a 500 or would be stored changed.
+    - UP-I-14 and UP-I-15 (were 13 and 14): use a pass-through
+  `vi.mock('./runtimes.ts')` with bodies holding only new Session ids. UP-I-15
+  also needs a pass-through `vi.mock('./db.ts')` so the next `query` rejects
+  once.
+    - RT-I-07 and UP-I-10: the no-content-type body is sent as bytes.
+    - Refactor section: the existing tests don't pin the 413 text or the `auth:
+  internal error` prefix, so the refactor step checks both by reading the diff.
+  RT-U-03 and UP-U-29 assert the exact `console.error` prefix.
+  - **Dropped:** RT-CI-01, UP-CI-01, the second red-run note and the CI column.
+  Counts are now db 1+1, runtimes 4+20, uploads 30+21.
+
+⏺ Fixes applied. The skill wants the list re-reviewed until clean, so the same
+  reviewer checks the fixes.
+  ⎿  Resuming agent a899b5e
+
+⏺ Agent "Write test case list 86" finished · 43s
+
+⏺ The author has applied all nine fixes:
+  - New cases: UP-U-26 refuses outputs missing a required part, and UP-I-05
+    checks the same Session id uploaded from two Runtimes at once. Later IDs
+    moved up by one, with no gaps or duplicates.
+  - Login cookie: the case showing a login cookie can't upload is now part of
+    UP-U-27.
+  - Counts: db 1 unit + 1 integration, runtimes 4 + 20, uploads 30 + 21.
+
+  The same reviewer is checking those changes now. If it comes back clean, the
+  list comes to you for approval.
+
+✻ Cogitated for 7s · done 5:54 PM
+
+› Message from reviewer
+  Re-review of the changes to
+  `/Users/lyk/skill-scope/.feature/86/test-cases.md`: clean. All 9 earlier
+  findings are fixed correctly, and no new finding came up.
+
+  1. **UP-U-25 (missing required parts):** fixed. It covers an absent `grader`,
+  `target`, `usage`, `results`, `instructions`, `evidence`, `chars` and `limit`,
+  each refused at its path with its type message.
+  2. **UP-I-14 and UP-I-15 (revoke race and other upload errors):** fixed. Both
+  use a pass-through mock of `requireRuntime` instead of matching SQL text. Both
+  bodies hold only new Session ids, so the `23503` really happens.
+     - UP-I-15 assumes the upload statement is the first query after
+  `requireRuntime`. That holds: `readJsonObject` and `readOutputs` run no query.
+  3. **UP-I-05 (concurrent upload):** added, and modelled on `AUTH-I-08`.
+  4. **Refactor commit section (what existing tests pin):** fixed. Line 21 now
+  says correctly that the existing tests pin neither the 413 message nor the log
+  prefix, and that the diff check covers both. It points to UP-I-11 (`5 MB`),
+  RT-U-03 and UP-U-29 (log prefixes). RT-U-03 and UP-U-29 now assert the exact
+  first argument of the `console.error` call.
+  5. **Login cookie on upload (UP-U-27):** added. `requireRuntime` checks the
+  header before any query, so "no query" can be proven without a database.
+  6. **"No content type" bodies (RT-I-07, UP-I-10):** fixed. Both now send the
+  body as bytes, as `AUTH-U-38` does.
+  7. **CI guards:** dropped. The Conventions now say `DB-CI-01` covers CI.
+  8. **Duplicate red-run note:** dropped.
+  9. **UP-I-08 (`1e400` wording):** reworded correctly.
+
+  **Cross-references after renumbering:**
+  - Line 21 names UP-I-11, RT-U-03 and UP-U-29. Each of those is the right case.
+  - The `http.test.ts` section points to UP-I-11–13. Those are the 413 and limit
+  cases.
+  - UP-I-19 refers to the uploads of UP-I-17, which is the history-order case.
+  - The Counts table matches the list: 30 unit and 21 integration cases in
+  `uploads.test.ts`, 4 and 20 in `runtimes.test.ts`, 1 and 1 in `db.test.ts`.
+  - No reference to an old number is left.
+
+  Count: 0 must-fix, 0 should-fix, 0 nits.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Agent "Review test case list 86" finished · 17s
+
+⏺ The re-review came back clean: no must-fix, should-fix or nit left. The test
+  case list is ready for your approval. It's at
+  /Users/lyk/skill-scope/.feature/86/test-cases.md and has 77 cases:
+
+  ┌──────────────────┬────────────────────────────────────┬─────────────────┐
+  │       File       │            Unit (no DB)            │  Integration    │
+  │                  │                                    │ (test Postgres) │
+  ├──────────────────┼────────────────────────────────────┼─────────────────┤
+  │ db.test.ts       │                                    │ 1: a missing    │
+  │ (added)          │ 1: isForeignKeyViolation           │ Runtime gives   │
+  │                  │                                    │ 23503           │
+  ├──────────────────┼────────────────────────────────────┼─────────────────┤
+  │                  │ 4: missing, empty or malformed     │                 │
+  │ runtimes.test.ts │ token; 500 with an exact log       │ 20              │
+  │                  │ prefix; no login cookie            │                 │
+  ├──────────────────┼────────────────────────────────────┼─────────────────┤
+  │ uploads.test.ts  │ 30: the shape check, and the token │ 21              │
+  │                  │  checked first                     │                 │
+  └──────────────────┴────────────────────────────────────┴─────────────────┘
+
+  Runtimes (RT-I-01 to 20)
+  - Create:
+    - The token is answered once, and only its SHA-256 hash is stored.
+    - Names of 1 and 100 characters are accepted after trimming. Empty, blank,
+      101 characters, NUL and non-string names are refused.
+    - Extra keys such as userId are ignored.
+    - A body that isn't JSON gets 400, and one over 1 MB gets 413.
+  - List: newest first, with no token in the answer, and only the user's own
+    Runtimes.
+  - Revoke:
+    - waiting and running requests become failed with "Runtime revoked"; done
+      and failed ones stay as they are.
+    - Uploaded outputs are kept, with no Runtime attached.
+    - Another user's Runtime, an unknown id, or one that isn't a uuid (including
+      SQL-looking strings) answers 404.
+    - Revoking twice answers 204, then 404.
+  - Token check: an unknown or revoked token gets the same 401. No token or hash
+    ever appears in logs or answers.
+
+  Upload shape check (UP-U-01 to 26)
+  - Accepted:
+    - Every shape the Grader produces: failed Skill and Subagent results, a
+      failed Rule File with instructions: [], empty usage, results and evidence,
+      and a skipped Session.
+    - Every label value, and 1 or 100 outputs.
+    - Text exactly 1,000 .length long, including 500 emoji (surrogate pairs).
+  - Refused, each answering a 400 that names its field path:
+    - Unknown keys at every level, including __proto__.
+    - Wrong labels.
+    - Missing or null required parts.
+    - NaN or Infinity.
+    - Bad evidence items.
+    - 1,001-character text.
+    - A sessionId of 0 or 201 characters.
+    - NUL or a lone surrogate anywhere.
+
+  Uploads, history and report (UP-I-01 to 21)
+  - Which outputs are stored:
+    - A repeated Session id goes under alreadyStored, whether it comes in the
+      same body, a later upload, or from another Runtime of the same user.
+    - The same Session id sent from two Runtimes at once is stored exactly once.
+  - lastUploadAt: set only when something is stored.
+  - Refused bodies:
+    - One bad output rejects the whole body.
+    - The token is checked before the body is read.
+    - A body over 5 MB is refused, whether its content-length says so or it is
+      streamed; exactly 5 MB passes.
+  - Errors: a Runtime revoked during an upload answers 401. Any other database
+    error answers 500 without details.
+  - History and report:
+    - History is newest first, ties broken by Session id. The Runtime name is
+      null once revoked.
+    - The report equals buildReport over the outputs in upload order.
+    - Users are isolated, and nothing leaks into logs.
+
+  Refactor commit: no new cases. The existing DB and AUTH tests must stay green
+  unchanged. They don't check the 413 message or the auth: internal error log
+  prefix, so I'll check both by reading the diff.
+
+  One thing you're approving with the list: UP-U-06 and UP-U-08 lock in that the
+  server accepts negative and fractional usage numbers, and fields other than
+  reason, quote, cause and suggestion longer than 1,000 characters. I kept them
+  so the server never refuses an output the Grader can produce.
+
+  Once you approve, step 6 starts. First the refactor commit: moving the body
+  reader to http.ts and sharing the test-db setup, checked against the test
+  Postgres. Then a test-writer writes the failing tests and stubs.
+
+  Do you approve this test case list?
+✻ Crunched for 9m 55s · done 5:55 PM
+
+❯  Approved, go ahead with the refactor commit and failing tests                
+
+⏺ Starting the test Postgres first, then handing the refactor to an implementer.
+
+⏺ Bash(pnpm --filter @skill-scope/web test-db)
+  ⎿  Running in the background (↓ to manage)
+
+⏺ implementer(Refactor: http.ts and test-db.ts)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The test Postgres is starting in Docker on 127.0.0.1:55432. An implementer
+  subagent is doing the refactor:
+  - http.ts: the body reader and the shared error helpers move there from
+    auth.ts, with no behaviour change.
+  - test-db.ts: the duplicated test setup moves there and is used by db.test.ts
+    and auth.test.ts. No assertion or test name changes.
+
+  After that, it runs the db and auth tests against the test Postgres. When it
+  reports back I'll read the diff myself, check that the 413 message and the
+  auth: internal error log prefix are unchanged, and then commit. The
+  test-writer starts on the failing tests after that commit.
+
+✻ Churned for 17s · done 5:57 PM
+
+› Message from implementer
+  The refactor is in place and not committed. Every check passes, and the
+  existing db and auth tests run green against the test Postgres with no
+  assertion or test name changed.
+
+  **Files changed** (all under `/Users/lyk/skill-scope/apps/web/src/server/`):
+  - `http.ts` (new): the shared HTTP helpers as section 2 of the plan describes
+  them.
+    - `MB` (private), `MAX_BODY_BYTES = MB`, `MAX_UPLOAD_BYTES = 5 * MB`, and
+  `UUID_RE` (moved as it was, `/i` flag kept).
+    - `error`, `badRequest`, `unauthorized`, a private `tooLarge(maxBytes)`, and
+  `internalError(where, cause)`.
+    - `readJsonObject(request, maxBytes = MAX_BODY_BYTES)`: the body-reading
+  half of `readCredentials`, copied unchanged with `MAX_BODY_BYTES` replaced by
+  `maxBytes`.
+  - `auth.ts`: imports these from `http.ts` and drops its own copies.
+  `readCredentials` now calls `readJsonObject(request)` and keeps only the
+  email/password checks. The three `internalError(cause)` calls became
+  `internalError('auth', cause)`. `failedLogin` and `invalidCookie` stay in
+  `auth.ts`.
+  - `test-db.ts` (new): exports `TEST_DATABASE_URL`, `testDatabaseUrl()`,
+  `migrate()`, `testDatabaseInCi(id)` and `usePostgres()` as planned. The skip
+  note prints when the module loads.
+  - `db.test.ts` and `auth.test.ts`: import from `test-db.ts`.
+    - The CI tests are now `testDatabaseInCi('DB-CI-01')` and
+  `testDatabaseInCi('AUTH-CI-01')`. They are still real tests with the same
+  names.
+    - Each "against Postgres" block calls `usePostgres()` instead of its own
+  three hooks.
+    - `DB-I-01` still calls `migrate()`.
+    - Console spies and the per-file helpers stayed where they were.
+
+  Nothing else was touched: no `runtimes.ts`, `uploads.ts`,
+  `isForeignKeyViolation`, `api.ts` types, doc changes or new tests.
+
+  **Check results:**
+  - `pnpm format:check`: passes. `pnpm lint`: no findings. `pnpm typecheck`:
+  passes in all packages.
+  - Test Postgres: ready on the first poll. With `TEST_DATABASE_URL` set,
+  `db.test.ts` and `auth.test.ts` give **67 passed, 2 skipped (69)**.
+    - The 2 skipped are `DB-CI-01` and `AUTH-CI-01`, because `CI` was unset.
+    - The verbose reporter shows 23 "against Postgres" tests ran.
+    - With `CI=1` added: **69 passed (69)**.
+  - Same two files with `CI=1` and no `TEST_DATABASE_URL`: 2 failed (the two CI
+  tests), 44 passed, 23 skipped. That is the intended CI guard.
+  - Same two files with neither variable set: **44 passed, 25 skipped**. A
+  temporary `git stash` run of the original code gave the same 44 passed, 25
+  skipped. The stash was popped and the working tree was restored.
+  - Full `pnpm test:unit` without `TEST_DATABASE_URL`: **31 files passed; 761
+  passed, 25 skipped (786)**. Coverage for all files is 89.43 statements, 87.22
+  branches, 90.42 functions, 89.82 lines. `http.ts` is at 100% lines,
+  `test-db.ts` at 53% (its hooks and migrate do not run without a database, as
+  the plan expected).
+  - Skip note: the default reporter does not show it, and it did not show it
+  before the change either. With `--disableConsoleIntercept` it prints once per
+  test file (twice for the two files), with the same text as before.
+  - `pnpm --filter @skill-scope/web build`: succeeds.
+  - `pnpm audit --audit-level high`: 1 low and 2 moderate, no high or critical.
+
+  **Assertion diff check.** `git diff -U0 -- apps/web/src/server/*.test.ts |
+  grep -E '^[-+].*(expect|it\(|describe\()'` prints only these lines:
+  ```
+  -import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi
+  } from 'vitest';
+  +import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+  -  expect(TEST_DATABASE_URL).toBeTruthy();
+  (both lines repeated once more for the second file)
+  ```
+  The removed `expect(TEST_DATABASE_URL).toBeTruthy();` is the CI test body,
+  which moved unchanged into `testDatabaseInCi` in `test-db.ts`. The rest are
+  import lines.
+
+  **413 text and log prefix are unchanged.** Removed from `auth.ts`:
+  ```
+  -  return error(413, 'payload_too_large', 'The body must be at most 1 MB');
+  -  console.error('auth: internal error', loggableError(cause));
+  ```
+  Now in `http.ts`:
+  ```
+  28:  return error(413, 'payload_too_large', `The body must be at most
+  ${maxBytes / MB} MB`);
+  33:  console.error(`${where}: internal error`, loggableError(cause));
+  ```
+  Auth always calls `readJsonObject` with the default `MAX_BODY_BYTES = MB`, so
+  the message is still exactly "The body must be at most 1 MB".
+  `internalError('auth', cause)` still logs exactly "auth: internal error".
+
+  **Choices the plan left open:**
+  - The code comment on the media-type check said "cannot log anyone in". Since
+  the reader is now shared, it says "cannot send a body". This is a comment
+  only.
+  - `test-db.ts` is not a test file, so it imports `it`, `expect`, `vi` and the
+  hooks from vitest itself. It counts toward coverage, as the plan noted.
+
+⏺ Checking the diff and re-running the db and auth tests against the test
+  Postgres myself before committing.
+
+⏺ Bash(git status --short && cat apps/web/src/server/http.ts
+      apps/web/src/server/test-db.ts && git diff --stat)
+  ⎿   M apps/web/src/server/auth.test.ts
+      M apps/web/src/server/auth.ts
+      M apps/web/src/server/db.test.ts
+     … +145 lines (ctrl+o to expand)
+
+⏺ Agent "Refactor: http.ts and test-db.ts" finished · 5m 24s
+
+⏺ Bash(git diff apps/web/src/server/auth.ts | grep '^[-+]' | grep -v '^[-+][-+]'
+      | head -80;
+      TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm exec
+      v…)
+  ⎿  -import type { Credentials, ErrorBody, User } from '../api.ts';
+     +import type { Credentials, User } from '../api.ts';
+     -import { isUniqueViolation, loggableError, query } from './db.ts';
+     … +74 lines (ctrl+o to expand)
+
+⏺ The diff is a pure move: the 413 text and the auth: internal error log line
+  are unchanged, and 67 tests pass against Postgres (the 2 skipped are the
+  CI-only checks). Committing.
+
+⏺ Bash(git add apps/web/src/server/http.ts apps/web/src/server/test-db.ts
+      apps/web/src/server/auth.ts apps/web/src/server/auth.test.ts
+      apps/web/src/server/db.test.ts &…)
+  ⎿   apps/web/src/server/auth.test.ts | 45 +++--------------------
+      apps/web/src/server/auth.ts      | 72 +++++--------------------------
+     ------
+     … +7 lines (ctrl+o to expand)
+
+⏺ Step 6: a new test-writer writes the failing tests and stubs.
+
+⏺ test-writer(Write failing tests 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The refactor is committed as a852269 refactor(web): move body reader to 
+  http.ts, share test Postgres (#86).
+
+  I read the diff before committing:
+  - auth.ts: only the body reader and error helpers moved out to http.ts. The
+    413 text is still "The body must be at most 1 MB", and the log line is still
+    auth: internal error.
+  - db.test.ts and auth.test.ts: only setup and import lines changed. No
+    assertion and no test name.
+
+  The db and auth tests pass against the test Postgres: 67 passed, and the 2
+  skipped are the checks that only run in CI. The implementer also reported that
+  format, lint, typecheck, the web build and the full unit run pass, and that
+  pnpm audit shows nothing high or critical.
+
+  A test-writer subagent has started step 6. It writes the 77 approved test
+  cases and the stubs that throw not implemented, plus the three new types in
+  api.ts. It then checks red: every new test fails only because of the stubs,
+  and every existing test still passes. A separate reviewer checks the test
+  files after that, and then I commit them as test(web).
+
+✻ Cogitated for 47s · done 6:03 PM
+
+› Message from test-writer
+  Step 6 for #86 is written and red: all 77 new tests fail, each only on `not
+  implemented`, and all 67 existing server tests still pass. `pnpm typecheck`,
+  `pnpm lint` and `pnpm format:check` pass. Nothing is committed. Two tests
+  differ from their wording in `test-cases.md` because the wording conflicts
+  with the plan or with `loggableError`. Both are explained below and need a
+  decision at the test review (step 7).
+
+  ## Files
+  Changed:
+  - `/Users/lyk/skill-scope/apps/web/src/api.ts`: adds `Runtime`, `Upload` and
+  `UploadResult` exactly as in web.md 3.1, with `import type { GradeOutput }
+  from '@skill-scope/grader'`.
+  - `/Users/lyk/skill-scope/apps/web/src/server/db.ts`: stub
+  `isForeignKeyViolation(error: unknown): boolean` that throws.
+  - `/Users/lyk/skill-scope/apps/web/src/server/db.test.ts`: adds DB-U-06 (after
+  DB-U-05) and DB-I-08 (at the end of the Postgres block).
+
+  New:
+  - `/Users/lyk/skill-scope/apps/web/src/server/runtimes.ts`: stub with
+  `RuntimeAuth`, `INVALID_TOKEN`, `createRuntime`, `listRuntimes`,
+  `revokeRuntime(request, id)` and `requireRuntime`.
+  - `/Users/lyk/skill-scope/apps/web/src/server/uploads.ts`: stub with
+  `MAX_OUTPUTS`, `MAX_SESSION_ID_LENGTH`, `readOutputs`, `storeUploads`,
+  `listUploads` and `report`.
+  - `/Users/lyk/skill-scope/apps/web/src/server/runtimes.test.ts`: RT-U-01–04
+  and RT-I-01–20.
+  - `/Users/lyk/skill-scope/apps/web/src/server/uploads.test.ts`: UP-U-01–30 and
+  UP-I-01–21.
+
+  All signatures are as in plan.md sections 3 and 4. No file outside the allowed
+  list was touched.
+
+  ## New tests: 77
+  | File | Unit | Integration |
+  | ---- | ---- | ----------- |
+  | `db.test.ts` | 1 | 1 |
+  | `runtimes.test.ts` | 4 | 20 |
+  | `uploads.test.ts` | 30 | 21 |
+
+  Every ID appears exactly once in its test name.
+
+  ## Red run
+  I ran `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres pnpm
+  exec vitest run apps/web/src/server` against the Postgres that was already
+  running:
+  - **Totals:** 77 failed, 67 passed, 2 skipped (146 tests).
+  - **New tests:** I sorted the failures with the JSON reporter. All 77 fail
+  with `Error: not implemented`. None fails for an import, syntax, helper or
+  setup reason, and none passes.
+  - **Existing tests:** all 67 `AUTH-*` and `DB-*` tests pass. The 2 skipped are
+  `AUTH-CI-01` and `DB-CI-01`, which only run when `CI` is set.
+
+  ## How the tests are written
+  - The integration tests use `usePostgres()` and `TEST_DATABASE_URL` from
+  `test-db.ts`. Users are made with `register` and Runtimes with
+  `createRuntime`. All Grader outputs are made up (`made-up-skill`,
+  `/made/up/CLAUDE.md`, and so on).
+  - `readOutputs` refusals assert the exact message text from plan.md section 4
+  (paths, `must be one of: …` lists, `has a field that is not allowed`, and the
+  rest). So the implementation must use those strings exactly, including the
+  label order of the plan's table.
+  - `uploads.test.ts` replaces two modules with pass-through versions
+  (`vi.mock`): `./runtimes.ts` (`requireRuntime`) and `./db.ts` (`query`).
+  UP-I-14 and UP-I-15 use them through the `afterTokenCheck` helper, which calls
+  the real `requireRuntime` and then acts. In `afterEach`, `mockReset()` sets
+  both back to the pass-through.
+  - UP-I-06 allows 1 s of slack in the "within the test's time window" check,
+  for the clock of the Postgres container. A comment in the test says so.
+
+  ## Tests that differ from their wording in test-cases.md
+  Both still fail on `not implemented`.
+
+  1. **UP-U-29.** The case says that with a well-formed token and no database,
+  the first `console.error` argument is `uploads: internal error`. Under the
+  plan that cannot happen: `requireRuntime` queries first, so it answers its own
+  500 and logs `runtimes: internal error`, and `storeUploads` passes that
+  answer on. I wrote two parts:
+     - (a) With the real token check and no database: exact 500 body, and an
+  error is logged.
+     - (b) With `requireRuntime` set to answer a Runtime once: exact 500 body,
+  the first `console.error` argument is exactly `uploads: internal error`, and
+  the logs hold neither the token, its hash, the body nor a sentinel `reason`.
+
+     This keeps the intent of pinning the `uploads:` prefix.
+  2. **UP-I-15.** The case puts the sentinel in the error's `code`, `detail` and
+  `parameters`. But `loggableError` (in `db.ts`, not changed by this issue)
+  logs `code`, so the test could never pass that way. I put the sentinel in
+  `detail` and `parameters` only, and set `code: 'XX000'`. A comment in the test
+  explains why.
+
+⏺ Red is confirmed. Step 7: a new reviewer checks the test files, including the
+  two places where the tests had to depart from the list's wording.
+
+⏺ reviewer(Review test files 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write failing tests 86" finished · 10m 0s
+
+⏺ The failing tests and stubs are written and red against the test Postgres.
+  Format, lint and typecheck pass. Nothing is committed yet.
+  - New tests: all 77 fail, each only on not implemented.
+  - Existing tests: all 67 db and auth tests still pass.
+
+  Two tests had to differ from the approved list's wording:
+  - UP-U-29 (the uploads 500): the list expected the log to start with uploads: 
+    internal error. But the token check queries the database first and logs its
+    own runtimes: internal error, so with no database the upload never reaches
+    its own error handling. The test now has two parts:
+    - a real token check with no database, which must answer the 500;
+    - a mocked successful token check, which must log exactly uploads: internal 
+      error with no token, hash or output text in the logs.
+  - UP-I-15 (a database error during upload): the list planted a made-up marker
+    in the error's code, detail and parameters and checked it never reaches the
+    logs. The existing loggableError deliberately logs code, so that test could
+    never pass. The marker is now in detail and parameters only.
+
+  Both keep the intent of the approved cases. A separate reviewer is checking
+  the test files now, including these two changes. When the review is clean I'll
+  commit them as test(web).
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/src/api.ts
+       - apps/web/src/server/db.test.ts
+       - apps/web/src/server/db.ts
+       - apps/web/src/server/runtimes.test.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/uploads.test.ts
+       - apps/web/src/server/uploads.ts
+     Docs:
+       (none)
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ The new api.ts types make one approved doc edit due now, web.md 3.1. The rest
+  describes behaviour that lands with the feat(web) commit.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Update(docs/tech/web.md)
+  ⎿  Added 1 line, removed 1 line
+      254  }
+      255  ```
+      256 
+      257 -These types live in `apps/web/src/api.ts`, used by the pages a
+          -nd the route handlers. It currently holds `Credentials`, `User
+          -` and `ErrorBody` (the error body of 1.8); the others are adde
+          -d with the routes that use them. Where the daemon keeps its co
+          -py of the messages belongs to the daemon's design.            
+      257 +These types live in `apps/web/src/api.ts`, used by the pages a
+          +nd the route handlers. It currently holds `Credentials`, `User
+          +`, `ErrorBody` (the error body of 1.8), `Runtime`, `Upload` an
+          +d `UploadResult`; the others are added with the routes that us
+          +e them. Where the daemon keeps its copy of the messages belong
+          +s to the daemon's design.                                     
+      258 
+      259  ### 3.2 Runtime WebSocket
+      260 
+
+⏺ I fixed the one doc that was out of step with the uncommitted changes. web.md
+  3.1 now lists Runtime, Upload and UploadResult among the types in api.ts,
+  using the wording you approved. It goes into the test(web) commit together
+  with the types.
+
+  The other changes so far are failing tests and stubs. The design in web.md
+  already describes them, and the remaining approved doc edits land with the
+  feat(web) commit. The test review is still running.
+✻ Cogitated for 26s · done 6:14 PM
+
+› Message from reviewer
+  ## Test review: issue #86 (step 7)
+
+  The tests are red in the right way. Against the test Postgres, 77 tests fail
+  and every one fails on `Error: not implemented` (2 in `db.test.ts`, 24 in
+  `runtimes.test.ts`, 51 in `uploads.test.ts`). The other 67 pass and 2 are
+  skipped. Those numbers match the Counts table. `pnpm typecheck`, `pnpm lint`
+  and `prettier --check apps/web/src` are clean. `git status` shows only the
+  files in scope.
+
+  Each ID in `/Users/lyk/skill-scope/.feature/86/test-cases.md` has a test with
+  that ID, and I checked each against its description.
+
+  ## C: Context
+  Clean.
+  - The new types in `apps/web/src/api.ts` (`Runtime`, `Upload`, `UploadResult`,
+  and the `import type { GradeOutput }`) match `docs/tech/web.md` 3.1 field for
+  field, comments included.
+  - The stub signatures and constants match plan sections 3 and 4:
+  `RuntimeAuth`, `INVALID_TOKEN`, `MAX_OUTPUTS`, `MAX_SESSION_ID_LENGTH`,
+  `isForeignKeyViolation(error: unknown): boolean`.
+  - The tests reuse `usePostgres`, `TEST_DATABASE_URL`, `register` and
+  `LOGIN_COOKIE`, and keep the console spies and `logged()` style of
+  `auth.test.ts`.
+  - Imports name the `.ts` file and type-only imports use `import type`.
+
+  ## L: Logic
+  1. **should-fix**, `apps/web/src/server/uploads.test.ts:1003-1004` (UP-I-01)
+  and `:1063-1066` (UP-I-04).
+     - Problem: `toMatchObject({ ..., output: a })` matches nested objects as a
+  subset. A stored output with extra keys would pass, so "deep-equal to the
+  input" is not proved.
+     - Fix: keep `toMatchObject` for `user_id`/`runtime_id` and add
+  `expect(rowA?.output).toEqual(a)`, the same for `b` and for `theirOutput`.
+  2. **should-fix**, `apps/web/src/server/uploads.test.ts:841` (UP-U-29).
+     - Problem: `error.mockClear()` drops the part (a) `console.error` calls
+  before the leak check at lines 849-852. Nothing then checks that the 500 path
+  through `storeUploads` with the real token check logs no token, hash or body.
+     - Fix: run the `hidden` loop over `allLogs()` once before
+  `error.mockClear()`, as well as at the end. Optionally also assert
+  `error.mock.calls[0]?.[0]` is `'runtimes: internal error'` in part (a).
+  3. **nit**, `apps/web/src/server/uploads.test.ts:1080-1081` (UP-I-05).
+     - Problem: flattening `stored` and `alreadyStored` across both answers
+  would also accept one answer of `{stored:[a], alreadyStored:[a]}` plus one
+  empty answer.
+     - Fix: assert the two results, sorted, are exactly
+  `{stored:[a],alreadyStored:[]}` and `{stored:[],alreadyStored:[a]}`.
+  4. **nit**, `apps/web/src/server/runtimes.test.ts:198` and
+  `apps/web/src/server/uploads.test.ts:862`.
+     - Problem: `expect(response.status, name).toBe(401)` repeats the status
+  check that `expectError` already makes.
+     - Fix: it is harmless (it labels the failure), so keep it or drop it.
+
+  ## E: Edge cases
+  Clean. The data includes the items that should be filtered out:
+  - missing, empty, all-space and ten malformed headers;
+  - unknown, revoked and concurrently revoked tokens;
+  - non-uuid ids, including SQL-ish text and an empty string;
+  - another user's Runtime, requests and outputs, including the same Session id;
+  - `done` and `failed` requests left alone;
+  - repeats within one body and across uploads;
+  - 0, 101 and 201 boundaries;
+  - NUL and lone, reversed or paired surrogates; `1e400`;
+  - `__proto__` and `constructor` as own keys;
+  - streamed bodies over the limit (pulls bounded, stream cancelled);
+  - bodies of exactly 5 MB and of 2 MB;
+  - concurrent uploads.
+
+  Every integration test creates its own users through `register` with uuid
+  emails, so no test depends on another or on their order.
+
+  ## A: Assumptions
+  Assumptions that do not hold: none found.
+
+  Assumptions checked that hold:
+  - Vitest is 5.1.0. There `mockReset()` on `vi.fn(original.x)` goes back to the
+  pass-through and clears queued once-values, and `restoreAllMocks()` restores
+  only the `spyOn` console spies. So `afterEach` (lines 75-81) leaves `query`
+  and `requireRuntime` as pass-throughs for the next test.
+  - No test asserts the SQL text or the number of calls of the mocked `query` or
+  `requireRuntime`. The mocks are used only as hooks in UP-U-29, UP-I-14 and
+  UP-I-15.
+  - `runtimes.test.ts` and `db.test.ts` have no `vi.mock`, so the mocks in
+  `uploads.test.ts` cannot change them.
+  - `vi.importActual('./runtimes.ts')` in `afterTokenCheck` is the same module
+  instance the mock spreads, so its queries go through the mocked `query`.
+  - UP-I-15 assumes the upload is the first query after `requireRuntime`
+  returns. That holds because the plan makes it one statement with nothing in
+  between.
+  - `loggableError` logs `name`, `code`, `message` and `stack` and never
+  `detail`. That is why deviation 2 puts the sentinel in `detail` and
+  `parameters`.
+  - `requireUser` verifies HS256 with `sub` a uuid and then queries.
+  `loginJwt()` makes a JWT that `requireUser` would accept. So in UP-U-27, a
+  `storeUploads` that wrongly accepted the login cookie would query with no
+  database and answer 500, which the test catches.
+  - The plan has `requireRuntime` catch its own errors and log `runtimes:
+  internal error`. So the approved UP-U-29 as written ("first `console.error`
+  argument is exactly `uploads: internal error`" with the real token check)
+  could never pass.
+  - `NextRequest` keeps an explicit `content-length` header (the same pattern as
+  the existing AUTH-U tests and RT-I-08), and a byte body gets no
+  `content-type` (guarded by the assertions at runtimes.test.ts:457 and
+  uploads.test.ts:1175).
+  - `postgres:19` gives separate statements different `now()` values, so the
+  upload order in UP-I-17, UP-I-18 and UP-I-19 is well defined.
+  - No Session content appears anywhere: all outputs, Session ids, paths and
+  reasons are made up.
+
+  ## R: Requirements
+  5. **should-fix**, process,
+  `/Users/lyk/skill-scope/.feature/86/test-cases.md:123` and `:142`.
+     - Problem: the two deviations change user-approved cases, and the list
+  still describes the old versions.
+     - Fix: update UP-U-29 and UP-I-15 in `test-cases.md` to match the tests,
+  and tell the user about both changes before the `test(web)` commit.
+     - Judgement on deviation 1 (UP-U-29): the split is the right call. The
+  approved wording conflicts with plan section 3, and part (b) still pins the
+  `uploads:` prefix that line 21 of the list relies on.
+     - Judgement on deviation 2 (UP-I-15): correct and needed. A sentinel in
+  `code` would be logged by design.
+  6. **nit**, `apps/web/src/server/runtimes.test.ts:168`.
+     - Problem: for the bare `Bearer` header, this line asserts the warning
+  never contains the word `Bearer`. That is stricter than the case ("holds
+  neither the header nor the token") needs for that header.
+     - Fix: none needed, or skip the header check when it is just `Bearer`.
+
+  Nothing extra was added: there are no tests outside the list and no files
+  outside the plan.
+
+  0 must-fix, 3 should-fix, 3 nit.
+  ⎿  Resuming agent aadc46b
+
+⏺ Agent "Review test files 86" finished · 3m 46s
+
+⏺ The test review found no must-fix problems, three should-fix and three nits.
+  The reviewer agreed with both changes I told you about: splitting UP-U-29 in
+  two was needed because the approved wording could never pass, and keeping the
+  marker out of code in UP-I-15 is correct.
+
+  The test author is fixing four things:
+  - UP-I-01 and UP-I-04: check that the stored output is exactly what was sent,
+    not just a subset of it.
+  - UP-U-29: check for leaked tokens or output text in the logs before they are
+    cleared, not only afterwards.
+  - UP-I-05 (simultaneous upload): require exactly one answer with the Session
+    id under stored and the other under alreadyStored.
+  - One warning check: stop requiring that the warning for a bare Bearer header
+    avoids the word "Bearer", since that ties the test to the message wording.
+
+  The author is also updating UP-U-29 and UP-I-15 in the test case list so it
+  describes the tests as written. I left the last nit, a repeated status check,
+  as it is because it's harmless. When the fixes are back and still red, the
+  same reviewer checks them, and then I commit test(web).
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/src/api.ts
+       - apps/web/src/server/db.test.ts
+       - apps/web/src/server/db.ts
+       - apps/web/src/server/runtimes.test.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/uploads.test.ts
+       - apps/web/src/server/uploads.ts
+     Docs:
+       - docs/tech/web.md
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ The docs already match the uncommitted changes: web.md 3.1 lists the new
+  api.ts types, and the remaining doc edits land with the feat(web) commit.
+
+✻ Baked for 13s · done 6:17 PM
+
+› Message from test-writer
+  I made all five review changes and the suite is still red the right way: all
+  77 new tests fail only on `not implemented`, and all 67 existing tests pass.
+  The 2 skipped are `AUTH-CI-01` and `DB-CI-01`, which only run when `CI` is
+  set. `pnpm typecheck`, `pnpm lint` and `pnpm format:check` pass. Nothing is
+  committed.
+
+  1. **UP-I-01 and UP-I-04:** the `toMatchObject` checks stay. I added
+  `expect(row?.output).toEqual(...)` for `a`, `b` and `theirOutput`.
+  2. **UP-U-29:** part (a) now checks that the first `console.error` argument is
+  `'runtimes: internal error'`. The leak check over `allLogs()` runs after part
+  (a), before `error.mockClear()`, and again at the end.
+  3. **UP-I-05:** the two answers, sorted, must be exactly
+  `{stored:[a],alreadyStored:[]}` and `{stored:[],alreadyStored:[a]}`.
+  4. **RT-U-02:** the bare `Bearer` header has no token to hide now, so neither
+  the header nor a token is checked in its warning. The other nine headers keep
+  both checks.
+  5. **`/Users/lyk/skill-scope/.feature/86/test-cases.md`:** UP-U-29 now
+  describes the two parts as written. UP-I-15 now says the error has code
+  `XX000`, with the sentinel only in `detail` and `parameters`, because
+  `loggableError` logs `code`.
+
+  The edits are in `/Users/lyk/skill-scope/apps/web/src/server/uploads.test.ts`
+  and `/Users/lyk/skill-scope/apps/web/src/server/runtimes.test.ts`.
+  ⎿  Resuming agent a7f3b5a
+
+⏺ Agent "Write failing tests 86" finished · 1m 30s
+
+⏺ The test author has applied the review fixes, and the run against the test
+  Postgres is still red the right way:
+  - New tests: all 77 fail only on not implemented.
+  - Existing tests: all 67 db and auth tests pass.
+
+  Typecheck, lint and format pass. The test case list now describes UP-U-29 and
+  UP-I-15 as written. The same reviewer is re-checking those fixes now; once it
+  says clean, I commit test(web) and step 8 (the implementation) begins.
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/src/api.ts
+       - apps/web/src/server/db.test.ts
+       - apps/web/src/server/db.ts
+       - apps/web/src/server/runtimes.test.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/uploads.test.ts
+       - apps/web/src/server/uploads.ts
+     Docs:
+       - docs/tech/web.md
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ The docs still match the uncommitted changes: only test fixes changed since
+  the last check.
+
+✻ Sautéed for 6s · done 6:19 PM
+
+› Message from reviewer
+  ## Re-review of the applied findings (issue #86, step 7): clean
+
+  The red check still holds. Against the test Postgres, the same 77 tests fail
+  and every one fails on `Error: not implemented`; 67 pass and 2 are skipped.
+  `pnpm typecheck`, `pnpm lint` and `prettier --check apps/web/src` are clean.
+
+  Each change does what was asked:
+  1. **UP-I-01 and UP-I-04** (`apps/web/src/server/uploads.test.ts:1005-1006`,
+  `:1067`): the stored outputs are now compared with `toEqual`, so a stored
+  output with extra keys fails.
+  2. **UP-U-29** (`apps/web/src/server/uploads.test.ts:829-853`):
+     - Part (a) now asserts that the first `console.error` argument is
+  `'runtimes: internal error'`.
+     - Part (a) checks the logs for the token, its hash, the sentinel `reason`
+  and the body before `error.mockClear()`. Part (b) runs the same check at the
+  end.
+  3. **UP-I-05** (`apps/web/src/server/uploads.test.ts:1081-1085`): the two
+  answers are sorted and must be exactly `{stored:[a], alreadyStored:[]}` and
+  `{stored:[], alreadyStored:[a]}`. One answer holding both lists no longer
+  passes.
+  4. **`test-cases.md`** (`/Users/lyk/skill-scope/.feature/86/test-cases.md`):
+     - Line 123 (UP-U-29) now describes both parts with their exact log prefixes
+  and the leak check after each part.
+     - Line 142 (UP-I-15) now says the made-up error has code `XX000`, and that
+  the sentinel sits in `detail` and `parameters` because `loggableError` logs
+  `code`.
+     - Line 21 still holds: `UP-U-29` part (b) pins the `uploads:` prefix.
+  5. **Nit 6** (`apps/web/src/server/runtimes.test.ts:162-171`): the bare
+  `Bearer` header still needs one warning and no error, and the header and token
+  checks are skipped for it. The other nine headers keep both checks.
+
+  Nit 4 was left as is, which is fine.
+
+  0 must-fix, 0 should-fix, 0 nit.
+
+⏺ Clean. Committing the failing tests, then starting step 8.
+
+⏺ Bash(git status --short && git add apps/web/src/api.ts
+      apps/web/src/server/db.ts apps/web/src/server/db.test.ts
+      apps/web/src/server/runtimes.ts apps/web/src/server/r…)
+  ⎿   M apps/web/src/api.ts
+      M apps/web/src/server/db.test.ts
+      M apps/web/src/server/db.ts
+     … +17 lines (ctrl+o to expand)
+
+⏺ Agent "Review test files 86" finished · 1m 16s
+
+⏺ implementer(Implement issue 86)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I committed the failing tests as e1e18bb test(web): failing tests for 
+  runtimes, uploads and report API (#86), after the re-review came back clean.
+
+  Step 8 has started. An implementer subagent is writing:
+  - the code in runtimes.ts, uploads.ts and isForeignKeyViolation;
+  - the approved web.md edits in 1.2, 1.3, 1.5, 1.6, 1.8, 4.1, 4.2 and 5.
+
+  Then it runs every Definition of Done check, including the tests against the
+  test Postgres. A separate reviewer and a security reviewer check the code
+  after that, and then comes the feat(web) commit.
+
+✻ Cogitated for 19s · done 6:21 PM
+
+› Message from implementer
+  ## Result
+
+  Step 8 is done for #86. Every test passes and every Definition of Done check
+  is green, including the run against the test Postgres. Nothing is committed. I
+  changed no test, and no test looked wrong. Postgres accepted the
+  one-statement revoke, so the fallback was not needed: RT-I-12, 13 and 14 show
+  requests end `failed` with `runtime_id` NULL and outputs are kept.
+
+  ## Files changed
+  - `/Users/lyk/skill-scope/apps/web/src/server/db.ts`: `isForeignKeyViolation`
+  (SQLSTATE `23503`), written like `isUniqueViolation`.
+  - `/Users/lyk/skill-scope/apps/web/src/server/runtimes.ts`: `createRuntime`,
+  `listRuntimes`, `revokeRuntime` (one statement) and `requireRuntime`, written
+  as plan section 3 specifies, each with an `internalError('runtimes', …)`
+  wrapper.
+  - `/Users/lyk/skill-scope/apps/web/src/server/uploads.ts`:
+    - `readOutputs` is the strict allowlist shape check. A comment cites
+  `text()` in `packages/grader/src/validate.ts`.
+    - `storeUploads` checks the token before reading the body, keeps the first
+  output of each Session id, and stores the outputs and sets `lastUploadAt` in
+  one statement. A `23503` answers the token `401`.
+    - `listUploads` and `report`.
+    - All three have an `internalError('uploads', …)` wrapper.
+  - `/Users/lyk/skill-scope/docs/tech/web.md`: the doc edits listed below.
+
+  `api.ts` and `docs/dev/security.md` are unchanged, and nothing outside the
+  allowed paths was touched. No new dependencies.
+
+  ## Checks (run from /Users/lyk/skill-scope)
+  - `pnpm format:check`: all files pass Prettier.
+  - `pnpm lint`: no findings.
+  - `pnpm typecheck`: every package done.
+  - `pnpm test:unit` without the database: 33 files passed; 796 tests passed, 67
+  skipped (the integration tests). Coverage: statements 87.64%, branches 85.4%,
+  functions 89.82%, lines 88.14%.
+  - `pnpm test:unit` with `TEST_DATABASE_URL` set: 33 files passed; 861 tests
+  passed, 2 skipped (the CI-only checks). Coverage: statements 92.51%, branches
+  89.41%, functions 94.18%, lines 92.94%.
+    - `runtimes.ts`: 94.11% lines. The uncovered lines are two 500 catch
+  branches and the "INSERT answered no row" throw.
+    - `uploads.ts`: 97.94% lines. The uncovered lines are 500 catch branches.
+  - `pnpm --filter @skill-scope/web build`: succeeded.
+  - `pnpm audit --audit-level high`: 3 issues (1 low, 2 moderate), none high or
+  critical.
+  - Security checklist reviewed:
+    - Every query is parameterized and scoped by the user or the Runtime's user.
+    - Another user's Runtime answers `404` with a warning.
+    - Logs hold only ids and counts, never a token, hash, header or output text.
+    - Refusal messages never echo a value or an unknown key.
+    - Only allowlisted keys can be stored.
+    - No new dependency.
+    - `security.md` needs no change.
+
+  ## Doc edits (`docs/tech/web.md`)
+  - **1.2, first bullet**: now reads "Register, login, creating a Runtime (1.3)
+  and uploads (1.5) take only a body sent with the media type
+  `application/json`".
+  - **1.2, fifth bullet**: now reads "…every API route except register, login
+  and `POST /api/uploads` (which takes a Runtime token, 1.3), needs a valid
+  login cookie."
+  - **1.3**: adds that the name is stored trimmed with no NUL, the create body
+  follows the JSON-only rule with 1 MB, the list is newest first, and `online`
+  is `false` until the WebSocket exists. Also the exact `Bearer` header form,
+  one `401` for a missing, malformed, unknown or revoked token with a warning
+  that holds no token, revoke in one statement with the finish time, and `404`
+  for another user's, unknown or non-uuid ids (no query for a non-uuid). The
+  WebSocket sentences are kept.
+  - **1.5**: adds the `{ outputs }`-only body with the JSON-only rule and 5 MB,
+  the token checked before the body, and a short summary of the shape check
+  rules. Also the first output kept when a Session id repeats in one body, the
+  answer in body order, one shared upload time, storing and `lastUploadAt` in
+  one statement, a revoke during an upload answering `401`, and the `GET
+  /api/uploads` order with `runtimeName` `null` once revoked.
+  - **1.6**: "in upload order" now says "(upload time, then Session id, the
+  reverse of the Upload history)".
+  - **1.8, `400` row**: now reads "including a body not sent as
+  `application/json` (1.2)".
+  - **4.1**: the `uploads.ts` row gains ", `GET /api/report`". A new
+  `src/server/http.ts` row follows `auth.ts`, and a new `src/server/test-db.ts`
+  row follows `socket.ts`, both with the plan's text.
+  - **4.2**: the `src/server/` line now reads `db.ts  http.ts  auth.ts
+  runtimes.ts  grading-requests.ts  uploads.ts  socket.ts  test-db.ts`.
+  - **5, Unit row**: lists the new unit coverage (`isForeignKeyViolation`, the
+  `requireRuntime` cases, 401s with no cookie, uploads checking the token before
+  the body, the 500 log prefixes, and the full accepted and refused shape-check
+  cases). From "Later" I dropped "token format and hashing" and "the
+  `GradeOutput` shape check"; the option checks and grading-request status
+  changes stay.
+  - **5, Integration row**: adds the Runtimes (create, list, revoke,
+  `requireRuntime`), uploads, Upload history, report and isolation coverage, and
+  names `src/server/test-db.ts`. "Later" is now "each route handler of 3.1
+  against a test Postgres, logged out", plus the WebSocket items and two starts
+  at once. I dropped the 404, repeated-upload, revoked-token and revoke-running
+  items.
+
+  ## Choices the plan left open
+  - `readOutputs` throws a private `Refused` error (like `fail` in the grader's
+  `validate.ts`) and catches it at the top to return the message. Other errors
+  are rethrown.
+  - Order of checks inside an output: object, then `status`, then its keys, then
+  `sessionId`, then the fields. Inside a result: object, then `target` object,
+  then `target.kind`, then the result's keys, then the target's keys, then the
+  fields. Only one failure is ever reported, so this order only decides which
+  message comes first.
+  - `requireRuntime` treats an empty header (including spaces only, which
+  `Headers` trims to empty) as missing: `401` with no warning, as RT-U-01 asks.
+  - The list SQL ends `ORDER BY created_at DESC, id DESC`. `toRuntime` sets
+  `online: false`.
+  - A missing `RETURNING` row on the Runtime insert throws, giving a 500, as
+  `register` does.
+  - NUL is tested with `includes('\u0000')`, and lone surrogates with
+  `/[\uD800-\uDFFF]/u`.
+
+  Two notes for the reviewer:
+  - 1.3 and 1.5 got short new bullets rather than one-word edits. They follow
+  the plan's list for those sections, and the partner's sentences in them are
+  unchanged.
+  - In section 5, "logged out" was the only "Later" item left for the route
+  handlers, so it now reads "each route handler of 3.1 against a test Postgres,
+  logged out".
+
+⏺ Implementation is green. Launching the code review and the security review in
+  parallel.
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ reviewer (Code review issue 86)
+   └ security-reviewer (Security review issue 86)
+
+⏺ Agent "Implement issue 86" finished · 6m 45s
+
+⏺ The implementation is done and every check the implementer ran is green.
+  Nothing is committed yet.
+  - Tests: against the test Postgres, 861 pass and 2 CI-only checks are skipped.
+    Line coverage is 92.94%.
+  - Other checks: format, lint, typecheck and the web build pass. pnpm audit
+    shows 1 low and 2 moderate issues, none high or critical.
+  - Revoke in one statement: Postgres accepted it, so no transaction helper was
+    needed.
+  - Tests left alone: the implementer changed none and found none that looked
+    wrong.
+
+  The web.md edits are in 1.2, 1.3, 1.5, 1.6, 1.8, 4.1, 4.2 and 5. The
+  implementer reported that docs/dev/security.md needs no change.
+
+  A code reviewer and a security reviewer are checking the code now, in
+  parallel. Any fixes they ask for go back to the implementer. Then comes the
+  feat(web) commit.
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/src/server/db.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/uploads.ts
+     Docs:
+       - docs/tech/web.md
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ No other doc mentions this code, and the code reviewer is checking the web.md
+  edits against it now.
+✻ Crunched for 24s · done 6:29 PM
+
+› Message from security-reviewer
+  Security review of #86 (branch feat/86-runtimes-uploads-report): **clean**. I
+  found no must-fix or should-fix issues. Three optional nits are below.
+
+  I reviewed the committed branch diff against main and the uncommitted diff of
+  db.ts, runtimes.ts, uploads.ts and web.md. I checked them against
+  docs/dev/security.md, web.md 1.2/1.3/1.5/1.8 and .feature/86/scope.md. I did
+  not run `gh issue view 86`; I relied on scope.md. No files were changed.
+
+  **Focus points (all pass)**
+  - **A01 user scoping:** every query is limited to the right user.
+    - `listRuntimes` filters on `user_id = $1`.
+    - `revokeRuntime` filters both the delete and the `grading_requests` update
+  on `user_id = $2`.
+    - `listUploads` joins on `r.user_id = g.user_id` and filters on `g.user_id =
+  $1`. `report` filters on `user_id = $1`.
+    - The upload insert uses `runtime.userId` taken from the token row, and
+  `last_upload_at` is updated by `id AND user_id`.
+    - Another user's Runtime, an unknown id or a non-uuid answers 404, never
+  403. A non-uuid answers without a query (runtimes.ts:106).
+  - **A04 token:** `ssr_` + `randomBytes(32).toString('base64url')` (CSPRNG,
+  runtimes.ts:29). Only the SHA-256 hex is stored, and the token appears only in
+  the 201 answer. The log lines carry only userId and runtimeId.
+  - **Timing:** the token is looked up by its hash in SQL (`WHERE token_hash =
+  $1`, a unique index). No secret-dependent string compare happens in JS.
+  - **A05 SQL:** every statement uses `$n` parameters. The only built-up strings
+  are SQL constants. The upload payload goes in as one `$3::jsonb` parameter.
+  - **A06 upload allowlist:**
+    - `onlyKeys` runs at every level: body, output, grader, usage, result,
+  target, instruction, suggestion. Status and kind decide which key set applies.
+    - The server stores `JSON.stringify` of the checked objects only. There is
+  no other way into `grade_outputs`.
+    - The routes are not wired up yet: nothing in app/ imports runtimes.ts or
+  uploads.ts.
+  - **A07 token auth:**
+    - `BEARER_RE` is strict (runtimes.ts:26). A missing, malformed, unknown or
+  revoked token answers one 401.
+    - A 23503 from the upload statement (Runtime revoked mid-upload) answers the
+  same 401 (uploads.ts:255).
+    - `storeUploads` only calls `requireRuntime`, so a login cookie cannot
+  upload. `requireUser` only reads the cookie, so a Runtime token cannot reach
+  user routes.
+    - The token is checked before the body is read (uploads.ts:228).
+  - **A08 shape and size checks:**
+    - Field types and labels are checked strictly. Text is capped at 1,000
+  `.length`, `sessionId` at 1 to 200, and numbers must be finite.
+    - Evidence items must be non-empty integer arrays. NUL and lone surrogates
+  are refused; the `/[\uD800-\uDFFF]/u` check is correct, because in u mode a
+  valid pair is one code point.
+    - 1 to 100 outputs per body. Body limits are 1 MB by default and 5 MB for
+  uploads, checked from `content-length` and again while streaming, with
+  `reader.cancel()` past the limit (http.ts:50-63).
+    - `__proto__` is refused as a key that is not allowed.
+  - **A09 logging:**
+    - Failed tokens, revoke attempts on unknown or foreign Runtimes, and the
+  revoke-during-upload case are each logged as a warning with ids only.
+    - `loggableError` drops pg `detail`. Refusal messages name the path and the
+  rule, never a value or key (uploads.ts:66-69, 78-82).
+    - Tests check that no token or hash appears in logs or answers
+  (runtimes.test.ts:170, 185-186, 533-534, 696-697).
+  - **A10 errors:** every handler is wrapped in `internalError`, which answers a
+  fixed `{internal, 'Internal error'}`.
+  - **Test data:** only made-up Grader outputs ("made-up reason/quote/cause"),
+  `example.com` emails, a dummy password and an `AUTH_SECRET` generated with
+  `randomBytes`. No Session content, real paths or secrets.
+
+  **Nits (optional)**
+  1. **nit, runtimes.ts:78 (A04).** The one-time token answer has no
+  `Cache-Control: no-store`. Fix: pass `headers: { 'Cache-Control': 'no-store'
+  }` in the 201 `NextResponse.json`, so no proxy or browser cache keeps the
+  token.
+  2. **nit, runtimes.ts:121 (A09, logging attempts to reach another user's
+  data).** The warning for an unknown or foreign Runtime logs only `userId`.
+  Fix: also log the attempted `runtimeId`. It is already uuid-checked and is not
+  a secret, so an alert can tell a probe from a stale id.
+  3. **nit, uploads.ts:154-155, 165, 171, 180, 184, 202-203 (A08).** Strings
+  that are not text fields (`target.path`, `target.contentHash`, `target.name`,
+  `failure`, `grader.model`, `grader.promptVersion`, `usage.model`) have no
+  length cap; only the 5 MB body limit bounds them. There is also no per-user
+  storage quota. This is not exploitable across users, so it can be left until
+  #47 or a quota issue. If you want a fix now, add a generous cap such as 1,000
+  characters on each of these fields.
+
+  **Informational, not a finding.** The upload route stores `quote`, `reason`,
+  `cause` and `suggestion`, which can hold text copied from a Session. Which of
+  these fields may be uploaded is decided in #47 (out of scope), and web.md 1.5
+  already says no real Grader output is uploaded until then. The routes are not
+  wired yet, so no upload can happen today.
+
+  **Checklist in docs/dev/security.md**
+  - [pass] No code path uploads raw Session content, code, tokens or model keys.
+  This is server code. Only allowlisted GradeOutput fields are stored, and only
+  ids are logged.
+  - [pass] Server queries are scoped by user, and the new endpoints check
+  authorization: `requireUser` for create, list, revoke, history and report;
+  `requireRuntime` for upload. There are no WebSocket messages in this change.
+  - [pass] All SQL is parameterized, and nothing passes external input to a
+  shell.
+  - [pass] No secrets or Session content in logs, errors, tests or fixtures.
+  - [pass] No new or bumped dependencies. `@skill-scope/grader` and
+  `@skill-scope/report` are `workspace:*` and were already present; package.json
+  and pnpm-lock.yaml are unchanged against main. `pnpm audit --audit-level
+  high` passes: 3 issues found, 1 low and 2 moderate, none high or critical.
+
+  Files reviewed: /Users/lyk/skill-scope/apps/web/src/server/http.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/runtimes.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/uploads.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/db.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/auth.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/test-db.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/runtimes.test.ts,
+  /Users/lyk/skill-scope/apps/web/src/server/uploads.test.ts,
+  /Users/lyk/skill-scope/apps/web/src/api.ts,
+  /Users/lyk/skill-scope/docs/tech/web.md,
+  /Users/lyk/skill-scope/apps/web/migrations/1797110039624_initial-schema.sql. I
+  did not review db.test.ts or auth.test.ts in full; I only grepped
+  runtimes.test.ts and uploads.test.ts for secrets and log assertions.
+
+⏺ The security review came back clean: every checklist item in
+  docs/dev/security.md passes. It found no must-fix or should-fix problems, plus
+  three optional nits:
+  - Cache-Control: no-store: add this header to the one answer that carries the
+    new token, so no cache can keep it.
+  - Logging a cross-user attempt: also log the Runtime id someone tried to
+    revoke, not only the user id.
+  - Length caps on other strings: cap names, paths and model strings. I'll leave
+    this one out: it would break your decision that the server never refuses an
+    output the Grader can produce, which UP-U-08 locks in.
+
+  I'll decide what to do with the first two once the code review is back, so all
+  fixes go to the implementer together.
+
+✻ Churned for 4s · done 6:30 PM
+
+⏺ Agent "Security review issue 86" finished · 1m 24s
+
+› Message from reviewer
+  I found no must-fix or should-fix problems in the #86 implementation. There is
+  one nit, a doc sentence that is wrong in one rare race.
+
+  **Checks run**
+  - `pnpm lint` and `pnpm typecheck` both pass.
+  - Prettier `--check` passes on `apps/web/src/server/*.ts`.
+  - `TEST_DATABASE_URL=… pnpm exec vitest run apps/web/src/server`: 4 files, 144
+  passed, 2 skipped. The 2 skipped are the CI-only checks; the integration
+  tests ran against the test Postgres.
+
+  **Scope:** `git diff --name-only main` shows only files under
+  `apps/web/src/server/`, `apps/web/src/api.ts` and `docs/tech/web.md`.
+
+  ## C: Context
+  Clean.
+  - The code reuses the shared helpers: `requireUser`; `readJsonObject`,
+  `badRequest`, `error`, `unauthorized`, `internalError` and `UUID_RE` from
+  `http.ts`; `query` and the new `isForeignKeyViolation` from `db.ts`. Nothing
+  is duplicated.
+  - `isForeignKeyViolation` is written like `isUniqueViolation`.
+  - Imports name the `.ts` files, type-only imports use `import type`, and the
+  glossary terms are used throughout (Runtime, Grader outputs, Session id,
+  Upload history).
+  - Every `web.md` edit matches plan section 7: 1.2 (first and fifth bullets),
+  1.3, 1.5, 1.6, the `400` row in 1.8, 4.1 (the `uploads.ts` row plus `http.ts`
+  and `test-db.ts` rows), 4.2, and the Unit and Integration rows in section 5.
+  3.1 was already updated in e1e18bb and is correct.
+  - No other text in the doc changed and nothing was reformatted.
+  - I searched for old wording ("register or login body", "login cookie",
+  "upload order", the limits, 413): none is stale. The 1.8 `413` row already
+  named both limits.
+  - I spot-checked the claims in section 5 against the tests (`__proto__`,
+  `1e400`, exactly 5 MB and 2 MB, ties, uploads at once, stopping at the first
+  failure). All are covered.
+
+  ## L: Logic
+  Clean.
+  - **Revoke CTE** (`runtimes.ts:109-118`): delete and status change happen in
+  one statement; the ON DELETE SET NULL action runs at the end of it; the 404
+  when no row is deleted is scoped by `user_id`. The integration tests prove it
+  on Postgres.
+  - **Upload statement** (`uploads.ts:242-252`):
+    - Session ids are made unique before the INSERT.
+    - `ON CONFLICT DO NOTHING` gives at-most-once even with two uploads at once:
+  the second waits on the unique index, then skips the row.
+    - The `touched` CTE sees `stored`'s RETURNING, so `lastUploadAt` is set only
+  when at least one output is stored, with one `now()` in the same statement.
+  - **Answer:** `stored` and `alreadyStored` come out in body order. Comparing
+  object identity at `uploads.ts:267` correctly sends repeats inside one body to
+  `alreadyStored`.
+  - **Ordering:** history is `uploaded_at DESC, session_id DESC` and the report
+  is the exact reverse.
+  - **Shape check** compared field by field with
+  `packages/grader/src/result.ts`:
+    - Every key, label list and optional field matches.
+    - The 1,000 `.length` limit applies to exactly `reason`, `quote`, `cause`
+  and `suggestion.change`/`.reason`, as `text()` in `validate.ts` applies it.
+    - There is no minimum length, so nothing the Grader produces is refused; the
+  Grader's empty `usage`/`results`/`instructions`/`evidence` pass.
+    - Strings with no limit in the Grader (`failure`, `target.*`, `grader.*`,
+  `model`) have none here either.
+    - The lone-surrogate test `/[\uD800-\uDFFF]/u` is correct.
+    - Messages name only the path plus fixed text. Label lists are constants, so
+  no input is echoed.
+
+  ## E: Edge cases
+  1. **nit**, `docs/tech/web.md:63` (1.5, "A Runtime revoked during an upload
+  answers the token's `401` and stores nothing"), and the matching item in
+  section 5.
+     - **Problem:** Postgres checks the foreign key only for rows it actually
+  inserts. If the Runtime is revoked between `requireRuntime` and the INSERT,
+  and every output in the body is already stored, no row is inserted, so there
+  is no `23503`. The answer is `200` with every id in `alreadyStored`. Nothing
+  is stored either way, so this is harmless, but the doc sentence is not true in
+  that case.
+     - **Fix:** make the sentence exact, for example: "A Runtime revoked during
+  an upload that would store an output answers the token's `401` and stores
+  nothing." The code can stay as it is.
+
+  Other edge cases checked and handled:
+  - An empty or all-space `Authorization` header: the Headers API trims it to
+  `""`, which takes the missing-header path with no warning.
+  - `__proto__` at the body level and at nested levels: it is an own key after
+  `JSON.parse`, so it is refused.
+  - A missing required field fails its own type rule.
+  - `null` for an optional field is refused.
+  - `1e400` parses to Infinity and is refused as not finite.
+  - A non-uuid id on revoke answers 404 with no query.
+  - A database error inside `requireRuntime` answers 500 and logs `runtimes:`
+  without the token.
+
+  ## A: Assumptions
+  Assumptions that do not hold:
+  - "The foreign-key check always fires on a revoke race": it does not when
+  every row conflicts. This is the nit in E.
+
+  Assumptions checked that hold:
+  - Postgres `jsonb` refuses `\u0000` and lone-surrogate escapes, so refusing
+  them first turns a 500 into a 400.
+  - `JSON.stringify` escapes lone surrogates, so they reach `jsonb` and would be
+  refused there.
+  - The Grader's `text()` counts `.length` from 1 to 1,000; upload has no
+  minimum, so the upload check is never stricter.
+  - The Grader may produce empty `usage`/`results`/`instructions`/`evidence` and
+  a `failure` of any length, and all of these pass.
+  - `grade_outputs.runtime_id` and `grading_requests.runtime_id` are `ON DELETE
+  SET NULL` (initial-schema migration), so revoke keeps the outputs.
+  - `UNIQUE token_hash` makes the token lookup return one row.
+  - `pg` returns `timestamptz` as a `Date`, so `toISOString()` is safe.
+  - `buildReport` has no throws, so outputs that pass the type check but break
+  the Grader's rules between fields cannot cause a 500 on the report.
+  - `value->>'sessionId'` returns the same text as the JS `sessionId`, so
+  `storedNow.has(...)` matches.
+  - A `sessionId` of at most 200 UTF-16 units is at most about 600 UTF-8 bytes,
+  well under the btree key limit.
+  - `UPDATE runtimes` and the foreign-key `KEY SHARE` lock do not conflict, so
+  the single statement does not deadlock with itself.
+
+  ## R: Requirements
+  Clean.
+  - Every acceptance criterion of #86 and scope decisions 1–18 are met:
+    - **Runtimes:** the name is trimmed, 1–100 characters, with no NUL. The
+  token is `ssr_` plus 32 bytes in base64url, and only its SHA-256 hex is
+  stored. Runtimes are listed newest first and `online` is `false`.
+    - **Uploads:** the limits are 1–100 outputs and a 5 MB body. The token is
+  checked before the body is read, and a `23503` answers 401.
+    - **Logging:** failed tokens produce a warning without the token or hash.
+  - The report function sits in `uploads.ts`, as the plan decided.
+  - Nothing extra was added: no unused options or abstractions, and the helpers
+  used once or twice are small and named.
+  - The `?? null` from the plan was correctly left out, because `pg` already
+  gives `null`.
+
+  Count: 0 must-fix, 0 should-fix, 1 nit.
+
+  Files reviewed: `/Users/lyk/skill-scope/apps/web/src/server/runtimes.ts`,
+  `/Users/lyk/skill-scope/apps/web/src/server/uploads.ts`,
+  `/Users/lyk/skill-scope/apps/web/src/server/db.ts`,
+  `/Users/lyk/skill-scope/docs/tech/web.md`.
+
+⏺ Both reviews are clean. The one doc nit is worth fixing, since that sentence
+  is not true when every output in a body is already stored. Sending it to the
+  implementer.
+  ⎿  Resuming agent a5241ef
+
+⏺ Agent "Code review issue 86" finished · 3m 15s
+
+⏺ The code review and the security review are both clean, with no must-fix or
+  should-fix problems.
+
+  The code review found one nit, in web.md 1.5. It says a Runtime revoked during
+  an upload always answers 401 and stores nothing. That's not true when every
+  output in the body was already stored: no row is inserted, so the answer is
+  200 with every id under alreadyStored. Nothing is stored either way, so only
+  the sentence changes, not the code. The implementer is fixing it now.
+
+  I'm leaving the two optional security nits out of this PR:
+  - Cache-Control: no-store on the answer that carries the new token.
+  - Logging the attempted Runtime id when someone tries to revoke another user's
+    Runtime.
+
+  Both change behaviour, so under strict TDD each needs its own failing test
+  first. I'll list them as follow-ups in the PR.
+
+  After the doc fix I'll re-run the checks, then commit feat(web).
+
+∷ Ran 1 stop hook (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     Docs sync check (CLAUDE.md, Keeping docs in sync). Changed since the last commit:
+     Code and config:
+       - apps/web/src/server/db.ts
+       - apps/web/src/server/runtimes.ts
+       - apps/web/src/server/uploads.ts
+     Docs:
+       - docs/tech/web.md
+     Before you finish, check that every doc describing these changes says the same thing, that each fact lives in one place, and that docs/tech/<module>.md matches the code. Fix what is out of step. If everything already matches, say so in one line and stop.
+
+⏺ The code reviewer checked the web.md edits against the code. The one known
+  mismatch, the revoke-during-upload sentence in 1.5, is being fixed now.
+
+✻ Cogitated for 12s · done 6:32 PM
+
+› Message from implementer
+  I fixed the nit in two places in `/Users/lyk/skill-scope/docs/tech/web.md`. No
+  code or test changed. `pnpm format:check` still passes; `docs/` is excluded
+  from Prettier anyway.
+
+  **1.5, line 62** (the last sentence of the "Each stored output keeps…"
+  bullet):
+  - Before: "A Runtime revoked during an upload answers the token's `401` and
+  stores nothing."
+  - After: "A Runtime revoked during an upload that would store an output
+  answers the token's `401` and stores nothing."
+
+  **5, Integration row, line 350** (inside the uploads list) — this made the
+  same claim, so I changed it too:
+  - Before: "a Runtime revoked after the token check answering `401`,"
+  - After: "a Runtime revoked after the token check answering `401` when the
+  body holds a new Session id,"
+
+  The section 5 wording now matches what UP-I-14 tests: its body holds only new
+  Session ids. If every output in the body is already stored, no row is
+  inserted, so there is no foreign-key error. The answer is then `200` with
+  every id in `alreadyStored`, as you said.
+
+  Add these two to the PR body's doc-edit list, under the 1.5 and section 5
+  entries from my earlier report.
+
+⏺ Running the Definition of Done checks myself before the feat(web) commit.
+
+⏺ Bash(git status --short && pnpm -s format:check >/dev/null && echo FORMAT_OK
+      && pnpm -s lint && echo LINT_OK && pnpm -s typecheck >/dev/null && echo
+      TYPECHECK_OK &&…)
+  ⎿   M apps/web/src/server/db.ts
+      M apps/web/src/server/runtimes.ts
+      M apps/web/src/server/uploads.ts
+     … +15 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+⏺ Agent "Implement issue 86" finished · 13s
+
+⏺ Every check is green. This change can't alter Evaluation Results (it touches
+  only the web server, not the Session Reader, Grader or benchmark), so no
+  benchmark decision is needed. Committing.
+
+⏺ Bash(git add apps/web/src/server/db.ts apps/web/src/server/runtimes.ts
+      apps/web/src/server/uploads.ts docs/tech/web.md && git diff --cached
+      --stat && git commit -q -…)
+  ⎿   apps/web/src/server/db.ts       |   3 +-
+      apps/web/src/server/runtimes.ts | 132 +++++++++++++++--
+      apps/web/src/server/uploads.ts  | 312 +++++++++++++++++++++++++++++++
+     … +9 lines (ctrl+o to expand)
+
+⏺ Issue #86 is built and every Definition of Done check passes. There are three
+  commits on feat/86-runtimes-uploads-report, nothing is pushed, and main hasn't
+  moved (#79 and #81 haven't merged), so no sync was needed.
+
+  a852269 refactor(web): move body reader to http.ts, share test Postgres (#86)
+  e1e18bb test(web): failing tests for runtimes, uploads and report API (#86)
+  7347692 feat(web): runtimes, uploads and report API over Postgres (#86)
+
+  No review asked for a refactor commit after feat.
+
+  Checks (I ran these myself after the last fix):
+  - Format, lint, typecheck and the web build: all pass.
+  - Unit tests with the test Postgres: 861 passed, and the 2 CI-only checks were
+    skipped. Coverage is 92.9% of lines and 89.4% of branches.
+  - Unit tests without the database: 796 passed and 67 integration tests were
+    skipped. Coverage is 88.1% of lines.
+  - pnpm audit: 1 low and 2 moderate, nothing high or critical.
+  - Security review: every item of the docs/dev/security.md checklist passes.
+    The code review and the security review both found no must-fix or should-fix
+    problems.
+  - Benchmark: not needed, because only the web server changed and Evaluation
+    Results can't change.
+
+  Doc edits, all in docs/tech/web.md, for the PR body. docs/dev/security.md
+  didn't need a change.
+  - 1.2, first bullet: creating a Runtime and uploads also take only
+    application/json bodies.
+  - 1.2, fifth bullet: POST /api/uploads takes a Runtime token, not a login
+    cookie.
+  - 1.3:
+    - The name is stored trimmed with no NUL; the create body is JSON only, up
+      to 1 MB.
+    - Runtimes are listed newest first, and online is false until the WebSocket
+      exists.
+    - The header must be exactly Bearer <token>; any bad token gets one 401 and
+      a warning without the token.
+    - Revoking is one statement; another user's id, an unknown id or one that
+      isn't a uuid answers 404.
+  - 1.5:
+    - The body is { outputs } only, up to 5 MB, and the token is checked before
+      the body is read.
+    - The shape check rules, in short.
+    - A Session id repeated in one body is stored once; outputs of one upload
+      share an upload time.
+    - Storing and lastUploadAt happen in one statement, and the history order is
+      set.
+    - A Runtime revoked during an upload that would store an output answers 401.
+  - 1.6: upload order made exact: upload time, then Session id.
+  - 1.8, 400 row: now covers any body not sent as application/json.
+  - 3.1, last paragraph: api.ts also holds Runtime, Upload and UploadResult.
+  - 4.1: the uploads.ts row adds GET /api/report, plus new http.ts and
+    test-db.ts rows.
+  - 4.2: http.ts and test-db.ts added to the src/server/ layout.
+  - 5: the Unit and Integration rows list what is now tested; finished items are
+    removed from "Later".
+
+  Follow-ups I left out, both optional security nits that would each need a
+  failing test first:
+  - Send Cache-Control: no-store on the answer that carries a new token.
+  - Log the Runtime id someone tried to revoke when it belongs to another user.
+
+  The test Postgres container I started is still running on 127.0.0.1:55432, in
+  case you want to re-run the tests.
+
+  Shall I push feat/86-runtimes-uploads-report to origin and open the PR against
+  main, with the doc-edit list as its own section and "Closes #86"?
+
+✻ Cogitated for 39m 23s · done 6:36 PM
+
+❯ Push the branch. Then do not create the PR yet: show me the PR title and the  
+  full body first and wait for my approval.                                     
+                                                                                
+  The body must have these sections: Summary / Commits / Checks / Doc changes   
+  (one line per edit; note that docs/tech/web.md is my partner's doc and mark   
+  the edits outside the server sections) / Follow-ups (the two security nits,   
+  and anything needed before the routes switch) / Out of scope / AI Disclosure  
+  (tool, share of AI-generated code, what I reviewed by hand). End with "Closes 
+  #86". Do not add a "Generated with Claude Code" line.                         
+
+⏺ Bash(git push -u origin feat/86-runtimes-uploads-report 2>&1 | tail -3 && git
+      status -sb | head -1)
+  ⎿  To https://github.com/yike2/skill-scope.git
+        a6b9fd0..7347692  feat/86-runtimes-uploads-report -> feat/86-runtim
+     es-uploads-report
+     … +4 lines (ctrl+o to expand)
+
+  Made 1 scratchpad edit +80 (ctrl+o to expand)
+
+⏺ I pushed feat/86-runtimes-uploads-report to origin. Nothing else changed on
+  the remote, and no PR is open yet. Below are the title and full body for your
+  approval. The body is also saved at
+  /private/tmp/claude-501/s/358846687092/scratchpad/pr-86-body.md.
+
+  One part needs you before it can go out. I don't know what you reviewed and
+  changed by hand, so the "Human review" line in AI Disclosure has a placeholder
+  for you to fill in.
+
+  On the Doc changes list, the lines marked "outside the server sections" are
+  the ones that fix stale wording elsewhere in your partner's doc. They are in
+  1.2, 1.8, 3.1, 4.1 (the uploads.ts row and the test-db.ts row) and 4.2. I left
+  the http.ts row in 4.1 unmarked, because you said that row is your part.
+
+  Title: feat(web): runtimes, uploads and report API (#86)
+
+  Body:
+
+  ## Summary
+
+  The real server side of Runtimes, uploads and Evaluation Results, over the
+  Postgres of #74 (`docs/tech/web.md` 1.3, 1.5, 1.6).
+
+  - `src/server/runtimes.ts`: create a Runtime (name 1–100 characters after
+  trimming; an `ssr_` token of 32 random bytes in base64url, answered once,
+  stored only as its SHA-256 hash), list the user's Runtimes newest first,
+  revoke one, and `requireRuntime` for `Authorization: Bearer <token>`. Revoke
+  deletes the Runtime and turns its `waiting` or `running` grading requests into
+  `failed` with `Runtime revoked` in one statement; the outputs it uploaded are
+  kept. `online` is always `false` until the Runtime WebSocket exists.
+  - `src/server/uploads.ts`: `POST /api/uploads` checks the token before reading
+  the body, takes 1–100 Grader outputs in at most 5 MB, checks the shape of
+  every output against the `GradeOutput` type (only its keys at every level, its
+  labels, `reason` / `quote` / `cause` / `suggestion` at most 1,000 `.length`
+  like the Grader's `text()`, `sessionId` 1–200 characters, no NUL or lone
+  surrogate) and rejects the whole body with `400` when one fails. It stores
+  each Session id at most once per user and sets `lastUploadAt` in the same
+  statement. `GET /api/uploads` answers the Upload history newest first; `GET
+  /api/report` runs `buildReport` over the stored outputs in upload order.
+  - `src/server/http.ts`: the JSON-only body reader (1 MB, 5 MB for uploads) and
+  the error answers, moved out of `auth.ts` so the three modules share them.
+  `src/server/test-db.ts`: the test Postgres setup shared by the integration
+  tests.
+  - Every query is scoped to the logged-in user or the Runtime's user. Another
+  user's Runtime, an unknown id or one that is not a uuid answers `404`; a
+  missing, malformed, unknown or revoked token answers `401`, also when the
+  Runtime is revoked during an upload that would store an output. Failed tokens
+  are logged without the token.
+  - The functions take a `NextRequest` and answer a `NextResponse` like
+  `auth.ts`, so the route handlers stay thin. No route handler, page or mock is
+  changed.
+  - Tests use made-up Grader outputs only, never Session content.
+
+  ## Commits
+
+  - `a852269` refactor(web): move body reader to http.ts, share test Postgres
+  (#86)
+  - `e1e18bb` test(web): failing tests for runtimes, uploads and report API
+  (#86)
+  - `7347692` feat(web): runtimes, uploads and report API over Postgres (#86)
+
+  ## Checks
+
+  - `pnpm format:check`, `pnpm lint`, `pnpm typecheck`: pass
+  - `pnpm test:unit` with `TEST_DATABASE_URL` (test Postgres `postgres:19.0`):
+  33 files, 861 passed, 2 skipped (the CI-only checks); coverage 92.51%
+  statements, 89.41% branches, 94.18% functions, 92.94% lines
+  - `pnpm test:unit` without a database: 796 passed, 67 skipped (integration);
+  coverage 87.64% / 85.4% / 89.82% / 88.14%
+  - Refactor commit: the existing db and auth tests pass against the test
+  Postgres with no assertion changed (67 passed)
+  - Red run at the test commit: all 77 new tests failed only on `not
+  implemented`
+  - `pnpm --filter @skill-scope/web build`: pass
+  - `pnpm audit --audit-level high`: 1 low, 2 moderate, none high or critical;
+  no dependency added or bumped
+  - Security checklist (`docs/dev/security.md`): reviewed, all items pass; no
+  change to `security.md` needed
+  - Benchmark: not run; the change cannot alter Evaluation Results (web server
+  only)
+
+  ## Doc changes
+
+  All in `docs/tech/web.md`, which is my partner's doc. Edits marked **(outside 
+  the server sections)** fix lines elsewhere in it that this change made untrue,
+  each with the smallest edit.
+
+  - 1.2, first bullet **(outside the server sections)**: creating a Runtime and
+  uploads also take only an `application/json` body
+  - 1.2, fifth bullet **(outside the server sections)**: `POST /api/uploads`
+  takes a Runtime token instead of a login cookie
+  - 1.3: the name is stored trimmed with no NUL; the create body follows the
+  JSON-only rule (1 MB)
+  - 1.3: Runtimes are listed newest first; `online` is `false` until the Runtime
+  WebSocket exists
+  - 1.3: the header is exactly `Authorization: Bearer <token>`; a missing,
+  malformed, unknown or revoked token answers one `401`, logged without the
+  token
+  - 1.3: revoke is one statement (row deleted, requests failed with
+  `finished_at`); another user's, an unknown or a non-uuid id answers `404`, the
+  non-uuid with no query
+  - 1.5: the body is `{ outputs }` only, JSON-only with the 5 MB limit; the
+  token is checked before the body is read
+  - 1.5: the shape check rules in short
+  - 1.5: the first of a repeated Session id in one body is stored, later ones
+  are in `alreadyStored`; the answer is in body order
+  - 1.5: outputs of one upload share the upload time; storing and `lastUploadAt`
+  are one statement
+  - 1.5: a Runtime revoked during an upload that would store an output answers
+  the token's `401`
+  - 1.5: `GET /api/uploads` order and `runtimeName` `null` once revoked
+  - 1.6: "in upload order" made exact: upload time, then Session id, the reverse
+  of the Upload history
+  - 1.8, `400` row **(outside the server sections)**: "a register or login body"
+  becomes "a body" not sent as `application/json`
+  - 3.1, last paragraph **(outside the server sections)**: `api.ts` also holds
+  `Runtime`, `Upload` and `UploadResult`
+  - 4.1, `uploads.ts` row **(outside the server sections)**: adds `GET
+  /api/report`
+  - 4.1: new `src/server/http.ts` row
+  - 4.1, new `src/server/test-db.ts` row **(outside the server sections)**
+  - 4.2 **(outside the server sections)**: `http.ts` and `test-db.ts` added to
+  the `src/server/` line
+  - 5, Unit row: the new unit coverage; "token format and hashing" and "the
+  `GradeOutput` shape check" removed from "Later"
+  - 5, Integration row: Runtimes, uploads, history, report and isolation
+  coverage and `test-db.ts`; finished items removed from "Later"
+
+  ## Follow-ups
+
+  - Security nit: send `Cache-Control: no-store` on the `201` that answers the
+  new token, so no cache keeps it
+  - Security nit: log the attempted Runtime id (already uuid-checked, not a
+  secret) when revoking another user's or an unknown Runtime
+  - Before the routes switch from the mock:
+    - wire the route handlers in `app/api/**` to these functions (agreed with my
+  partner)
+    - #47 decides which Grader output fields may be uploaded; until then no real
+  Grader output is uploaded
+    - the Runtime WebSocket issue: online status, grading requests, and closing
+  the socket with `4401` on revoke
+    - set `DATABASE_URL` and `AUTH_SECRET` and run the migrations on the server
+
+  ## Out of scope
+
+  - The Runtime WebSocket, online status and grading requests (start, list,
+  status changes)
+  - Which Grader output fields may be uploaded (#47)
+  - Route handlers in `app/api/**`, pages, components, the mock, `proxy.ts` and
+  `src/login-check.ts`
+  - Migrations and schema changes
+  - Length limits on Grader output strings other than `reason` / `quote` /
+  `cause` / `suggestion`, so the server never refuses an output the Grader
+  produces
+
+  ## AI Disclosure
+
+  - Tool: Claude Code (Claude Opus 5.5), with planner, test-writer, implementer,
+  reviewer and security-reviewer subagents
+  - Approx. % AI-generated: ~100% of the code, tests and doc text
+  - Human review: [TO FILL IN: what you reviewed and changed by hand]. The
+  scope, every design decision (upload order, shape check strictness, `http.ts`,
+  revoke race, commit order, the stale doc fixes), the plan and the test case
+  list were decided or approved by me before any code was written.
+
+  Closes #86
+
+  Once you approve and tell me what to put in the Human review line, I'll open
+  the PR against main with this title and body.
+
+✻ Worked for 54s · done 6:37 PM
+
+❯ Approved. Replace the Human review line with: "I scoped the issue, made every 
+  design decision listed here, approved the plan and the test case list, and    
+  checked the staged files and commit titles before each commit; the diff       
+  itself was read by the reviewer and security-reviewer subagents, not line by  
+  line by me." Then create the PR with gh pr create --base main.                
+
+  Made 1 scratchpad edit +1 -1 (ctrl+o to expand)
+
+⏺ Bash(gh pr create --base main --head feat/86-runtimes-uploads-report --title
+      "feat(web): runtimes, uploads and report API (#86)" --body-file
+      /private/tmp/claude-501/…)
+  ⎿  https://github.com/yike2/skill-scope/pull/87
+     hint: if you need to wait for this pull request to be reviewed, merged
+     , or closed before continuing, use this instead of polling:
+     … +11 lines (ctrl+o to expand)
+⏺ I opened the PR against main: https://github.com/yike2/skill-scope/pull/87
+
+  It uses the title and body you approved, with your Human review line, and it
+  has no "Generated with Claude Code" line. Opening it should start the Claude
+  review workflow, and CI runs on the branch. I haven't checked either yet, so
+  "CI is green" is the last Definition of Done item still open.
+
+  I haven't merged anything. When you merge, use a merge commit so the refactor
+  → test → feat history survives.
+
+  The test Postgres container I started is still running on 127.0.0.1:55432. I
+  can stop it whenever you like.
+
+✻ Brewed for 8s · done 6:40 PM
+
+※ recap: You asked me to build issue 86: the Runtimes, uploads and report server API. PR 87 is open against main with the body you approved, and the next step is to check its CI and the Claude review before you merge. (turn off recaps in /config)
