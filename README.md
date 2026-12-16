@@ -108,3 +108,25 @@ pnpm --filter @skill-scope/web dev:server   # against the real server; needs DAT
 Every command, including tests, lint and the E2E tests, is listed in [CLAUDE.md](CLAUDE.md#commands).
 
 Changes follow the feature workflow in [.claude/skills/feature/SKILL.md](.claude/skills/feature/SKILL.md): one GitHub issue per change, strict TDD (failing tests committed before the implementation), subagent reviews and a pull request reviewed by Claude in CI. Security rules and the review checklist are in [docs/dev/security.md](docs/dev/security.md).
+
+Sprint planning, retrospectives and the link to our async standups are in [docs/sprints/](docs/sprints/).
+
+## Testing
+
+- **Unit and integration tests:** Vitest, run with `pnpm test:unit`, which also writes the coverage report. CLAUDE.md sets a 70% floor; CI on `main` measured about 95% of lines and 92% of branches on Dec 15, 2026. The server's integration tests need the test database (`pnpm --filter @skill-scope/web test-db`); see [CLAUDE.md](CLAUDE.md#commands).
+- **End-to-end tests:** Playwright in Chromium, run with `pnpm --filter @skill-scope/web e2e`, and in CI on every pull request.
+- **Property-based tests:** fast-check, in the `*.property.test.ts` files: the upload allowlist, CLI arguments, grading, masking and the copy prompt.
+- **Mutation testing:** Stryker, run with `pnpm mutation`, on the main flow's pure logic (the files listed in [stryker.config.json](stryker.config.json)).
+
+Features are built test-first: the failing tests are committed before the implementation, then a refactor commit.
+
+## Claude Code setup
+
+This repository is built with Claude Code, and its setup is shared in the repository:
+
+- **Project memory:** [CLAUDE.md](CLAUDE.md) holds the stack, conventions, architecture decisions, testing strategy and OWASP notes, and `@imports` the product requirements and security docs.
+- **Skills** in [.claude/skills/](.claude/skills/): `feature` (the issue → TDD → pull request workflow), `web-design` (how the web app's pages are built with shadcn, Tailwind and the app's tokens) and `lucian-uxui` (design ideas from the Lucian UX/UI Prompt library, used only together with `web-design`).
+- **Hooks** in [.claude/settings.json](.claude/settings.json): a PostToolUse hook lints every edited file, and a Stop hook checks that docs stay in sync with the change.
+- **MCP servers** in [.mcp.json](.mcp.json): `fixtures-db`, a SQLite database built from the Session Reader test fixtures (`pnpm fixtures-db`; no real Session is read), and `playwright`, for checking pages in a browser.
+- **Subagents** in [.claude/agents/](.claude/agents/): planner, test-writer, implementer, reviewer and security-reviewer, which the `feature` skill uses to drive each change.
+- **Review in CI:** Claude reviews every pull request with the C.L.E.A.R. framework, and the feature workflow requires an AI disclosure in every pull request.
