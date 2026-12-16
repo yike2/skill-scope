@@ -48,7 +48,7 @@ function Day({
       <div className="absolute top-2 right-0 flex items-center gap-1">
         {hasProblems([day.report]) && (
           <CopyPromptButton
-            iconOnly
+            variant="icon"
             label={`Copy prompt for ${machineName} on ${day.day}`}
             getPrompt={() => improvePrompt(machine.runtime, [day.report])}
           />
@@ -68,8 +68,8 @@ function Day({
           rowPrompt={({ kind, name }) =>
             hasProblems([day.report], { kind, key: name }) && (
               <CopyPromptButton
-                iconOnly
-                label={`Copy prompt for ${KIND_TITLES[kind]} ${name} from ${machineName} on ${day.day}`}
+                variant="icon"
+                label={`Copy a prompt to fix ${KIND_TITLES[kind]} ${name} with your agent (from ${machineName} on ${day.day})`}
                 getPrompt={() => improvePrompt(machine.runtime, [day.report], { kind, key: name })}
               />
             )
@@ -112,7 +112,7 @@ function Machine({
         <div className="absolute top-2 right-4 flex items-center gap-1">
           {hasProblems(machine.days.map((d) => d.report)) && (
             <CopyPromptButton
-              iconOnly
+              variant="icon"
               label={`Copy prompt for ${machineName}`}
               getPrompt={() =>
                 improvePrompt(

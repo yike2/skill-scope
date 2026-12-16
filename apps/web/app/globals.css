@@ -47,6 +47,9 @@
   --color-row-border: var(--row-border);
   --color-faint: var(--faint);
   --color-quote-bg: var(--quote-bg);
+  --color-tooltip: var(--tooltip);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-tooltip-border: var(--tooltip-border);
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --radius-sm: calc(var(--radius) * 0.6);
@@ -98,6 +101,9 @@
   --row-border: #eef0f2;
   --faint: #c9cdd3;
   --quote-bg: #f6f8f7;
+  --tooltip: #f3f4f6;
+  --tooltip-foreground: #111827;
+  --tooltip-border: #d1d5db;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -146,6 +152,9 @@
   --row-border: #1b1f25;
   --faint: #3a3f47;
   --quote-bg: #0f1216;
+  --tooltip: #3a404a;
+  --tooltip-foreground: #f3f4f6;
+  --tooltip-border: #4b525d;
 }
 
 @layer base {
