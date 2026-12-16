@@ -107,8 +107,9 @@ Async standups are posted in [GitHub Discussions](https://github.com/yike2/skill
 
 **What went well**
 
-- _To be added by Zhimin Gan._
+- **The whole server side.** Real auth over Postgres (#74), the runtimes, uploads and report API (#86), the runtime WebSocket (#88) and the daemon (#89) gave the web UI real data to show. #88 and #89 were built in parallel in two worktrees.
+- **Easy and safe machine setup.** Browser authorization for `skill-scope connect` (#84) made connecting a machine one step, and the estimated cost and the $5 default spending cap for web-started runs (#108, #119) keep grading spend under control.
 
 **What could be better**
 
-- _To be added by Zhimin Gan._
+- **No rate limits yet.** Login, browser authorization requests and polling have no rate limit, so they are open to brute force and request floods until one is added.

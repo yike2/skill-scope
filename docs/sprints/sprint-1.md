@@ -102,12 +102,14 @@ Async standups are posted in [GitHub Discussions](https://github.com/yike2/skill
 
 **What went well**
 
-- _To be added by Zhimin Gan._
+- **A solid start for both of us.** The monorepo skeleton (#1), CLAUDE.md and the shared Claude Code settings (#2), and the first CI pipeline (#3) were in place on day one, so every later change had lint, typecheck, tests and audit from the start.
+- **The local side of grading.** The SQLite storage adapter (#42), the `grade` and `report` commands (#43, #44) and their design docs (#41) turned my grading core into something a user can actually run.
+- **Security in the CLI.** Stripping terminal control characters from printed output (#53) closed a terminal-injection risk early.
 
 **What could be better**
 
-- _To be added by Zhimin Gan._
+- **Large pull requests.** The store and CLI changes (#41–#44) came as large pull requests, which made them harder to review together.
 
 **Suggestions for Sprint 2**
 
-- _To be added by Zhimin Gan._
+- Split work into smaller pull requests.
