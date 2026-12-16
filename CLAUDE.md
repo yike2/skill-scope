@@ -163,3 +163,4 @@ Don't:
   receipts are git-ignored).
 - `docs/tech/`: one design doc per module, written from `docs/tech/TEMPLATE.md`.
 - `docs/dev/`: security (`security.md`) and deployment (`deploy.md`).
+- `docs/sprints/`: sprint planning and retrospectives, one file per sprint.
