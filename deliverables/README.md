@@ -8,6 +8,7 @@
 - Individual reflection (yike2): [reflection-yike2.md](reflection-yike2.md)
 - Individual reflection (Pha-e-thon): [reflection-pha-e-thon.md](reflection-pha-e-thon.md)
 - Sprint planning and retrospectives: [docs/sprints/](../docs/sprints/)
+- Project board (issues by sprint and status): https://github.com/users/Pha-e-thon/projects/3
 - Async standups: [GitHub Discussions](https://github.com/yike2/skill-scope/discussions)
 
 ## Claude Code evidence
