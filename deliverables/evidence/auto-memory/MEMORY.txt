@@ -1,0 +1,1 @@
+- [Check commit title length first](check-commit-title-length-first.md) — measure ≤ 72 chars before proposing a title and before git commit

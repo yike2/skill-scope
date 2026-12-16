@@ -1,0 +1,1820 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /feature 43 The branch feat/43-grade-command already exists and is checked    
+  out: use it, do not create a new branch. It is stacked on                     
+  feat/42-sqlite-store (PR #51), so open the PR with --base                     
+  feat/42-sqlite-store. The design is docs/tech/cli.md on this branch; follow   
+  it, so the scope is settled. Scope for #43: packages/cli with bin.ts,         
+  main.ts, args.ts and grade.ts, the root "skill-scope" script, and the         
+  CLAUDE.md updates from cli.md 1.8. The report command is #44: until then,     
+  "report" is handled as an unknown command (exit 2), and report.ts is not      
+  created. Known pitfalls from reviewing PR #34: (1) when the                   
+  ~/.claude/projects folder cannot be read, listClaudeCodeSessions throws an    
+  Error without .code and the real code is in error.cause, so the fatal-error   
+  rule must fall back to error.cause.code before "unknown"; (2) selectSessions  
+  calls stat() on every listed path, so fake listSessions in tests must return  
+  real files in a temp folder with mtimes set by utimes and a matching now.     
+  Open question from cli.md: cover bin.ts with one test that spawns the real    
+  process with --help (this also checks the root script path), rather than      
+  excluding it from coverage.                                                   
+
+⏺ Skill(feature)
+  ⎿  Loaded skill
+
+⏺ Bash(gh issue view 43 && git branch --show-current && git log --oneline -3 &&
+      ls .feature 2>/dev/null; ls packages; wc -l docs/tech/cli.md)
+  ⎿  title:  feat(cli): grade command
+     state:  OPEN
+     author: yike2
+     … +40 lines (ctrl+o to expand)
+
+  Searched for 1 pattern, listed 1 directory (ctrl+o to expand)
+
+⏺ Bash(sed -n 1,40p packages/store/src/sqlite-storage.ts && sed -n 95,110p
+      packages/store/src/sqlite-storage.ts && cat vitest.config.ts)
+  ⎿  import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs';
+     import { homedir } from 'node:os';
+     import { dirname, join } from 'node:path';
+     … +72 lines (ctrl+o to expand)
+
+⏺ I've read issue #43, docs/tech/cli.md and the core and store APIs. The scope
+  is settled, so I'm writing scope.md and then starting the planner.
+
+⏺ Bash(mkdir -p .feature/43 && cat > .feature/43/scope.md <<'EOF'
+      # Scope for #43: feat(cli): grade command…)
+  ⎿  (No output)
+
+⏺ planner(Plan issue 43 grade command)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Here's where #43 stands:
+
+  - Step 1 (Explore): done. I wrote /Users/lyk/skill-scope/.feature/43/scope.md
+    from your brief. It covers:
+    - the existing branch, and the PR base feat/42-sqlite-store
+    - report treated as an unknown command until #44
+    - the error-code fallback (error.code, then error.cause.code, then unknown)
+    - fake listSessions in tests using real temp files with utimes and a
+      matching now
+    - one test for bin.ts that runs pnpm skill-scope --help
+  - Step 2 (Plan): the planner is writing .feature/43/plan.md now.
+
+  One caveat about the bin.ts test: v8 coverage doesn't count code that runs in
+  a spawned child process, so bin.ts will still show as uncovered in the
+  coverage report. The 70% threshold is for the whole repo, so it should still
+  pass. I noted this in scope.md.
+
+  When the plan is ready, a separate reviewer will check it. Then I'll bring the
+  plan to you for approval before any tests are written.
+
+✻ Crunched for 47s · done 11:28 AM
+
+› Message from planner
+  I wrote the plan to /Users/lyk/skill-scope/.feature/43/plan.md. I did not edit
+  any source, tests or docs and made no commits.
+
+  **Summary**
+  - **Package and files:** new `packages/cli` with `package.json`,
+  `tsconfig.json`, `bin.ts`, `main.ts`, `args.ts` and `grade.ts`.
+    - The package depends only on `@skill-scope/core` and `@skill-scope/store`.
+  It has no `exports` field and no report dependency.
+    - The root `skill-scope` script is added.
+    - `pnpm-lock.yaml` must be committed, because CI runs `--frozen-lockfile`.
+  - **`args.ts`:** `parseCliArgs(args): ParsedArgs` returns `help`, `grade` with
+  `GradeArgs`, or `usage_error` with a problem text. It also exports `USAGE`,
+  which lists only `grade`.
+    - `report` gives exit 2 with `unknown command`.
+    - `parseArgs` errors are mapped by their `code` to fixed texts. Their
+  messages are never shown, because they repeat what the user typed.
+    - Numbers must match `/^\d+$/`, be safe integers and meet their minimum.
+  Defaults are 7, 30, 20 and `defaultStorePath()`.
+  - **`main.ts`:** `main(args, io)` and `CliIo` as in cli.md 3.
+    - It opens the store, calls `runGradeCommand`, closes the store in an inner
+  `finally`, and an outer `catch` prints `grade failed (<code>)` and returns 1.
+  So `main` never throws, even if `close` or the lock release throws.
+    - `errorCode` uses `error.code`, then `error.cause.code`, then `unknown`.
+  - **`grade.ts`:** `runGradeCommand(options, storage, io)` takes the grading
+  lock (refused gives exit 3 with the fixed message) and calls `runGrading` with
+  the model, the three limits, the store and `...io.steps`. It releases the
+  lock in a `finally`.
+    - It prints the summary from cli.md 1.4: singular and plural, `Saved 0
+  Sessions.`, failed Sessions newest first, and warnings on stderr as `- path:
+  reason` or `- reason`.
+    - It returns 1 if any Session failed, else 0.
+  - **Tests:** `args.test.ts`, `grade.test.ts`, `main.test.ts` and
+  `bin.test.ts`, following cli.md 5 plus the scope's extras.
+    - The fake `listSessions` returns real temp files with mtimes set by
+  `utimes` and a matching `steps.now`.
+    - There are cases where the code is only in `error.cause` and a case where
+  `--db` points at a directory.
+    - The default store path is checked through `parseCliArgs` only, so no test
+  touches the real `~/.skill-scope`.
+    - `bin.test.ts` runs `pnpm skill-scope --help` from the repo root and checks
+  that stdout contains `USAGE` rather than equals it, because pnpm prints its
+  own header line. I tested in a scratch project that pnpm 9.15.9 passes
+  `--help` on to the script.
+  - **Docs:**
+    - `CLAUDE.md`: add `packages/cli` to the intro list of packages, add a Tech
+  stack Current bullet, change Planned to "Packages: daemon", and add the `pnpm
+  skill-scope grade --model sonnet` and `pnpm skill-scope --help` lines to
+  Commands.
+    - `docs/tech/cli.md`:
+      - 1.6: the fatal-error rule gets the `cause.code` fallback.
+      - 1.4: fix the listing-warning example (question 3).
+      - 1.7: add that `report` comes in #44 and is an unknown command until
+  then.
+      - 1.8: rewrite the first bullet.
+      - 4.2: change the dependency comment, add `bin.test.ts`, mark the report
+  files as #44.
+      - 5: add a `bin.test.ts` row, add the `cause` case to the grade row, mark
+  the report row as #44.
+      - Open Questions: record the resolved `bin.ts` decision.
+  - **Not affected:** Evaluation Results do not change, so there is no benchmark
+  question for the user.
+
+  **Open questions**
+  1. **Test types:** the plan builds the `Session`, `GradeOutput` and `Warning`
+  types from core's exported types, so the CLI does not need
+  `@skill-scope/grader` and `@skill-scope/session-reader` as dependencies.
+  Should we add those two as workspace dependencies instead?
+  2. **Relative `--db` paths:** `pnpm skill-scope` runs with the repo root as
+  the working folder, so a relative `--db` is resolved against the repo root,
+  not where the user typed the command. Accept that, or resolve it against
+  `INIT_CWD`?
+  3. **cli.md 1.4 example:** it shows `cannot read project folder <path>:
+  EACCES`, but the real listing warning has no path (`cannot read project
+  folder: EACCES`). The plan fixes the example. Does that fix belong in #43?
+  4. **Help with extra arguments:** `skill-scope --help anything` prints the
+  usage. `grade --help --bogus` is a usage error, because the strict parser
+  rejects the unknown option before help is checked. Is that acceptable?
+
+⏺ reviewer(Review plan for issue 43)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Plan issue 43 grade command" finished · 2m 55s
+
+⏺ The plan for #43 is written to /Users/lyk/skill-scope/.feature/43/plan.md. A
+  separate reviewer is checking it now (step 3).
+
+  The planner left four open questions. I'll give you these with the reviewed
+  plan; here's what I'd pick for each:
+
+  1. Types in tests: build the Session, GradeOutput and Warning types in the
+     tests from what @skill-scope/core exports. That avoids adding
+     @skill-scope/grader and @skill-scope/session-reader as dependencies
+     (YAGNI).
+  2. Relative --db paths: a relative --db is resolved against the repo root, not
+     the folder the user typed the command in. Accept that and document it
+     rather than reading INIT_CWD.
+  3. The listing-warning example in cli.md 1.4: the doc shows a folder path in
+     it, but the real warning has none. Fix the doc in #43, since this work
+     touches that section anyway.
+  4. --help with a bad option: grade --help --bogus is a usage error (exit 2),
+     not help. Keep that strict behaviour.
+
+✻ Baked for 12s · done 11:31 AM
+
+› Message from reviewer
+  Plan review for #43 (/Users/lyk/skill-scope/.feature/43/plan.md)
+
+  The plan has no blockers. It covers every acceptance criterion and matches
+  scope.md and docs/tech/cli.md 1.3, 1.4, 1.6, 3 and 5. It follows KISS and
+  YAGNI: plain functions, no `report`, no `index.ts`, no new external
+  dependencies. It follows the package conventions and handles both known
+  pitfalls:
+  - **errorCode fallback:** the rule in 3.2 matches the scope. The throw is in
+  `packages/session-reader/src/claude-code.ts` around line 437, inside
+  `listClaudeCodeSessions`, which starts at 427.
+  - **listSessions fake:** section 4 uses real temp files, `utimes` and a
+  matching `steps.now`.
+
+  What I checked by running things:
+  - **pnpm 9.15.9:** `pnpm <script> --help` passes `--help` to the script
+  instead of showing pnpm's help. It prints its `> name@ script /path` header to
+  stdout and passes the exit code through. So the bin test's contains-check
+  works.
+  - **`new URL('../../../', import.meta.url)`:** from
+  `packages/cli/src/bin.test.ts` this resolves to the repo root.
+  - **`--db <existing dir>`:** fails in `openSync` with `EISDIR`, so the planned
+  store-cannot-open test gets a real code.
+  - **Exit 3 in a single process:** works. The holder and `main` share a pid,
+  and `isAlive(own pid)` is true, so `acquireGradingLock` returns false.
+  - **Workspace imports:** `packages/benchmark` already runs workspace `.ts`
+  imports through plain `node`, so the root script will resolve
+  `@skill-scope/core` and `@skill-scope/store`.
+
+  Findings:
+
+  1. **should-fix, plan 3.1 rule 4 and section 4 (args.test.ts).**
+  `ERR_PARSE_ARGS_INVALID_OPTION_VALUE` covers more than a missing value. I
+  checked on Node 22.18:
+     - `--help=x` gives "does not take an argument".
+     - `--model --days 3`, `--days -1` and `--skip-changed-within -5` give
+  "argument is ambiguous", because a value that starts with a dash is treated as
+  a missing value.
+
+     So "an option is missing its value" is wrong for `--help=x`. Also, two rows
+  in cli.md's test plan (`--days -1`, `--skip-changed-within -5`) never reach
+  the integer check: they fail inside `parseArgs`.
+
+     Fix:
+     - Rename the problem to something true for every case, e.g. `an option is
+  missing its value or has an invalid one`.
+     - In section 4, tell the test writer that `--days -1` and
+  `--skip-changed-within -5` give the parseArgs problem.
+     - Add `--days=-1` and `--skip-changed-within=-5` to test the integer check
+  itself.
+
+  2. **should-fix, plan section 4 (grade.test.ts / main.test.ts, the exit 3
+  case).** Plan 3.3 rule 1 says "nothing is released" on refusal, but no test
+  checks it. In-process, the holder store and `main` share `process.pid`. So a
+  wrong `releaseGradingLock()` on the refusal path (e.g. a `finally` that also
+  wraps `acquireGradingLock`) would delete the holder's lock row (`DELETE ...
+  WHERE pid = ?`), and the current tests would still pass. In real use that bug
+  would be invisible as well.
+
+     Fix: in the exit 3 test, add a check that the holder still has the lock
+  afterwards. For example, a third `openSqliteStorage(db).acquireGradingLock()`
+  still returns `false`.
+
+  3. **should-fix, plan section 4 (main.test.ts).** cli.md 5 row 4 requires "the
+  store is closed" and "releases the lock before the store is closed". The plan
+  makes the spy optional ("the test-writer's choice"). Without a spy nothing
+  checks that `close()` is called: an unclosed `DatabaseSync` does not stop
+  another open, and the exit codes are unchanged.
+
+     The order is partly covered, since releasing after close throws and gives
+  exit 1. A missing `close()` is not covered.
+
+     Fix: make it required. Use `vi.mock('@skill-scope/store')` to wrap the real
+  `openSqliteStorage` and record the calls. Assert that `close` is called
+  exactly once on success, on a failed Session, on a fatal error, on exit 3 and
+  when the lock check throws, and that `releaseGradingLock` comes before `close`
+  whenever the lock was taken. This is the documented contract, not an
+  implementation detail.
+
+  4. **nit, plan section 4 (bin.test.ts), safety.** `--help` opens nothing. If a
+  regression sent it down the grade path, the child would use the real home
+  folder. A missing `--model` makes that unlikely.
+
+     Fix: give the spawn `env: { ...process.env, HOME: <temp dir> }`.
+  `os.homedir()` follows `HOME` on POSIX, so even a broken child cannot touch
+  the real `~/.claude` or `~/.skill-scope`.
+
+     Also:
+     - Pass `cwd` as `fileURLToPath(new URL('../../../', import.meta.url))`
+  rather than a URL object.
+     - Keep the 30 s timeout.
+     - Note that `pnpm` must be on PATH. CI's `pnpm/action-setup` provides it.
+
+  5. **nit, plan 6.2 (cli.md updates).** A few places in cli.md still describe
+  `report` as present:
+     - 1.2 says the user runs `pnpm skill-scope report`.
+     - 1.3 says `skill-scope --help` "prints the usage of both commands".
+     - The 4.1 Modules table lists `report.ts`.
+
+     The new 1.7 bullet covers them in general. Fix: add `(#44)` markers to
+  these three places, as 4.2 and the test-plan row already get, so the doc does
+  not contradict the code.
+
+  6. **nit, Open question 1 (test types).** The derived types work, e.g.
+  `Awaited<ReturnType<NonNullable<RunGradingOptions['gradeSession']>>>` and
+  `GradingRun['warnings'][number]`, but they are hard to read in test fakes. The
+  store package already depends on `@skill-scope/grader` just for types.
+
+     Recommendation: add `@skill-scope/grader` and `@skill-scope/session-reader`
+  as `workspace:*` dependencies and import the types directly. Either way is
+  acceptable; let the user decide.
+
+  7. **nit, plan section 4 (main.test.ts).** The extra `openSqliteStorage(db)`
+  opened to check that the lock is free should be closed in the test (or in
+  `afterEach`) before the temp folder is removed.
+
+  Not findings, noted as checked:
+  - **Open questions 2–4:** accepting the relative `--db` as given, the cli.md
+  1.4 example fix (the real reason is `cannot read project folder: EACCES`, with
+  no path) and the help behaviour are all reasonable and KISS.
+  - **CLAUDE.md edits in 6.1:** they match scope and cli.md 1.8. Adding
+  `packages/cli` to the intro list is justified.
+  - **Filtered-out items:** too old, changed too recently, already graded,
+  missing path (ENOENT), listing warnings without a path, a `grader_failed`
+  result giving `grade_failed`, and the never-printed markers (pulled in through
+  cli.md 5 row 2).
+  - **Docs list:** complete except finding 5.
+
+  Read-only checks used a scratch package in
+  /private/tmp/claude-501/s/524754373610/scratchpad/pn. One redirect
+  accidentally wrote an empty /tmp/null; it is outside the repo. No repo files
+  were changed.
+  ⎿  Resuming agent afd39f2
+
+⏺ Agent "Review plan for issue 43" finished · 2m 21s
+
+⏺ The plan review found no blockers. It made three should-fix points and four
+  small ones. The planner is now applying all of them except one, which I've
+  left for you to decide.
+
+  What the plan is changing:
+  - Option errors: Node's parser gives the same error for --help=x and for
+    values that start with a dash, so the problem text becomes "an option is
+    missing its value or has an invalid one".
+    - This means --days -1 and --skip-changed-within -5 fail inside the parser
+      and never reach the integer check.
+    - To test the integer check itself, the plan adds --days=-1 and
+      --skip-changed-within=-5.
+  - Exit 3 test: it will also check that the other run still holds the grading
+    lock afterwards. Without that, a wrong release on the refusal path would go
+    unnoticed.
+  - Closing the store: the check is now required. Whatever happens (success,
+    failed Session, fatal error, exit 3, or a lock check that throws), the test
+    asserts the store is closed exactly once, and that the lock is released
+    first whenever it was taken.
+  - bin.ts test: it will run with HOME set to a temp folder, so even a broken
+    run can't touch your real ~/.claude or ~/.skill-scope.
+    - The repo root is passed as a file path, with a 30-second timeout.
+    - pnpm must be on PATH; CI already sets it up.
+  - cli.md: three more places still describe report as if it exists (sections
+    1.2, 1.3 and 4.1). Each gets a "(#44)" marker.
+  - Test cleanup: tests close every extra store they open before deleting the
+    temp folder.
+
+  The reviewer also confirmed that the bin test works. With pnpm 9.15.9, pnpm 
+  skill-scope --help passes --help through to the script and passes the exit
+  code back. Its stdout also has a pnpm header line, which is why the test only
+  checks that the usage text appears in the output.
+
+  Once the planner is done, I'll bring you the revised plan with the open
+  questions for approval.
+
+✻ Crunched for 16s · done 11:34 AM
+
+› Message from planner
+  I applied all the review findings to
+  /Users/lyk/skill-scope/.feature/43/plan.md. I edited nothing else.
+
+  1. **3.1 rule 4:** `ERR_PARSE_ARGS_INVALID_OPTION_VALUE` now gives the problem
+  text `an option is missing its value or has an invalid one`. The rule says
+  this code covers three cases:
+     - a missing value;
+     - `--help=x` ("does not take an argument");
+     - a value starting with a dash in the next argument, which `parseArgs`
+  calls ambiguous (`--model --days 3`, `--days -1`, `--skip-changed-within -5`).
+
+     In the `args.test.ts` row, the test writer is told that `--days -1` and
+  `--skip-changed-within -5` expect that `parseArgs` problem. `--days=-1` and
+  `--skip-changed-within=-5` were added to test the integer checks themselves.
+  2. **Exit 3 test (`grade.test.ts` row):** after exit 3, a third store on the
+  same `--db` must get `acquireGradingLock() === false`. All stores share one
+  pid in the test process, so this catches a release on the refusal path.
+  3. **`main.test.ts` row:** the call-order check is now required.
+  `vi.mock('@skill-scope/store')` wraps the real `openSqliteStorage` and records
+  the acquire, release and close calls.
+     - `close` must be called exactly once in five cases: success, a failed
+  Session, a fatal error, exit 3, and `acquireGradingLock` throwing.
+     - `releaseGradingLock` must come before `close` whenever the lock was taken
+  (not on exit 3, not when acquire throws).
+  4. **`bin.test.ts` row:** it uses `execFile` with `cwd: fileURLToPath(new
+  URL('../../../', import.meta.url))`, `env: { ...process.env, HOME: <temp dir>
+  }` and a 30 s timeout. It notes that `pnpm` must be on `PATH`, which CI's
+  `pnpm/action-setup` provides.
+  5. **6.2 cli.md:** added (#44) markers in three places:
+     - 1.2, after `pnpm skill-scope report`;
+     - 1.3, "usage of both commands" (only `grade` until #44), plus the `report`
+  usage line and its options heading;
+     - the 4.1 `report.ts` row.
+  6. **Open question 1** is kept for the user, with the reviewer's note added:
+  store already depends on grader for types, and the derived types are hard to
+  read.
+  7. **Section 4 intro:** every extra `openSqliteStorage` a test opens must be
+  closed, in the test or in `afterEach`, before the temp folder is removed.
+
+  Open questions 2 to 4 are unchanged:
+  - 2: a relative `--db` is resolved against the repo root under pnpm, not the
+  user's folder (or should it use `INIT_CWD`?).
+  - 3: the fix to the cli.md 1.4 listing-warning example.
+  - 4: how `--help` behaves when extra arguments follow it.
+
+⏺ Answered Claude's questions:
+  ⎿  · Approve the #43 plan (/Users/lyk/skill-scope/.feature/43/plan.md)? It has
+     all the review fixes applied. Choosing yes moves on to the test case list.
+     → Approve (Recommended)
+     · The CLI tests need the Session, GradeOutput and Warning types. Where 
+     should they come from? → Add workspace deps (Recommended)
+     · `pnpm skill-scope` runs from the repo root, so a relative --db path is 
+     resolved there, not where the user typed the command. What should happen? →
+     Accept as is (Recommended)
+     · The listing-warning example in cli.md 1.4 shows a folder path, but the 
+     real warning has no path. Should #43 also fix that example, and keep the 
+     strict --help rule (`grade --help --bogus` is a usage error, exit 2)? → Yes
+     to both (Recommended)
+
+⏺ Agent "Plan issue 43 grade command" finished · 38s
+  ⎿  Resuming agent afd39f2
+
+⏺ The plan is approved. The planner is adding your four decisions to plan.md:
+  1. @skill-scope/grader and @skill-scope/session-reader become workspace
+     dependencies, so the tests import the types directly.
+  2. A relative --db path is accepted as is.
+  3. The listing-warning example in cli.md 1.4 gets fixed.
+  4. The strict --help rule stays.
+
+  Next is step 4: a new test-writer writes the test case list, which comes back
+  to you for approval.
+
+✻ Crunched for 16s · done 11:37 AM
+
+› Message from planner
+  I recorded the user's four answers in
+  /Users/lyk/skill-scope/.feature/43/plan.md. The "Open questions" section is
+  now "Decisions (user)", numbered 1 to 4, and the affected sections are
+  updated. I changed nothing besides plan.md.
+
+  1. **Test types:**
+     - **Section 2:** `package.json` now depends on `@skill-scope/core`,
+  `@skill-scope/grader`, `@skill-scope/session-reader` and `@skill-scope/store`,
+  all `workspace:*`. The note under it says the tests import `GradeOutput` from
+  grader and `Session` and `Warning` from session-reader with `import type`,
+  and that source files do not import them. The derived-type approach is
+  removed.
+     - **Section 4:** the fake `readSession` and `gradeSession` are typed with
+  those imported types.
+     - **Section 6.2:** the cli.md 4.2 dependency comment now names all four
+  packages and says #44 adds `@skill-scope/report`.
+  2. **Relative `--db`:** 3.1 now says the path is passed as given, resolved
+  against the working folder Node sees, with no `INIT_CWD`.
+  3. **cli.md 1.4 example:** the fix in 6.2 now points to Decision 3 and is done
+  in #43.
+  4. **Strict `--help`:** the decision explains that strict `parseArgs` runs
+  before the help check. The `args.test.ts` row now includes `grade --help
+  --bogus`, which gives exit 2 with `unknown option`.
+
+  No open questions are left in the plan.
+
+⏺ test-writer(Write test case list for 43)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+⏺ Agent "Plan issue 43 grade command" finished · 24s
+
+⏺ Your four decisions are now in the plan, and it has no open questions left. A
+  new test-writer is writing the test case list (step 4) to
+  /Users/lyk/skill-scope/.feature/43/test-cases.md. A separate reviewer will
+  check the list, and then I'll bring it to you for approval.
+
+✻ Crunched for 8s · done 11:38 AM
+
+› Message from test-writer
+  Step 4 is done. I wrote the test case list to
+  /Users/lyk/skill-scope/.feature/43/test-cases.md. I wrote no test files,
+  edited nothing else and made no commit.
+
+  **Cases per file (58 ids; several are `it.each` tables):**
+
+  | File | Cases | What they cover |
+  | ---- | ----- | --------------- |
+  | `args.test.ts` | 26 (ARGS-01 to ARGS-26) | Defaults and each override (also
+  the `=` form, the lowest accepted values, the largest safe integer, a relative
+  `--db` passed as given). `--help` and `-h` with no command and after `grade`,
+  both as parsed values and through `main` (exit 0, `USAGE` on stdout). `USAGE`
+  lists no `report`. Exit 2 with the exact `skill-scope: <problem>\n` + `USAGE`
+  for each rejection (list below), plus which check wins when several fail. |
+  | `grade.test.ts` | 21 (GRADE-01 to GRADE-21) | Exact stdout for saved, graded
+  and skipped counts, singular and plural. Failed Sessions newest first, exit
+  1. `Saved 0 Sessions.` when nothing is selected or listed. The model and the
+  three limits reaching the steps, the defaults including limit 20, and a second
+  run on the same `--db` grading nothing. Warnings, the code rule, exit 3 and
+  the stale lock (details below). |
+  | `main.test.ts` | 10 (MAIN-01 to MAIN-10) | Through a `vi.mock` wrapper of
+  `openSqliteStorage`, the call order on the store `main` opens: acquire,
+  release, close on success, on a failed Session, on a fatal listing error and
+  when the second `save` throws (the first Session stays saved). Acquire then
+  close, with no release, on exit 3 and when acquire throws. A throw from
+  release or close still resolves to 1. A usage error or `--help` opens no
+  store. After each run the lock is free. |
+  | `bin.test.ts` | 1 (BIN-01) | `pnpm skill-scope --help` from the repo root
+  with a temp HOME: exit 0, stdout contains `USAGE`, stderr has no
+  `ExperimentalWarning`. |
+
+  **Rejected arguments (all exit 2):**
+  - no command
+  - an unknown command, `report`, `report --help`, an option before the command
+  - an unknown option, `-m`, `grade --help --bogus`, a positional
+  - a missing value, `--model --days 3`, `--days -1` and `--skip-changed-within
+  -5` as separate arguments, `--help=x`
+  - a missing or empty `--model`, an empty `--db`
+  - bad integers: 0, 1.5, abc, 1e3, 0x10, ` 7`, `7 `, +7, empty, `=-1`, above
+  `MAX_SAFE_INTEGER`
+
+  **Items filtered out or never printed:**
+  - Logs older than `--days`, changed within `--skip-changed-within`, already
+  graded (seeded in the store first), beyond the limit, and a listed path that
+  does not exist (ENOENT selection warning).
+  - Listing warnings with and without `line`; the `line` value is never printed.
+  Warnings go to stderr as `Warnings (N):`, and warnings alone still exit 0.
+  - Four markers never appear in stdout or stderr: Session text, model output,
+  error messages from rejected steps, and rejected argument values.
+  - The code rule is a table: own string `code`, then `cause.code`, then
+  `unknown`, including a non-string `code`, a non-object cause, a string
+  rejection and `null`.
+  - A store path that is a directory gives `skill-scope: grade failed (EISDIR)`.
+  - A usage error calls no step and creates neither the database file nor its
+  folder.
+  - Exit 3: the fixed message, no step called, and the holder still has the lock
+  afterwards (a third store's acquire returns false).
+  - A lock row with an exited child's pid is taken over and the run grades.
+
+  All tests stub HOME to a temp folder and pass a temp `--db` and `steps.now =
+  2020-06-01T12:00:00Z`.
+
+  **Open questions for review:**
+  1. **MAIN-07 and MAIN-08:** when `releaseGradingLock` or `close` throws after
+  a successful run, I expect exit 1. The summary is already on stdout, and
+  stderr gets `skill-scope: grade failed (<code>)`. That is what the plan's code
+  in 3.2 gives, but neither the plan nor cli.md says it outright. Please
+  confirm.
+  2. **ARGS-13:** `report --help` is a usage error (`unknown command`, exit 2),
+  not help. Rule 3 runs before the help check unless `--help` is the first
+  argument. Please confirm this is wanted until #44.
+  3. **GRADE-18:** the expected code is EISDIR, which I checked on this machine
+  (macOS, Node 22.18). Linux also gives EISDIR when opening a directory with
+  `'a'`, but CI has not run it. The fallback is to match `/^skill-scope: grade
+  failed \([A-Z_]+\)\n$/`.
+  4. **ARGS-26:** the order in which checks win (model, days,
+  skip-changed-within, limit, db) is fixed by these cases, taken from plan 3.1
+  rule 6.
+
+⏺ reviewer(Review test case list 43)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write test case list for 43" finished · 2m 56s
+
+⏺ The test case list for #43 is written, with 58 cases:
+
+  ┌───────────────┬───────┐
+  │     File      │ Cases │
+  ├───────────────┼───────┤
+  │ args.test.ts  │ 26    │
+  ├───────────────┼───────┤
+  │ grade.test.ts │ 21    │
+  ├───────────────┼───────┤
+  │ main.test.ts  │ 10    │
+  ├───────────────┼───────┤
+  │ bin.test.ts   │ 1     │
+  └───────────────┴───────┘
+
+  It's at /Users/lyk/skill-scope/.feature/43/test-cases.md. A separate reviewer
+  is checking it now (step 5).
+
+  The test-writer raised four questions. I passed them to the reviewer and will
+  bring them to you with the reviewed list:
+
+  1. Release or close fails after a good run: if releasing the lock or closing
+     the store throws after the summary is printed, the command exits 1 with
+     skill-scope: grade failed (<code>). The plan's code does this, but neither
+     the plan nor cli.md says so.
+  2. report --help: it's a usage error (exit 2, "unknown command") until #44,
+     not help.
+  3. --db pointing at a folder: the test expects EISDIR, which was checked only
+     on this Mac. If Linux CI gives a different code, the fallback is to match
+     any code.
+  4. Which error wins: when several option checks fail at once, the order is
+     --model, then --days, --skip-changed-within, --limit, then --db.
+
+✻ Cooked for 13s · done 11:41 AM
+
+› Message from reviewer
+  Review of /Users/lyk/skill-scope/.feature/43/test-cases.md (step 5, #43)
+
+  Overall: the list is close to done. Every plan section 4 row and every cli.md
+  5 row (args, grade, main; the report row is #44) has cases. The expected
+  outputs and exit codes match the real code. I checked them against
+  `runGrading`, `selectSessions` (window `ageMs <= days*DAY && ageMs >=
+  skip*MINUTE`, then the limit, then `isGraded`), the SQLite store
+  (`releaseLockStmt` only deletes the row for `process.pid`, which is why the
+  same-process check in GRADE-20 and MAIN-05 works) and Node 22.18 `parseArgs`.
+  I ran every ARGS-15/16/17/18/19 input and the `=`-form inputs through
+  `parseArgs` on Node v22.18.0. All error codes are as the cases expect, and
+  `--days=-1`, `--days=`, `--model=`, `--days= 7` and `--db ''` reach the value
+  checks. Filtered-out items are all there: too old, changed too recently,
+  already graded, over the limit, a missing path, listing warnings without a
+  path, read and grade rejections, all `grader_failed`, rejected values with
+  markers. No case uses the real `~/.claude` or `~/.skill-scope`. One blocker, a
+  few should-fix items and some nits.
+
+  Findings
+
+  1. blocker, BIN-01: overriding `HOME` breaks `pnpm` on corepack installs.
+     On this machine `pnpm` is the corepack shim (`/usr/local/bin/pnpm ->
+  corepack/dist/pnpm.js`, corepack 0.33.0, `COREPACK_HOME` unset, cache in
+  `~/.cache/node/corepack`). With `HOME=<temp>`, corepack does not find its
+  cached pnpm 9.15.9. It then downloads it from the registry, or waits on its
+  download prompt with no stdin. Either way local `pnpm test:unit` depends on
+  the network and can hit the 30 s timeout. CI (`pnpm/action-setup`) would pass,
+  which hides the problem.
+     Fix: drop the `HOME` override and use `env: process.env`, or just leave
+  `env` out. `--help` returns before anything is opened, and the in-process
+  tests already check that. If the override stays, also pass `COREPACK_HOME` set
+  to the real cache folder. That is more setup for no gain (KISS).
+
+  2. should-fix, MAIN-08: say what the `close` wrapper does.
+     Say that the wrapper calls the real `close()` first and then throws.
+  Otherwise the `DatabaseSync` handle is never closed, and the "close every
+  store before removing the temp folder" rule in Shared setup is broken. The
+  `rm` works on POSIX anyway, but the handle stays open for the rest of the
+  file.
+     Same for MAIN-07: say whether the wrapper releases before it throws. The
+  assertions do not depend on it, but the setup should be clear.
+
+  3. should-fix, main.test (setup paragraph, MAIN-01..05): build the helper
+  stores from the real module.
+     `vi.mock('@skill-scope/store')` applies to the whole file. So the holder
+  store (MAIN-05) and the "lock free" check store would also go through the
+  wrapper and use up store indexes. That makes "configure the next opened store"
+  order-dependent and fragile.
+     Fix: say that helper stores are opened with the real `openSqliteStorage`
+  (from `importOriginal` or `vi.importActual`), so only the store `main` opens
+  is wrapped and recorded.
+
+  4. should-fix, GRADE-10: redundant.
+     GRADE-05 already has an already-graded log filtered out, and GRADE-11
+  covers already graded across runs on the same `--db`. GRADE-10 adds no
+  behaviour (YAGNI). Drop it, or merge its "h is still read" check into GRADE-05
+  by adding one log that is selected.
+
+  5. should-fix, MAIN-09 and MAIN-10: duplicates that also pin a detail.
+     MAIN-09 checks that the mocked `openSqliteStorage` was never called. That
+  is an implementation detail, and GRADE-19 and ARGS-13 already check the
+  behaviour ("no database file is created", "no step called"). MAIN-10 repeats
+  GRADE-18. Neither is in the plan's main.test row.
+     Fix: drop both. Or keep MAIN-10 only if you want an explicit "no close on a
+  store that was never opened" case.
+
+  6. nit, ARGS-03 and ARGS-04: these mostly test `parseArgs` itself.
+     ARGS-02 already shows that each option overrides its default. ARGS-04 tests
+  the library's `=` form, which ARGS-21..26 already use to reach the value
+  checks.
+     Fix: drop ARGS-03. Fold ARGS-04 into one ARGS-02 row or drop it.
+
+  7. nit, GRADE-09: cannot tell the CLI default from core's default.
+     The CLI's default limit 20 and core's default 20 give the same result, so
+  GRADE-09 cannot fail on a wrong CLI default that ARGS-01 would not already
+  catch. It writes 21 files for this. GRADE-08 has the same problem for days and
+  skip-changed-within, but it is a cheap end-to-end check, so it can stay.
+     Fix: drop GRADE-09, or keep it and accept that it overlaps ARGS-01.
+
+  8. nit, GRADE-21: copy the guard from DB-16.
+     Copy `expect(exited).not.toBe(process.pid)` (and check that it is defined)
+  from `packages/store/src/sqlite-storage.test.ts:377-378`, so a failed spawn
+  cannot quietly turn this into a live-pid case.
+
+  9. nit, GRADE-07: `m30` sits exactly on the default boundary.
+     `m30` is 30 min old, exactly the default boundary (it would pass the
+  default 30 because the check is `>=`). It is correct for
+  `--skip-changed-within 60`, and whole-second mtimes keep it deterministic.
+  Still, 45 min would make the intent ("filtered only because 60 > age > 30")
+  clear and avoid the boundary.
+
+  10. nit, ARGS-01: compare against a literal path.
+      `defaultStorePath()` is computed under the same stubbed HOME, so the test
+  compares the function with itself. Compare against `join(<temp home>,
+  '.skill-scope', 'skill-scope.db')`. That also proves the HOME stub works.
+
+  Your four questions
+
+  (1) MAIN-07/08: I agree. cli.md 1.6 makes any error after the store is opened
+  exit 1 with `grade failed (<code>)`. Plan 3.2 says the outer catch covers a
+  throw from release or close. The summary is printed inside the `try` before
+  the `finally`, so it is already on stdout, and the Sessions are saved. Exit 1
+  is the honest result. Keep both cases, with the wrapper setup from finding 2.
+
+  (2) ARGS-13 `report --help` gives a usage error until #44: correct. It follows
+  the scope decision (report is an unknown command, rule 2 only looks at
+  `args[0]`). It is fine that #44 has to change this test, in its own
+  `test(...)` commit with the reason.
+
+  (3) GRADE-18 EISDIR: deterministic. `openSqliteStorage` fails at
+  `openSync(dir, 'a', 0o600)` before SQLite runs. I confirmed `EISDIR` on macOS
+  (Node 22.18). On Linux, open(2) with write access on a directory is `EISDIR`
+  by POSIX, also as root. Keep the exact `(EISDIR)` assertion.
+
+  (4) ARGS-26 check order (model, days, skip-changed-within, limit, db): fine to
+  keep. The order is a rule in plan 3.1 rule 6, and the user sees it as the one
+  problem printed, so the test pins behaviour, not an internal detail. Five
+  rows is enough; do not add more.
+
+  Nothing else blocks. Fix the blocker in BIN-01 before step 6.
+
+  Relevant files: /Users/lyk/skill-scope/.feature/43/test-cases.md,
+  /Users/lyk/skill-scope/.feature/43/plan.md,
+  /Users/lyk/skill-scope/.feature/43/scope.md,
+  /Users/lyk/skill-scope/docs/tech/cli.md,
+  /Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts,
+  /Users/lyk/skill-scope/packages/store/src/sqlite-storage.test.ts,
+  /Users/lyk/skill-scope/packages/core/src/run-grading.ts,
+  /Users/lyk/skill-scope/packages/core/src/select-sessions.ts
+  ⎿  Resuming agent ad1fd42
+  ⎿  Resuming agent afd39f2
+
+⏺ Agent "Review test case list 43" finished · 2m 53s
+
+⏺ The test case review found one blocker, four should-fix points and five
+  smaller ones. The test-writer is applying all of them now.
+
+  - Blocker, bin.ts test: the temp HOME I added after the plan review breaks
+    pnpm on this machine.
+    - pnpm here runs through corepack, which keeps its copy of pnpm under your
+      home folder. With a temp HOME it can't find that copy, so it downloads
+      pnpm or waits for input, and pnpm test:unit would depend on the network.
+    - CI would still pass, which would hide the problem.
+    - The fix is to keep your real environment. --help opens nothing, and the
+      in-process tests already check that.
+    - This is a small change to the plan you approved, so the planner is
+      updating plan.md to match.
+  - Cuts: seven cases that repeat others or only test Node's own argument parser
+    are removed: ARGS-03, ARGS-04 (folded into ARGS-02), GRADE-09, GRADE-10,
+    MAIN-09 and MAIN-10.
+  - Sharper setup:
+    - The fake release and close functions run the real ones first and then
+      throw, so no database handle is left open.
+    - Helper stores in main.test.ts use the real store code, so only the store
+      main opens is recorded.
+    - The stale-lock test checks that the exited child's pid really differs from
+      the test's own.
+    - One mtime moves off the exact 30-minute boundary.
+    - The default store path is compared against a literal path.
+
+  The reviewer agreed with the test-writer's four questions:
+  - If releasing the lock or closing the store throws after a good run, the
+    command exits 1.
+  - report --help is a usage error until #44, and #44 will change that test in
+    its own commit.
+  - EISDIR is the right code on Linux too, so the exact check stays.
+  - The order of the option checks stays.
+
+  Once both updates are in, the same reviewer rechecks the list and then I'll
+  bring it to you for approval.
+
+✻ Sautéed for 18s · done 11:44 AM
+
+› Message from planner
+  In /Users/lyk/skill-scope/.feature/43/plan.md, the `bin.test.ts` row now
+  spawns pnpm with the inherited env and no `HOME` override, and gives the
+  corepack reason; the cwd and the 30 s timeout are unchanged.
+
+⏺ plan.md is updated: the bin.ts test now runs with your real environment
+  instead of a temp HOME, for the corepack reason. The working folder and the
+  30-second timeout are unchanged. I'm waiting for the test-writer to finish its
+  edits to test-cases.md, then the reviewer will recheck it.
+
+✻ Sautéed for 2s · done 11:44 AM
+
+⏺ Agent "Plan issue 43 grade command" finished · 5s
+
+› Message from test-writer
+  I applied all ten review fixes to
+  /Users/lyk/skill-scope/.feature/43/test-cases.md, the only file I changed. Ids
+  stay stable, removed ids leave gaps, and nothing is committed.
+
+  1. **BIN-01:** no HOME override any more. It spawns `pnpm skill-scope --help`
+  with the inherited environment, and the case says why.
+  2. **MAIN-07 and MAIN-08:** a note says the throwing wrapper first calls the
+  real `releaseGradingLock` / `close`, then throws. The lock row is gone and the
+  handle is closed.
+  3. **main.test setup:** only the store `main` opens is wrapped and recorded.
+  Helper stores (the MAIN-05 holder, the lock-free checks, the `isGraded`
+  checks) use the real `openSqliteStorage` via `importOriginal` /
+  `vi.importActual`.
+  4. **GRADE-10:** dropped and folded into GRADE-05. GRADE-05 now has `old`,
+  `fresh`, an already graded `g` and a selected `h`. Expected: only `h` is read,
+  stdout is `Saved 1 Session (1 graded, 0 skipped).\n`, exit 0. GRADE-05 no
+  longer checks `Saved 0 Sessions.`; GRADE-06 still does.
+  5. **MAIN-09 and MAIN-10:** dropped.
+  6. **ARGS-03:** dropped. ARGS-04 is now the `=` form row of ARGS-02, an
+  `it.each` with two rows.
+  7. **GRADE-09:** dropped.
+  8. **GRADE-21:** has the guard from `sqlite-storage.test.ts` 377-378: the
+  exited pid is defined and is not `process.pid`.
+  9. **GRADE-07:** the log filtered by `--skip-changed-within` is now `m45`, 45
+  minutes old.
+  10. **ARGS-01:** the default `db` is the literal `join(<temp home>,
+  '.skill-scope', 'skill-scope.db')`, not a call to `defaultStorePath()`.
+
+  A new "Settled in review" section records the four answers: MAIN-07/08 exit 1,
+  ARGS-13 is a usage error until #44, GRADE-18 expects exactly EISDIR, and
+  ARGS-26 keeps its check order.
+
+  | File | Cases now |
+  | ---- | --------- |
+  | `args.test.ts` | 24 (ARGS-01, ARGS-02, ARGS-05 to ARGS-26) |
+  | `grade.test.ts` | 19 (GRADE-01 to GRADE-08, GRADE-11 to GRADE-21) |
+  | `main.test.ts` | 8 (MAIN-01 to MAIN-08) |
+  | `bin.test.ts` | 1 (BIN-01) |
+  | Total | 52 ids |
+
+  No open questions are left.
+  ⎿  Resuming agent ada21e2
+
+⏺ Agent "Write test case list for 43" finished · 31s
+
+⏺ The test-writer applied all ten review fixes. The list now has 52 cases:
+
+  ┌───────────────┬───────┐
+  │     File      │ Cases │
+  ├───────────────┼───────┤
+  │ args.test.ts  │ 24    │
+  ├───────────────┼───────┤
+  │ grade.test.ts │ 19    │
+  ├───────────────┼───────┤
+  │ main.test.ts  │ 8     │
+  ├───────────────┼───────┤
+  │ bin.test.ts   │ 1     │
+  └───────────────┴───────┘
+
+  The same reviewer is now rechecking the cases that changed. If that comes back
+  clean, I'll bring you the list at
+  /Users/lyk/skill-scope/.feature/43/test-cases.md for approval before any test
+  files are written.
+
+✻ Worked for 6s · done 11:44 AM
+
+› Message from reviewer
+  Re-review of /Users/lyk/skill-scope/.feature/43/test-cases.md (and the plan.md
+  bin.test.ts row, line 263): clean. All 10 earlier findings are fixed, and I
+  found nothing new that is wrong. One optional nit at the end.
+
+  What I checked:
+
+  - **BIN-01 and the plan row:** the `HOME` override is gone in both. The child
+  process uses the parent's environment, so corepack finds its cached pnpm.
+  `bin.test.ts` never calls `vi.stubEnv`, and Vitest isolates each test file, so
+  the `HOME` stub in the other files does not reach it. The
+  `ExperimentalWarning` check is still meaningful: `main.ts` loads
+  `@skill-scope/store`, which loads `node:sqlite`, even for `--help`.
+  - **main.test setup:** only the store that `main` opens is wrapped. The helper
+  stores (the MAIN-05 holder, the lock-free checks, the `isGraded` checks) use
+  the real `openSqliteStorage` through `importOriginal` / `vi.importActual`. So
+  "configure the next opened store" always means main's store, including in
+  MAIN-05 and MAIN-06.
+  - **MAIN-07 and MAIN-08:** the throwing wrapper calls the real
+  `releaseGradingLock` / `close` first and then throws, so no handle stays open
+  and no lock row is left. The expected results still match plan 3.2 and 3.3:
+  the summary is already on stdout, then `grade failed (<code>)`, exit 1,
+  `['acquire', 'release', 'close']`, and `close` is called once.
+  - **GRADE-05:** correct against `selectSessions`. `old` (8 days) and `fresh`
+  (10 min) fall outside the 7-day / 30-minute window. `g` (2 h) is in the window
+  but already graded. `h` (3 h) is selected. So `readSession` gets `[h]` and
+  the output is `Saved 1 Session (1 graded, 0 skipped).`
+    - The "listed but nothing selected prints `Saved 0 Sessions.`" behaviour is
+  still covered by GRADE-11 run 2 (filtered because already graded). GRADE-06
+  also covers it with nothing listed.
+  - **GRADE-07:** `m45` is filtered by `--skip-changed-within 60` and would pass
+  the default 30, so it now tests the option itself and no longer sits on the
+  boundary.
+  - **GRADE-21:** the pid guard is the same as DB-16 at
+  `packages/store/src/sqlite-storage.test.ts:377-378`.
+  - **ARGS-01:** the expected path is built literally from the stubbed `HOME`.
+  On POSIX `os.homedir()` reads `HOME`, so this also proves the stub works.
+  - **ARGS-02:** two rows (separate value and `=` form) with the same expected
+  options. This replaces ARGS-03 and ARGS-04 without losing anything.
+  - **Counts:** correct. args 24 (ARGS-01, ARGS-02, ARGS-05 to ARGS-26), grade
+  19 (GRADE-01 to GRADE-08, GRADE-11 to GRADE-21), main 8, bin 1, total 52. The
+  removed ids appear only in the removal notes.
+  - **Settled in review:** it matches the views I gave on the four questions.
+  - **Coverage:** every plan section 4 row and every cli.md 5 row (except
+  report, which is #44) still has cases after the removals.
+
+  Optional nit, not required: the heading "Shared setup (all four files)" now
+  overstates it. BIN-01 uses none of that setup (no temp folder, no `HOME`
+  stub). It could say "(args, grade and main test files)".
+
+⏺ Bash(grep -n "Shared setup" .feature/43/test-cases.md && sed -i '' 's/Shared
+      setup (all four files)/Shared setup (args, grade and main test files)/'
+      .feature/43/test…)
+  ⎿  7:## Shared setup (all four files)
+     7:## Shared setup (args, grade and main test files)
+
+⏺ Agent "Review test case list 43" finished · 26s
+
+⏺ Answered Claude's questions:
+  ⎿  · Do you approve the #43 test case list 
+     (/Users/lyk/skill-scope/.feature/43/test-cases.md, 52 cases: args 24, grade
+     19, main 8, bin 1)? The re-review came back clean. If you approve, a new 
+     test-writer writes the failing tests and a stub, they get reviewed, and 
+     then the test(cli) commit is made. → Approve (Recommended)
+
+⏺ test-writer(Write failing tests and stub 43)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The test case list is approved. A new test-writer is now on step 6, writing:
+
+  - the packages/cli package files and the root skill-scope script
+  - the final bin.ts
+  - stubs for main.ts, args.ts and grade.ts that throw "not implemented"
+  - the four test files, one test per approved case id
+
+  It also runs pnpm install to update the lockfile, without adding any outside
+  dependency. It will check that every new test fails because of the stubs and
+  not for some other reason, and that the other packages' tests still pass.
+
+  CLAUDE.md and docs/ stay untouched until the implementation step. When the
+  tests are written, a separate reviewer checks them, and then I make the
+  test(cli) commit.
+
+✻ Brewed for 21s · done 11:46 AM
+
+› Message from test-writer
+  Step 6 for #43 is done and the run is red. I wrote one test for each of the 52
+  approved case ids, which expands to 114 tests through it.each, plus stubs
+  that throw `not implemented`. All 114 new tests fail, and each failure comes
+  from the stubs. The 456 existing tests in the other packages still pass.
+  Nothing is committed, and CLAUDE.md and docs/ are untouched.
+
+  **Checks**
+  - `pnpm typecheck` passes in all packages, including `packages/cli`.
+  - `pnpm lint` passes.
+  - `pnpm format:check` passes. I ran `prettier --write` only on `packages/cli`
+  and the root `package.json`.
+  - `pnpm exec vitest run packages/cli`: 4 test files, 114 failed, 0 passed.
+  - `pnpm test:unit` fails only on the 114 new tests. Vitest prints no coverage
+  threshold result because tests failed, so the 70% coverage check could not be
+  measured at this step.
+
+  **Files written**
+  - `/Users/lyk/skill-scope/packages/cli/package.json`: as in plan section 2,
+  with the four `workspace:*` dependencies and the typecheck script.
+  - `/Users/lyk/skill-scope/packages/cli/tsconfig.json`: a copy of the store
+  package's.
+  - `/Users/lyk/skill-scope/packages/cli/src/bin.ts`: the final file from cli.md
+  3.
+  - `/Users/lyk/skill-scope/packages/cli/src/args.ts`: stub. It has `GradeArgs`,
+  `ParsedArgs`, `USAGE` set to `''` as a placeholder, and `parseCliArgs`, which
+  throws.
+  - `/Users/lyk/skill-scope/packages/cli/src/main.ts`: stub. It has `CliIo` with
+  `steps`, and `async main`, which throws, so its promise rejects.
+  - `/Users/lyk/skill-scope/packages/cli/src/grade.ts`: stub.
+  `runGradeCommand(options, storage, io)` throws.
+  - Tests: `/Users/lyk/skill-scope/packages/cli/src/args.test.ts`,
+  `grade.test.ts`, `main.test.ts` and `bin.test.ts` in the same folder.
+  - `/Users/lyk/skill-scope/package.json`: the `skill-scope` script, exactly as
+  in the plan, placed after `benchmark`.
+  - `/Users/lyk/skill-scope/pnpm-lock.yaml`: `pnpm install` added the
+  `packages/cli` workspace importer and no external dependencies.
+
+  **Test ids and counts**
+
+  | File | Case ids | Tests |
+  | ---- | -------- | ----- |
+  | `args.test.ts` | ARGS-01, ARGS-02, ARGS-05 to ARGS-26 (24) | 77 |
+  | `grade.test.ts` | GRADE-01 to GRADE-08, GRADE-11 to GRADE-21 (19) | 28 |
+  | `main.test.ts` | MAIN-01 to MAIN-08 (8) | 8 |
+  | `bin.test.ts` | BIN-01 (1) | 1 |
+
+  **Why each test fails**
+  - **`Error: not implemented`, thrown by the stub (103 tests):**
+    - ARGS-01, ARGS-02, ARGS-05 to ARGS-09 and ARGS-11 to ARGS-26.
+    - All GRADE tests. GRADE-18 and GRADE-19 also fail this way, because `main`
+  rejects before any assertion.
+  - **`promise rejected "Error: not implemented" instead of resolving` (8
+  tests):** MAIN-01 to MAIN-08, at `await expect(main(...)).resolves.toBe(...)`.
+  - **ARGS-10:** `expected false to be true` on `USAGE.endsWith('\n')`, because
+  the placeholder `USAGE` is `''`.
+  - **BIN-01:** `expected 1 to be +0` on the exit code. The child process
+  crashes with `Error: not implemented` from `main.ts:14`; I confirmed this by
+  running `pnpm skill-scope --help` by hand.
+    - With `USAGE = ''`, the `toContain(USAGE)` check would pass on its own, so
+  BIN-01 relies on the exit-code assertion to stay red. Once `USAGE` holds real
+  text, that check becomes meaningful.
+
+  No test passes, and none fails because of an import, syntax, helper or setup
+  problem.
+
+  **Decisions I made where the case list was open**
+  - **Helpers live inside each test file.** I did not add a shared helper
+  module, because one would count as package source under coverage. As a result,
+  `main.test.ts` repeats a small version of the fakes from `grade.test.ts`.
+  - **`--db` placement in ARGS-20 to ARGS-26.** The `withDb` helper puts `--db
+  <temp>/x.db` right after `grade`. That way a later `--db=` in ARGS-26 still
+  wins, since `parseArgs` keeps the last value. ARGS-25 passes its own `--db`,
+  and ARGS-19 has no `--db` because those inputs never reach the value checks.
+  - **The `main.test.ts` mock.** `vi.mock('@skill-scope/store', importOriginal)`
+  wraps `openSqliteStorage` and records `acquire`, `release` and `close` calls.
+    - `save` is recorded only when a test sets a save fault (MAIN-04), and
+  MAIN-04 filters it out before checking the order.
+    - Helper stores come from `vi.importActual` at the top level, so they are
+  never recorded or made to throw.
+    - The wrapper for a failing `release` or `close` calls the real method first
+  and then throws.
+    - The stub `main.ts` does not import the store package yet, so the mock has
+  no effect during the red run. It takes effect once the implementation imports
+  `openSqliteStorage`.
+  - **GRADE-21 null guard.** I wrote `exited ?? 0` when inserting the stale pid,
+  after checking with `expect` that the pid is defined and is not
+  `process.pid`. The `?? 0` is only there to satisfy the types.
+
+  Everything in the case list was implemented as written. I checked the inputs
+  that depend on Node 22.18 `parseArgs` against the real function, and they give
+  the codes the plan maps:
+  - `--model` with no value, `--model --days 3`, `--days -1` and `--help=x` all
+  give `ERR_PARSE_ARGS_INVALID_OPTION_VALUE`.
+  - `-m` and `--help --bogus` give `ERR_PARSE_ARGS_UNKNOWN_OPTION`.
+  - A positional argument gives `ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL`.
+  - `--days=-1` and `--db=` parse without error, so they reach the value checks.
+
+⏺ reviewer(Review test files for 43)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+⏺ Agent "Write failing tests and stub 43" finished · 6m 54s
+
+⏺ Step 6 is done and the tests are red. The 52 approved case ids became 114
+  tests, and all 114 fail because of the "not implemented" stubs, not for any
+  other reason. The 456 tests in the other packages still pass. Typecheck, lint
+  and format all pass. Coverage can't be measured yet, because Vitest skips the
+  threshold check when tests fail.
+
+  Choices the test-writer made where the case list left room:
+
+  - Helpers: each test file has its own, with no shared helper module. A shared
+    module would count as package source under coverage, so main.test.ts repeats
+    a few small fakes from grade.test.ts.
+  - The bin.ts test: it stays red only because of the exit code. With the
+    placeholder empty usage text, its "usage appears in the output" check passes
+    for now. That check means something once the real usage text is written.
+  - The store mock in main.test.ts: it does nothing yet, because the stub
+    doesn't import the store. It starts recording calls once the implementation
+    does.
+
+  A separate reviewer is now checking the test files (step 7). Once that comes
+  back clean, I'll make the test(cli) commit.
+
+✻ Cogitated for 13s · done 11:53 AM
+
+› Message from reviewer
+  Step 7 test review for #43. The tests are clean: no blocker or should-fix
+  findings, two nits. One thing is not about the tests: my review run left a
+  stray folder in the repo, and you need to remove it before committing (see the
+  warning at the end).
+
+  **Checks run**
+  - `pnpm exec vitest run packages/cli`: 114 tests fail across the 4 files, all
+  for the right reason.
+    - 104 fail with `Error: not implemented` from the stubs.
+    - MAIN-01 to MAIN-08 fail with "promise rejected 'not implemented' instead
+  of resolving".
+    - ARGS-10 fails because `USAGE` is `''` and does not end with `\n`.
+    - BIN-01 gets exit 1: `pnpm skill-scope --help` reaches `bin.ts`, which hits
+  the stub's throw. I ran it by hand and the root script path works.
+    - No test fails on an import, syntax or helper error.
+  - Other packages: 17 files and 456 tests pass (`--exclude 'packages/cli/**'`).
+  - `pnpm typecheck` passes, including `packages/cli`, and `pnpm lint` is clean.
+  - `pnpm format:check` is clean for the work under review. Its only failure is
+  the stray file from my run.
+
+  **Case coverage**
+  All 52 ids are present: ARGS 24, GRADE 19, MAIN 8, BIN 1. Each asserts what
+  `test-cases.md` says, and there are no extra tests. The table rows match the
+  list: ARGS-22 has 12 values, ARGS-23 has 6 and ARGS-24 has 12.
+
+  I ran Node 22.18's `parseArgs` on the inputs:
+  - Every ARGS-19 row gives `ERR_PARSE_ARGS_INVALID_OPTION_VALUE`.
+  - `-m` and `--help --bogus` give `UNKNOWN_OPTION`, and a positional gives
+  `UNEXPECTED_POSITIONAL`.
+  - `--model ''` and `--db ''` parse to `''`, so ARGS-21 and ARGS-25 reach the
+  value checks.
+  - `--days=0 --help` gives help.
+
+  **The points you asked about**
+  - **`vi.mock` in `main.test.ts`:** it wraps the real `openSqliteStorage`.
+  Helper stores use the `vi.importActual` copy (`openReal`), so they are never
+  recorded. `mainCalls()` asserts `control.opened === 1`, so the test checks
+  itself: if the mock did not reach `main.ts`, the MAIN cases would fail instead
+  of passing by mistake. The MAIN-05 holder and the `expectLockFree` stores are
+  not counted. MAIN-05 and GRADE-20 run in one process, so they would catch a
+  release on the refusal path: `releaseGradingLock` deletes by `process.pid`,
+  which would also free the holder's lock.
+  - **BIN-01:** it checks `stdout` contains `USAGE`. That is trivially true
+  while `USAGE` is `''`, but ARGS-10 forces it non-empty, so it becomes a real
+  check once filled in. It also checks exit 0 and no `ExperimentalWarning`. That
+  last check means something because `main.ts` loads `node:sqlite` through the
+  store even for `--help`.
+  - **Stale pid (GRADE-21):** it uses the pid of a `spawnSync` child that has
+  exited and been reaped (`ESRCH`). It is guarded as defined and not
+  `process.pid`, the same as the store test. Pid reuse is the only remaining
+  risk and it is negligible.
+  - **Fake `listSessions`:** it returns real temp `.jsonl` files with mtimes set
+  by `utimes` against `NOW = 2020-06-01`, passed as `steps.now`. A run that
+  dropped `now` would select nothing.
+  - **Isolation:** HOME is stubbed to a temp folder in the args, grade and main
+  tests, and `os.homedir()` follows it on POSIX. Every grade run passes `--db`
+  under the temp folder. Extra stores are closed in `afterEach` or inline, and
+  temp roots are removed.
+  - **Linux CI:** EISDIR comes from `openSync(dir, 'a')` on both Linux and
+  macOS. Paths are compared as given, not resolved, so the macOS `/private`
+  prefix does not matter. CI puts `pnpm` on `PATH` through `pnpm/action-setup`.
+  - **Conventions:** imports use `.ts` and `import type`, dependencies are
+  `workspace:*`, and the glossary terms are used.
+  - **Package files:** the stubs have the planned signatures, and `bin.ts` is
+  exactly cli.md 3. `package.json` and `tsconfig.json` match the plan. The root
+  script sits after `benchmark`, and the lockfile only adds the `packages/cli`
+  importer.
+
+  **Findings**
+  1. **nit**, `/Users/lyk/skill-scope/packages/cli/src/bin.test.ts:13`:
+  `execFile` has no timeout of its own. If `pnpm` hangs, the 30 s test timeout
+  fails the test but the child keeps running. Fix: pass `{ cwd: REPO_ROOT,
+  timeout: 25_000 }`, so the child is killed and the test fails on a non-zero
+  code.
+  2. **nit**, `/Users/lyk/skill-scope/packages/cli/src/grade.test.ts:305-307`:
+  the GRADE-05 seed store is opened with `openSqliteStorage` and closed inline.
+  If `save` threw, the handle would leak. Fix: use the `open(dbPath)` helper so
+  `afterEach` closes it.
+
+  **Warning: stray folder from my review**
+  An early `vitest --reporter=json` run of mine wrote
+  `/Users/lyk/skill-scope/.vitest/json/output.json` (untracked, not
+  git-ignored). This is the file that makes `pnpm format:check` fail. I tried to
+  remove it but permission was denied. Please delete
+  `/Users/lyk/skill-scope/.vitest/` and do not stage it. Nothing else in the
+  working tree was changed.
+  ⎿  Resuming agent ab6dd30
+
+⏺ Agent "Review test files for 43" finished · 3m 42s
+
+⏺ The test review came back clean: all 52 case ids are there, and the 114 tests
+  fail for the right reason. The test-writer is fixing the two nits the reviewer
+  raised:
+
+  - In the bin.ts test, the spawned pnpm gets its own timeout, so a hung run is
+    killed rather than left running.
+  - One test in grade.test.ts opens its store with the shared helper, so it's
+    closed even if saving fails.
+
+  There's one thing I need you to handle. The reviewer's test run left an
+  untracked folder, /Users/lyk/skill-scope/.vitest/, holding a JSON report.
+  Because of it, pnpm format:check fails. The reviewer tried to delete it but
+  was denied permission and asked me to delete it instead. I haven't, because
+  doing something a subagent was refused would get around your permission rules.
+  You can delete it yourself with ! rm -rf /Users/lyk/skill-scope/.vitest, or
+  tell me to.
+
+  Either way, I stage files by name, so the folder won't go into the test(cli)
+  commit. I'll make that commit once the fixes are in.
+
+✻ Cogitated for 9s · done 11:56 AM
+
+› Message from test-writer
+  I applied both nits, and the run is still red for the right reason: all 114
+  tests in `packages/cli` fail and none pass. Nothing is committed, and I did
+  not touch `.vitest/`.
+
+  1. `/Users/lyk/skill-scope/packages/cli/src/bin.test.ts`: `execFile` now gets
+  `{ cwd: REPO_ROOT, timeout: 25_000 }`.
+  2. `/Users/lyk/skill-scope/packages/cli/src/grade.test.ts`: GRADE-05 opens its
+  seed store with `open(dbPath)`, so `afterEach` closes it. The test still
+  calls `seed.close()` before `main` runs. A second close in `afterEach` is
+  caught there.
+
+  **Checks:**
+  - `pnpm typecheck` and `pnpm lint` pass.
+  - `prettier --check packages/cli` passes.
+  - `pnpm exec vitest run packages/cli` fails all 114 tests:
+    - 104 with `Error: not implemented`. My first report said 103, which was a
+  counting slip; the total was 114 then too.
+    - 8 MAIN tests with "promise rejected 'Error: not implemented' instead of
+  resolving".
+    - ARGS-10 on `USAGE.endsWith('\n')`, because the placeholder `USAGE` is
+  empty.
+    - BIN-01 with exit code 1, because the child process hits the
+  not-implemented error.
+
+⏺ Commit test(cli) now.
+
+⏺ Bash(git status --short && git add package.json pnpm-lock.yaml
+      packages/cli/package.json packages/cli/tsconfig.json
+      packages/cli/src/bin.ts packages/cli/src/args.ts…)
+  ⎿   M package.json
+      M pnpm-lock.yaml
+     ?? .vitest/
+     … +15 lines (ctrl+o to expand)
+
+⏺ Agent "Write failing tests and stub 43" finished · 45s
+
+⏺ Bash(git commit -q -F - <<'EOF'
+      test(cli): grade command tests and stub (#43)…)
+  ⎿  2c49d43 test(cli): grade command tests and stub (#43)
+
+⏺ implementer(Implement grade command 43)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I committed the failing tests and stubs as 2c49d43 test(cli): grade command 
+  tests and stub (#43). I staged the 12 files by name, so .vitest/ was left out.
+  All 114 tests are still red for the right reason.
+
+  Step 8 has started: a new implementer is writing args.ts, main.ts and grade.ts
+  so the tests pass. It is also making the doc changes from the plan in
+  CLAUDE.md and docs/tech/cli.md. It can't change any test; if it thinks one is
+  wrong, it reports that instead.
+
+  When the implementer is done, a separate code reviewer and a security reviewer
+  check the change, and every Definition of Done check has to pass before the
+  feat(cli) commit. pnpm format:check will keep failing on
+  /Users/lyk/skill-scope/.vitest/ until you delete it (! rm -rf 
+  /Users/lyk/skill-scope/.vitest).
+
+  This change doesn't touch the Session Reader or the Grader, so it can't alter
+  Evaluation Results. You don't need to decide about pnpm benchmark.
+
+✻ Baked for 20s · done 11:58 AM
+
+› Message from implementer
+  I implemented the grade command and made the doc changes from plan section 6.
+  All five Definition of Done checks pass, and all 114 tests in packages/cli
+  pass. No test was changed and I found no wrong test. Nothing was committed.
+
+  **Files changed**
+  - /Users/lyk/skill-scope/packages/cli/src/args.ts: `parseCliArgs` and `USAGE`,
+  following plan 3.1.
+    - Strict `parseArgs` errors are mapped by `code` to fixed problem texts; the
+  error message is never used.
+    - Help is checked after strict parsing and before the value checks.
+    - Integers must match `/^\d+$/`, be safe integers and meet the minimum.
+    - The default db is `defaultStorePath()`.
+    - `USAGE` is the text from the plan and has no `report` line.
+  - /Users/lyk/skill-scope/packages/cli/src/main.ts: `main` and the private
+  `errorCode`.
+    - `errorCode` uses `error.code`, then `error.cause.code`, then `unknown`.
+    - Help exits 0 and usage errors exit 2, with nothing opened.
+    - For `grade`, the store is opened inside an outer try. An inner
+  `try/finally` always calls `storage.close()`, and the outer catch prints only
+  `skill-scope: grade failed (<code>)` and returns 1, so `main` never throws.
+  - /Users/lyk/skill-scope/packages/cli/src/grade.ts: `runGradeCommand`, plus
+  the private `formatSummary` and `formatWarnings`.
+    - A refused lock prints the fixed message and returns 3, with no step called
+  and no release.
+    - Otherwise `runGrading` runs inside `try { … } finally {
+  storage.releaseGradingLock(); }`, so the lock is released before `main` closes
+  the store.
+    - stdout gets one write and stderr gets one write, only when there are
+  warnings.
+    - It returns 1 when any Session failed, else 0.
+  - /Users/lyk/skill-scope/CLAUDE.md:
+    - `packages/cli` added to the intro package list.
+    - A CLI bullet added under Tech stack, Current, and Planned is now
+  "Packages: daemon".
+    - The two `pnpm skill-scope` lines (grade, --help) added to Commands after
+  `pnpm fixtures-db`.
+  - /Users/lyk/skill-scope/docs/tech/cli.md: sections 1.2, 1.3, 1.4 (example
+  warning is now `- cannot read project folder: EACCES`), 1.6, 1.7, 1.8, 4.1,
+  4.2, 5 and Open Questions, as in plan 6.2. I only replaced text and did not
+  reformat anything.
+
+  **Check results**
+  - `pnpm format:check`: "All matched files use Prettier code style!", exit 0.
+  - `pnpm lint`: clean.
+  - `pnpm typecheck`: every package Done, including packages/cli.
+  - `pnpm test:unit`: 21 files and 570 tests passed.
+    - Coverage overall: statements 91.49%, branches 87.71%, functions 92.62%,
+  lines 92.21%.
+    - In cli/src, `bin.ts` shows 0% because the spawned process isn't counted,
+  which the scope accepts.
+    - In cli/src, `args.ts` line 71 has one uncovered branch: the `'invalid
+  arguments'` fallback for any other `parseArgs` error.
+  - `pnpm audit --audit-level high`: 1 low and 2 moderate, no high or critical,
+  so it passes.
+  - **`.vitest/`:** the folder no longer exists, and `git status` no longer
+  lists it. I did not delete it. Since it was gone, it could not cause a
+  format:check failure.
+
+  **Security checklist**
+  - The CLI adds no upload path, no SQL (all storage goes through the store
+  package) and no shell use.
+  - Output is only counts, Session ids, paths, fixed reasons and error codes.
+  GRADE-15 and the ARGS marker tests confirm that no Session content, model
+  output, error message or given argument value is printed.
+
+  **Choices the plan left open**
+  - In the cli.md 1.3 usage block I marked the report line as `skill-scope
+  report [--db <path>]   # (#44)`. It is a comment inside the text block.
+  - If a `parseArgs` error code isn't in the map, the problem text is `invalid
+  arguments`.
+
+  **Differences from the plan:** none.
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ reviewer (Code review for issue 43)
+   └ security-reviewer (Security review for issue 43)
+
+⏺ Agent "Implement grade command 43" finished · 2m 15s
+
+⏺ The implementation is in, and all 570 tests pass, including the 114 new ones.
+
+  ┌───────────────────────────┬─────────────────────────────────────────────┐
+  │           Check           │                   Result                    │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ pnpm format:check         │ passes                                      │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ pnpm lint                 │ passes                                      │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ pnpm typecheck            │ passes                                      │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ pnpm test:unit            │ passes: lines 92.2%, branches 87.7%         │
+  │                           │ (minimum 70%)                               │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ pnpm audit --audit-level  │ passes: 1 low and 2 moderate, nothing high  │
+  │ high                      │ or critical                                 │
+  └───────────────────────────┴─────────────────────────────────────────────┘
+
+  - Tests: no test was changed.
+  - Docs: CLAUDE.md now lists packages/cli under Current and adds the two pnpm 
+    skill-scope commands. docs/tech/cli.md is updated in the sections the plan
+    named.
+  - Coverage gaps: bin.ts shows 0%, because code in the spawned process isn't
+    counted, which we accepted. One branch in args.ts is also uncovered: an
+    invalid arguments fallback for parser errors the plan doesn't name.
+  - .vitest/: the folder is gone. The implementer says it didn't delete it, so I
+    take it you did.
+
+  A separate code reviewer and a security reviewer are now checking the change.
+  The code reviewer will also say whether that uncovered fallback should stay.
+  The feat(cli) commit comes once both reviews are clean.
+
+✻ Brewed for 19s · done 12:01 PM
+
+› Message from security-reviewer
+  Security review for #43, `skill-scope grade` on feat/43-grade-command. I made
+  no edits.
+
+  Verdict: clean. There are no blockers and no should-fix findings, only two
+  nits, both optional.
+
+  Scope reviewed:
+  - Uncommitted: `packages/cli/src/args.ts`, `main.ts`, `grade.ts`, `CLAUDE.md`,
+  `docs/tech/cli.md`.
+  - Committed since 0742af8: `packages/cli/package.json`, `tsconfig.json`,
+  `src/bin.ts`, `src/bin.test.ts`, the root `package.json` script and
+  `pnpm-lock.yaml`.
+  - Context only: `packages/core/src/run-grading.ts`,
+  `packages/store/src/sqlite-storage.ts`,
+  `packages/session-reader/src/claude-code.ts` (`listClaudeCodeSessions`) and
+  `packages/core/src/select-sessions.ts`.
+
+  ## Checklist (`docs/dev/security.md`)
+
+  1. **No code path uploads raw Session content, code, tokens or model keys.**
+  Reviewed. Nothing in the CLI touches the network. Its only imports are
+  `node:util`, `@skill-scope/core` and `@skill-scope/store`. The only model call
+  is the existing local `grade` inside `runGrading`, which uses the user's own
+  model key.
+  2. **Server queries are scoped by team; new endpoints check authorization.**
+  Not applicable: there is no server or endpoint.
+  3. **All SQL is parameterized; no shell string interpolation of external
+  input.** Reviewed.
+     - The CLI adds no SQL, and the store's statements are all prepared with `?`
+  parameters.
+     - `bin.test.ts` calls `execFile('pnpm', ['skill-scope', '--help'], { cwd:
+  REPO_ROOT })`. It uses no shell, and the arguments and `cwd` are fixed (`cwd`
+  comes from `import.meta.url`). There is no injection surface. The child
+  inherits the environment but only prints the usage.
+     - The root script `node --disable-warning=ExperimentalWarning
+  packages/cli/src/bin.ts` is a fixed string, and pnpm passes the user's
+  arguments after it as argv.
+  4. **No secrets or Session content in logs, errors, tests or fixtures.**
+  Reviewed against the "Never printed" rule in `docs/tech/cli.md` 1.6.
+     - Usage errors (`args.ts`): each problem is fixed text. `parseArgs` errors
+  are mapped by their `code` through `PARSE_PROBLEMS`, and the error message
+  (which echoes the given text) is never used. An unknown command is not echoed,
+  and no option value appears in any problem.
+     - Fatal errors (`main.ts` `errorCode`): only the string `code`, or the
+  `cause`'s `code`, or `unknown` is printed, never the message. The
+  `listClaudeCodeSessions` rejection carries the projects path in its message,
+  which is not printed; only `cause.code` (e.g. EACCES) is.
+     - The lock-held message is fixed and names no pid or path.
+     - The summary (`grade.ts` `formatSummary`) prints only counts, Session ids
+  and the fixed reasons `read_failed` / `grade_failed`. `runGrading` swallows
+  read and grade errors, so no model output or error text reaches it.
+     - Warnings (`formatWarnings`) print only a local path and a fixed reason.
+  Listing reasons are `cannot read project folder: <code>`; selection reasons
+  are `cannot read last-modified time (<code>)`. Neither holds Session content.
+     - No environment values or model keys are read or printed by the CLI.
+  5. **New or bumped dependencies are pinned, two weeks old, `pnpm audit`
+  clean.** Reviewed.
+     - The lockfile diff adds only workspace links (`@skill-scope/core`,
+  `grader`, `session-reader`, `store`) and no external packages.
+     - `pnpm audit --audit-level high` exits 0: 3 vulnerabilities, 1 low and 2
+  moderate, none high or critical. These are not from this change.
+
+  ## OWASP points from the brief
+
+  - **A04 / db path and file modes.** `openSqliteStorage` creates the parent
+  folder with 0700 and the file with 0600, then `chmod`s it to 0600. Empty
+  `--db` is rejected. The default path is `~/.skill-scope/skill-scope.db`. A
+  usage error returns before any open, so no file is created. See nit 2 for a
+  pre-existing edge case.
+  - **A10 / fails safe.**
+    - If `acquireGradingLock` returns false, the command exits 3 before calling
+  any step.
+    - Once the lock is taken, `try/finally` releases it after success, failed
+  Sessions or a throw.
+    - The `try/finally` in `main` closes the store, including when
+  `acquireGradingLock` itself throws (e.g. SQLITE_BUSY). The outer `catch` means
+  `main` never throws.
+    - `bin.ts` sets `process.exitCode` instead of calling `process.exit`.
+    - On Ctrl+C the `finally` does not run, so the lock row keeps a dead pid.
+  The next run takes it over through `isAlive` (ESRCH), so this is acceptable.
+  - **A05 / prompt injection.** Session content still flows only into the
+  Grader. The CLI adds no tool calls or uploads driven by it.
+
+  ## Findings
+
+  1. **nit:** `packages/cli/src/grade.ts:33` (warning paths) and `:25`
+  (`f.sessionId`). Checklist item 4 (output hygiene).
+     - Problem: Session ids and paths come from local file and folder names
+  (`basename(path, '.jsonl')`; `listClaudeCodeSessions` accepts any `*.jsonl`,
+  not only UUIDs) and are written to the terminal unescaped. A file name with
+  control characters or ANSI escapes could change what the terminal shows.
+  Exploiting this needs local write access to `~/.claude/projects`, so the risk
+  is low. The doc deliberately prints paths and ids (1.4).
+     - Fix (optional): strip C0/C1 control characters before printing, e.g.
+  `s.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')`, or note the choice in
+  `docs/tech/cli.md` 1.4.
+  2. **nit, from #42 rather than this change:**
+  `packages/store/src/sqlite-storage.ts:33-37`, reached through `--db`.
+  Checklist item: file modes.
+     - Problem: `chmodSync(path, 0o600)` runs before SQLite checks that the file
+  is a database. `--db ~/somefile` (or a symlink to one) would set that file to
+  0600 and then fail with `ERR_SQLITE_ERROR`. This is the user's own choice on
+  their own files, so there is no privilege boundary.
+     - Fix (optional, its own store issue): `chmod` only a file that `openSync`
+  just created (`'wx'` first, falling back to an existing file without chmod),
+  or `chmod` after `db.exec(SCHEMA)` succeeds.
+
+  Not a security issue, outside this review's scope: `@skill-scope/grader` and
+  `@skill-scope/session-reader` are runtime `dependencies` of `packages/cli`
+  although the doc says they are only for test types
+  (`packages/cli/package.json`).
+
+⏺ The security review is clean: no blockers or should-fix items. Every checklist
+  item was checked:
+
+  - No upload path: the CLI adds no network code at all.
+  - Nothing sensitive is printed: output is only counts, Session ids, local
+    paths, fixed reasons and error codes. No Session content, model output,
+    error message or argument value gets through.
+  - No injection: the CLI adds no SQL, and the spawn in the bin.ts test uses
+    fixed arguments with no shell.
+  - Dependencies: the lockfile adds only workspace links, nothing external.
+  - Fails safe: the lock is released and the store closed on every path,
+    including when the lock check itself throws.
+
+  It raised two optional nits:
+
+  1. Control characters in file names: a Session file name holding terminal
+     escape codes would print as is. Exploiting that needs write access to
+     ~/.claude/projects, so the risk is low. I'd leave it out of #43 (YAGNI) and
+     mention it in the PR.
+  2. --db pointing at a file that isn't a database: this comes from #42, not
+     this change. The store sets that file to owner-only before checking it,
+     then fails. It only affects the user's own files, so I'd suggest a separate
+     store issue if you want it fixed.
+
+  It also noted that @skill-scope/grader and @skill-scope/session-reader are
+  runtime dependencies of the CLI even though only the tests use them. That
+  matches your decision, and the store package lists grader the same way.
+
+  I'm still waiting on the code reviewer.
+
+✻ Brewed for 7s · done 12:02 PM
+
+⏺ Agent "Security review for issue 43" finished · 54s
+
+› Message from reviewer
+  Step 8 code review of #43 (uncommitted diff on top of 2c49d43). The
+  implementation is clean: no blockers and no should-fix findings, only two
+  optional nits.
+
+  **Checks**
+  - `pnpm format:check`, `pnpm lint` and `pnpm typecheck` pass.
+  - `pnpm test:unit` passes: 21 files, 570 tests. Overall coverage is 91.49%
+  statements and 87.71% branches. `cli/src` is at 96.77 / 98.55 / 84.61 / 95.89;
+  the functions figure is low only because `bin.ts` runs as a spawned child,
+  which the scope accepted.
+  - `git diff 2c49d43 -- '*.test.ts'` is empty, so the tests were not changed.
+  - The working tree only touches `CLAUDE.md`, `docs/tech/cli.md` and
+  `packages/cli/src/{args,main,grade}.ts`. In `docs/`, only `cli.md` changed,
+  and only on the lines plan section 6.2 names; nothing was reformatted.
+
+  **Correctness against the plan and cli.md**
+  - **`args.ts`:** command handling follows rules 1 to 3 in plan 3.1.
+    - `parseArgs` runs with strict mode, no positionals and only the short
+  option `-h`.
+    - Error codes map to fixed problems, and the error message is never used.
+    - The help check comes after `parseArgs`, so Decision 4 holds.
+    - Value checks run in the planned order, with `/^\d+$/`, a safe-integer
+  check and the minimums 1 / 0 / 1.
+    - Empty `--model` and empty `--db` are rejected. Defaults are 7 / 30 / 20
+  and `defaultStorePath()`.
+    - No given value is echoed.
+  - **`main.ts`:**
+    - Help gives stdout and exit 0. A usage error gives `skill-scope:
+  <problem>\n` plus `USAGE` on stderr and exit 2, before anything is opened.
+    - `openSqliteStorage` sits inside the outer `try`, so a store that cannot be
+  opened gives exit 1. The inner `finally` always calls `close()`, and the
+  outer `catch` also catches a throw from `close()` or from the lock release, so
+  `main` never throws.
+    - `errorCode` checks the error's string `code`, then the string `code` of
+  its `cause` (when `cause` is an object), then falls back to `unknown`. The
+  message is never printed.
+  - **`grade.ts`:**
+    - When the lock is refused it prints the fixed stderr line and returns 3,
+  without calling a step or releasing anything.
+    - Once the lock is taken, everything runs in a `try`/`finally` that releases
+  the lock. That `finally` sits inside `main`'s `finally` that calls `close()`,
+  so the lock is released before the store is closed.
+    - `runGrading` gets the model, the three limits, the storage and
+  `...io.steps`.
+    - Output matches cli.md 1.4. Saying `Saved 0 Sessions.`, the singular for 1,
+  the graded/skipped counts, the `Failed` lines and the `Warnings (W):` block
+  all match. A warning prints `- path: reason` when it has a path and `- reason`
+  otherwise.
+    - It returns 1 when any Session failed, else 0.
+    - Only ids, paths, fixed reasons and counts are printed: no Session content,
+  model output or error messages.
+  - **Docs:** `CLAUDE.md` matches 6.1 word for word. `cli.md` covers every
+  bullet in 6.2:
+    - 1.2, 1.3, 1.4, 1.6, 1.7 and 1.8
+    - 4.1 and 4.2
+    - the bin row and the `cause` text in section 5, and the `report` row marked
+  (#44)
+    - Open Questions
+
+    Glossary terms are used correctly (Session, Grader, grading run).
+
+  **About the uncovered `'invalid arguments'` fallback (`args.ts:71`)**
+  This is the only uncovered branch. With the fixed options and a `string[]`
+  argument, `parseArgs` cannot throw any other code, so the fallback cannot be
+  reached in practice. It is still worth keeping:
+  - `noUncheckedIndexedAccess` makes `PARSE_PROBLEMS[code]` a `string |
+  undefined`, so the code needs some fallback to type-check anyway.
+  - It keeps the "never throws" contract and is plan 3.1 rule 4.
+
+  It is one expression, not added structure, so it is not a YAGNI finding.
+
+  **Findings**
+  1. nit, `/Users/lyk/skill-scope/CLAUDE.md:54`: the new Tech stack bullet is
+  about 120 characters, while the bullets around it wrap at 100. Prettier does
+  not flag it. Fix (optional): wrap it after "run by Node" to match the other
+  bullets.
+  2. nit, `/Users/lyk/skill-scope/docs/tech/cli.md:36`: the usage block now
+  reads `skill-scope report [--db <path>]   # (#44)`, a comment inside a `text`
+  block of real usage. It is readable and matches the plan ("mark the `report`
+  usage line"). Fix (optional): leave it as it is, or move the marker into the
+  1.7 bullet that already says `report` is #44.
+
+  Relevant files:
+  - /Users/lyk/skill-scope/packages/cli/src/args.ts
+  - /Users/lyk/skill-scope/packages/cli/src/main.ts
+  - /Users/lyk/skill-scope/packages/cli/src/grade.ts
+  - /Users/lyk/skill-scope/CLAUDE.md
+  - /Users/lyk/skill-scope/docs/tech/cli.md
+
+⏺ Bash(pnpm -s format:check && pnpm -s lint && pnpm -s typecheck >/dev/null &&
+      pnpm -s test:unit 2>&1 | grep -E "Test Files|Tests |All files|ERROR" ;
+      pnpm audit --audi…)
+  ⎿  Checking formatting...
+     All matched files use Prettier code style!
+      Test Files  21 passed (21)
+     … +9 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+⏺ Agent "Code review for issue 43" finished · 2m 2s
+
+⏺ Bash(git add CLAUDE.md docs/tech/cli.md packages/cli/src/args.ts
+      packages/cli/src/grade.ts packages/cli/src/main.ts && git diff --cached
+      --stat && git commit -q -F -…)
+  ⎿   CLAUDE.md                 |  9 ++++--
+      docs/tech/cli.md          | 31 ++++++++++--------
+      packages/cli/src/args.ts  | 82 ++++++++++++++++++++++++++++++++++++++
+     … +7 lines (ctrl+o to expand)
+
+⏺ The skill-scope grade command for #43 is built and committed on
+  feat/43-grade-command; nothing is pushed yet. The code review and the security
+  review both came back with no blockers and no should-fix items, and all the
+  local checks pass.
+
+  Commits:
+  - 2c49d43 test(cli): grade command tests and stub (#43)
+  - c2312b6 feat(cli): grade command (#43)
+
+  No refactor commit, because the reviews didn't ask for one.
+
+  Checks (I re-ran them after the reviews):
+
+  ┌────────────────────────────────┬────────────────────────────────────────┐
+  │             Check              │                 Result                 │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ pnpm format:check, pnpm lint,  │ pass                                   │
+  │ pnpm typecheck                 │                                        │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ pnpm test:unit                 │ 570 tests pass, including 114 new;     │
+  │                                │ lines 92.2%, branches 87.7%            │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ pnpm audit --audit-level high  │ passes (1 low and 2 moderate, none     │
+  │                                │ from this change)                      │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ Security checklist             │ reviewed, clean                        │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ Benchmark                      │ not needed: the change can't alter     │
+  │                                │ Evaluation Results                     │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ CI                             │ runs once the branch is pushed         │
+  └────────────────────────────────┴────────────────────────────────────────┘
+
+  Optional nits I didn't apply (I'd mention them in the PR):
+  - The new Tech stack line in CLAUDE.md is about 120 characters, where the
+    lines around it wrap at 100. Prettier doesn't flag it.
+  - docs/tech/cli.md 1.3 marks the report usage line with a # (#44) comment
+    inside the usage block.
+  - A Session file name containing terminal control characters would be printed
+    as is. Exploiting that needs write access to ~/.claude/projects, so I left
+    it out (YAGNI).
+  - From #42, not this change: --db pointing at a file that isn't a database
+    sets that file to owner-only before failing. This could be its own store
+    issue.
+
+  What still needs you: push the branch and open the PR with --base 
+  feat/42-sqlite-store. Since the PR doesn't close #43 on its own until it's
+  merged to main, I'd end the body with "Closes #43". Shall I push and open it?
+
+✻ Sautéed for 38m 1s · done 12:05 PM
+
+❯ Push the branch. Before running gh pr create, show me the full PR title and   
+  body; use                                                                     
+  --base feat/42-sqlite-store, end with "Closes #43", and do not add a          
+  "Generated with Claude                                                        
+  Code" line. Mention the optional nits under Out of scope.                     
+
+⏺ Bash(git push -u origin feat/43-grade-command 2>&1 | tail -3)
+  ⎿  To https://github.com/yike2/skill-scope.git
+        0742af8..c2312b6  feat/43-grade-command -> feat/43-grade-command
+     branch 'feat/43-grade-command' set up to track 'origin/feat/43-grade-c
+     ommand'.
+⏺ Bash(cat > /private/tmp/claude-501/s/524754373610/scratchpad/pr-43.md <<'EOF'
+      ## Summary…)
+  ⎿  ok
+
+⏺ I pushed the branch: feat/43-grade-command is on origin at c2312b6. Here is
+  the PR I'd open; the body is also saved at
+  /private/tmp/claude-501/s/524754373610/scratchpad/pr-43.md.
+
+  Title: feat(cli): grade command (#43)
+
+  Command:
+  gh pr create --base feat/42-sqlite-store --head feat/43-grade-command \
+    --title "feat(cli): grade command (#43)" \
+    --body-file /private/tmp/claude-501/s/524754373610/scratchpad/pr-43.md
+
+  Body:
+
+  ## Summary
+
+  Adds `packages/cli` (`@skill-scope/cli`) with the `skill-scope grade` command,
+  following `docs/tech/cli.md`. Run it with `pnpm skill-scope grade --model
+  <name>`.
+
+  - Options: `--model` is required, and `--days` (default 7),
+  `--skip-changed-within` (default 30) and `--limit` (default 20) match the PRD.
+  `--db` defaults to `~/.skill-scope/skill-scope.db`. Numbers must be plain
+  decimal integers.
+    - A usage error prints one fixed `skill-scope: <problem>` line and the
+  usage, and exits 2 before anything is opened. The given value is never echoed.
+  - Grading: `grade` opens the SQLite store, takes the grading lock and calls
+  `runGrading` once. If another run holds the lock, it exits 3 without calling
+  anything else.
+    - It then prints the saved Sessions (graded and skipped), the failed
+  Sessions with their fixed reason, and the warnings on stderr. No Session
+  content, model output or error message is printed.
+  - Exit codes: 0 when no Session failed, 1 when a Session failed or on a fatal
+  error.
+    - A fatal error prints only an error code: the error's own `code`, or its
+  `cause.code`, or `unknown`. The `cause.code` step is needed because
+  `listClaudeCodeSessions` puts the real code in `cause`.
+  - Cleanup: the lock is released in a `finally` before the store is closed, the
+  store is always closed, and `main` never throws.
+  - `report` is #44. Until then it is handled as an unknown command (exit 2),
+  and `report.ts` is not created.
+  - Docs: `CLAUDE.md` moves `cli` to Current and adds the `pnpm skill-scope`
+  commands. `docs/tech/cli.md` is updated:
+    - It notes that `report` is #44 and adds the `cause.code` fallback.
+    - It fixes the listing-warning example, which wrongly showed a folder path.
+    - It records the resolved `bin.ts` coverage question: one test spawns `pnpm
+  skill-scope --help`.
+
+  ## Commits
+
+  - `2c49d43` test(cli): grade command tests and stub (#43)
+  - `c2312b6` feat(cli): grade command (#43)
+
+  ## Checks
+
+  - `pnpm format:check`, `pnpm lint` and `pnpm typecheck`: pass.
+  - `pnpm test:unit`: 570 tests pass, 114 of them new. Coverage: statements
+  91.49%, branches 87.71%, functions 92.62%, lines 92.21%.
+    - `bin.ts` shows 0%, because it is covered only by a spawned child process,
+  which v8 does not count. This is accepted.
+  - `pnpm audit --audit-level high`: no high or critical issues (1 low and 2
+  moderate, not from this change).
+  - Security checklist (`docs/dev/security.md`): reviewed and clean.
+    - No network path and no new external dependencies; the lockfile adds
+  workspace links only.
+    - No SQL and no shell.
+    - Nothing sensitive is printed.
+  - Benchmark: not run, because the change cannot alter Evaluation Results.
+
+  ## Out of scope
+
+  - The `report` command (#44), a spending cap, login, the daemon, upload, and
+  waiting for a held grading lock (`docs/tech/cli.md` 1.7).
+  - Optional review nits, not applied:
+    - The new Tech stack line in `CLAUDE.md` is about 120 characters, while the
+  lines around it wrap at 100. Prettier does not flag it.
+    - In `docs/tech/cli.md` 1.3, the `report` usage line is marked with a `#
+  (#44)` comment inside the usage block.
+    - Session ids and paths are printed as they are, so a Session file name with
+  terminal control characters would reach the terminal. Exploiting this needs
+  write access to `~/.claude/projects`; this was left out under YAGNI.
+    - Existing in `@skill-scope/store` since #42: when `--db` points at a file
+  that is not a database, `openSqliteStorage` sets that file to mode 0600 before
+  it fails. This could be its own store issue.
+
+  ## AI Disclosure
+
+  - Tool: Claude Code (Claude Opus 5.5)
+  - Approx. % AI-generated: ~95%
+  - Human review: the scope and design (`docs/tech/cli.md`) are the author's.
+  The author approved the plan, answered its open questions and approved the
+  test case list.
+
+  Closes #43
+
+  Two things to check before I run it:
+  - Human review line: it only lists what you did in this session. If you also
+    read or changed code by hand, tell me and I'll add it.
+  - "Closes #43": with a base of feat/42-sqlite-store, GitHub only closes #43
+    automatically once the change reaches main.
+
+  Shall I open the PR with this title and body?
+
+✻ Sautéed for 33s · done 12:07 PM
+
+❯ Two changes, then open the PR:                                                
+  1. Under Checks, after the bin.ts line, add: "One branch in args.ts is not    
+  covered: the                                                                  
+     'invalid arguments' fallback for parseArgs errors with an unexpected code. 
+  It is kept as a                                                               
+     safe default." Include the code reviewer's view on it if it gave one.      
+  2. AI Disclosure:                                                             
+     - Tool: Claude Code (Claude Opus 5.5), using the /feature skill            
+  (subagent-driven: planner,                                                    
+       test-writer, implementer, reviewer and security-reviewer).               
+     - Human review: wrote the design (docs/tech/cli.md, PR #45); approved the  
+  plan and the test                                                             
+       case list; decided to add grader and session-reader as workspace         
+  dependencies for test                                                         
+       types, to accept relative --db paths as is, to keep the strict --help    
+  rule, and to leave the                                                        
+       security nits out of #43.                                                
+
+⏺ Bash(cd /private/tmp/claude-501/s/524754373610/scratchpad && python3 - <<'EOF'
+      p='pr-43.md'…)
+  ⎿  ## Checks
+
+     - `pnpm format:check`, `pnpm lint` and `pnpm typecheck`: pass.
+     … +35 lines (ctrl+o to expand)
+  ⎿  Shell cwd was reset to /Users/lyk/skill-scope
+
+⏺ Bash(gh pr create --base feat/42-sqlite-store --head feat/43-grade-command
+      --title "feat(cli): grade command (#43)" --body-file
+      /private/tmp/claude-501/s/52475437361…)
+  ⎿  https://github.com/yike2/skill-scope/pull/52
+     hint: if you need to wait for this pull request to be reviewed, merged
+     , or closed before continuing, use this instead of polling:
+     … +11 lines (ctrl+o to expand)
+
+⏺ I opened PR #52 against feat/42-sqlite-store with both changes:
+  https://github.com/yike2/skill-scope/pull/52
+
+  - Checks section: the uncovered args.ts branch is now listed after the bin.ts
+    line. The code reviewer had a view on it, which I included: with the fixed
+    options, parseArgs can't throw any other code, so the branch can't be
+    reached in practice. It still has to be there for the type check
+    (noUncheckedIndexedAccess) and so main never throws, and as one expression
+    it isn't a YAGNI finding.
+  - AI Disclosure: it uses your wording for the tool and for human review. I
+    kept the "~95% AI-generated" line from before, since you didn't change it.
+  - No "Generated with Claude Code" line, as you asked. The body ends with
+    "Closes #43".
+
+  CI hasn't finished on the PR yet. I haven't merged it, and that needs your
+  approval. When you do merge, use a merge commit so the test → feat history
+  survives.
+
+✻ Baked for 17s · done 12:10 PM

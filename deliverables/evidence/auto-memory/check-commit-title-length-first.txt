@@ -1,0 +1,15 @@
+---
+name: check-commit-title-length-first
+description: "Measure a commit title's length (≤ 72 chars) before proposing it to the user and before git commit, never after"
+metadata:
+  node_type: memory
+  type: feedback
+  originSessionId: d93cce91-7708-419c-b1e2-9d7029444f42
+  modified: 2026-12-15T06:59:06.895Z
+---
+
+Measure every commit title (`t='…'; echo ${#t}`, limit 72) before it goes anywhere: before listing it in a plan or approval request to the user, and again right before `git commit`. Never commit first and measure afterwards.
+
+**Why:** In Skill Scope (#89) I committed a 75-character title and measured only afterwards; the user rejected it. In #84 (2026-12-15) I proposed an 80-character title for approval without measuring it, and the user had to catch it and tell me to measure every title with `echo ${#t}` before each commit.
+
+**How to apply:** When drafting titles for the user, run one command that echoes the length of each title and shorten any over 72 before showing them. Before each commit, put the title in a variable, echo `${#t}`, and only then `git commit`.

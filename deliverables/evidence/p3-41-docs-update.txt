@@ -1,0 +1,610 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ Task: issue #41 (PR #45). Update docs/tech/store.md and docs/tech/cli.md to   
+  match the latest                                                              
+  main. PRs #31-#35, #39 and #49 (issue #48) are merged, and main was just      
+  merged into this branch.                                                      
+                                                                                
+  Fix these:                                                                    
+  1. Remove or rewrite every statement that depends on an open PR ("relies on   
+  PR #39", "depends on                                                          
+     PR #35 being merged", "#42 starts after PR #34 is merged", "PRs #31 and    
+  #39 also edit                                                                 
+     CLAUDE.md", and similar). Refer to the files on main instead.              
+  2. The runner (cli.md 1.2): #48 dropped the ts-resolve hooks; relative        
+  imports now name the .ts                                                      
+     file, so Node 22.18 runs the sources directly (see the root benchmark      
+  script and the                                                                
+     import convention in CLAUDE.md, and git show 52ea0bf / git show 6269ea6).  
+  Rewrite 1.2:                                                                  
+     the root script becomes                                                    
+     node --disable-warning=ExperimentalWarning packages/cli/src/bin.ts; remove 
+  every mention of                                                              
+     ts-resolve.mjs and of the benchmark's error message. Check the engines     
+  field (>=22.18) and the                                                       
+     Node version statements. Any code snippets or module notes in both docs    
+  must follow the new                                                           
+     import convention.                                                         
+  3. Quotes (store.md 1.5): the Grader no longer checks that a quote is an      
+  exact substring of the                                                        
+     source text (see docs/tech/grader.md and packages/grader/src/validate.ts   
+  on main). Say that a                                                          
+     quote is model-written text of 1 to 1,000 characters that can hold text    
+  copied from the                                                               
+     Session, that storing it locally still satisfies "raw Sessions never leave 
+  the machine", and                                                             
+     that any later upload (Runtime connected mode) must not send quotes or     
+  model text as they are.                                                       
+  4. Report (cli.md 1.5): renderMarkdown now takes options; cannot_judge counts 
+  and the "Grader                                                               
+     failed: N" line appear only with { dev: true }. State that the CLI calls   
+  it without options.                                                           
+     Check docs/tech/report.md and packages/report on main for the exact        
+  behaviour.                                                                    
+  5. Anything else on main that contradicts the two docs (CLAUDE.md,            
+  GLOSSARY.md, docs/tech/core.md,                                               
+     packages/core). docs/dev/workflow.md was replaced by                       
+  .claude/skills/feature/SKILL.md.                                              
+                                                                                
+  Constraints: edit only docs/tech/store.md and docs/tech/cli.md. Do not        
+  commit. List anything                                                         
+  unclear as open questions. Show the plan, then stop and wait for my approval. 
+
+  Searched for 1 pattern, read 2 files (ctrl+o to expand)
+
+⏺ Bash(cat package.json && git show 52ea0bf --stat && git show 6269ea6 --stat |
+      head -20 && ls packages/*/ && grep -n "quote" -i
+      packages/grader/src/validate.ts | head…)
+  ⎿  {
+       "name": "skill-scope",
+       "private": true,
+     … +184 lines (ctrl+o to expand)
+
+⏺ Bash(git show 52ea0bf | head -60; grep -n "export function
+      renderMarkdown\|dev\|Grader failed\|cannot_judge" packages/report/src/*.ts
+      | grep -v test | head -30; grep…)
+  ⎿  commit 52ea0bf54a21431e6985328468ef5d810aa857c5
+     Author: min <min.ganzhimin@gmail.com>
+     Date:   Tue Dec 8 02:17:56 2026 +0100
+     … +115 lines (ctrl+o to expand)
+
+  Listed 1 directory (ctrl+o to expand)
+
+⏺ Bash(sed -n 36,70p packages/core/src/run-grading.ts; grep -n "export interface
+      SelectOptions" -A20 packages/core/src/select-sessions.ts; grep -n
+      "Warning\b\|interfac…)
+  ⎿  export interface GradingRun {
+       /** Newest first. */
+       saved: SavedSession[];
+     … +86 lines (ctrl+o to expand)
+
+⏺ Checking a few remaining cross-references (core's errorCode, report.md 1.6 on
+  older outputs, glossary terms).
+
+  Searched for 1 pattern, listed 1 directory (ctrl+o to expand)
+
+⏺ Bash(grep -n -i -w "transcript\|judge\|score\|reasoning" docs/tech/store.md
+      docs/tech/cli.md; grep -n "^##\|^###" docs/tech/core.md | head -20; grep
+      -n "@skill-scope…)
+  ⎿  5:## 1. Functional Definition
+     7:### 1.1 Responsibilities
+     17:### 1.2 Selection Rules
+     … +19 lines (ctrl+o to expand)
+
+⏺ Updated plan
+  ⎿  /plan to preview
+  ⎿  Rejected Claude's plan:
+     ╭─────────────────────────────────────────────────────────────────────────╮
+     │ Plan: bring docs/tech/store.md and docs/tech/cli.md up to date with     │
+     │ main (#41, PR #45)                                                      │
+     │                                                                         │
+     │ Context                                                                 │
+     │                                                                         │
+     │ PRs #31–#35, #39 and #49 (#48) are merged. The two design docs still    │
+     │ say "relies on PR #39",                                                 │
+     │ "depends on PR #35", describe the removed ts-resolve.mjs loader, say    │
+     │ quotes are exact                                                        │
+     │ substrings, and treat renderMarkdown as having no options. Goal: both   │
+     │ docs describe main as it is.                                            │
+     │ Only these two files change; nothing is committed.                      │
+     │                                                                         │
+     │ Facts checked on main:                                                  │
+     │ - Root package.json: engines.node >=22.18; "benchmark": "node           │
+     │   packages/benchmark/src/run.ts"; no ts-resolve.mjs anywhere (deleted   │
+     │   in 6269ea6). .nvmrc is 22.                                            │
+     │ - CLAUDE.md: relative imports name the .ts file (./x.ts); import type   │
+     │   for types. docs/tech/benchmark.md 1.2: Node is not checked by the     │
+     │   script; only engines covers older versions.                           │
+     │ - packages/grader/src/validate.ts + docs/tech/grader.md 1.4/1.5: a      │
+     │   quote is model-written, 1–1,000 chars, at least one non-whitespace    │
+     │   char, stored as given whether or not it is found in the source.       │
+     │ - packages/report/src/markdown.ts + docs/tech/report.md 1.6:            │
+     │   renderMarkdown(report, { dev = false } = {}); by default no           │
+     │   cannot_judge in counts, no "Grader failed: N.", no "## Grader         │
+     │   Failures" section.                                                    │
+     │ - packages/core/src/storage.ts, run-grading.ts, docs/tech/core.md:      │
+     │   StorageAdapter, runGrading, RunGradingOptions (incl. now,             │
+     │   listSessions, readSession, gradeSession), GradingRun match what       │
+     │   cli.md uses. The "error code or unknown" rule is core's               │
+     │   selection-warning rule (docs/tech/core.md 1.3), not an exported       │
+     │   errorCode.                                                            │
+     │ - No mention of docs/dev/workflow.md in either doc; no glossary-avoided │
+     │   terms ("transcript", "judge", "score", "reasoning").                  │
+     │                                                                         │
+     │ Edits to docs/tech/cli.md                                               │
+     │                                                                         │
+     │ 1. 1.2 Package and How It Is Run — rewrite:                             │
+     │    - Runner: Node itself. Node 22.18+ strips types, and relative        │
+     │      imports name the .ts file (CLAUDE.md, Coding conventions), so node │
+     │      runs bin.ts directly: no build step, no loader, no dependency.     │
+     │      Same as the root benchmark script.                                 │
+     │    - Root script: "skill-scope": "node                                  │
+     │      --disable-warning=ExperimentalWarning packages/cli/src/bin.ts".    │
+     │    - Keep the --disable-warning paragraph and its trade-off.            │
+     │    - Node version: engines in the root package.json is >=22.18 (type    │
+     │      stripping, --disable-warning, unflagged node:sqlite). The CLI does │
+     │      not check the Node version itself, as docs/tech/benchmark.md 1.2.  │
+     │    - Delete: the ts-resolve bullets, "reuses that file as it is", the   │
+     │      PR #39/#35 bullets and the benchmark error-message bullet.         │
+     │ 2. 1.5 Output of report — renderMarkdown(buildReport(await              │
+     │    storage.list())), called without options, so the default text: no    │
+     │    cannot_judge counts, no "Grader failed: N." line, no "Grader         │
+     │    Failures" section (docs/tech/report.md 1.6). The CLI has no option   │
+     │    for { dev: true }.                                                   │
+     │ 3. 1.6 — replace "the same rule as core's errorCode" with "the same     │
+     │    rule as core's selection warnings (docs/tech/core.md 1.3)".          │
+     │ 4. 1.8 Notes — rewrite without PR dependencies:                         │
+     │    - "#43 moves cli from Planned to Current in CLAUDE.md's Tech stack   │
+     │      and adds the pnpm skill-scope … commands to its Commands when it   │
+     │      creates the package."                                              │
+     │    - "grade uses runGrading from @skill-scope/core                      │
+     │      (packages/core/src/run-grading.ts) and openSqliteStorage from      │
+     │      @skill-scope/store (#42, docs/tech/store.md); report uses          │
+     │      buildReport and renderMarkdown from @skill-scope/report."          │
+     │ 5. 3. External Interface — the bin.ts "whole file" snippet gets its     │
+     │    missing import, import { main } from './main.ts';, per the new       │
+     │    convention.                                                          │
+     │ 6. 5. Test Plan, report row — add: the output holds no cannot_judge     │
+     │    count, no "Grader failed" line and no "Grader Failures" section, for │
+     │    the store with a grader_failed result.                               │
+     │                                                                         │
+     │ Edits to docs/tech/store.md                                             │
+     │                                                                         │
+     │ 1. 1.2 — replace "These docs rely on PR #39, which raises engines to    │
+     │    >=22.18" with "The root package.json requires Node >=22.18           │
+     │    (engines)."                                                          │
+     │ 2. 1.3 — the reason line: "because the stored output holds              │
+     │    model-written text that can copy text from the Session (1.5)"        │
+     │    instead of "excerpts of the user's files".                           │
+     │ 3. 1.5 What Is Stored — rewrite the list and conclusion:                │
+     │    - quotes: model-written text of 1 to 1,000 characters, meant to copy │
+     │      the wording of a Rule File instruction or of a Skill's or          │
+     │      Subagent's text. The Grader checks only the shape, not that it is  │
+     │      found in the source (docs/tech/grader.md 1.4, 1.5), so a quote can │
+     │      hold any text copied from the Session.                             │
+     │    - model-written reason, cause and suggestion text, which may echo    │
+     │      Session text;                                                      │
+     │    - the fixed failure text of grader_failed results (never Session or  │
+     │      model text, docs/tech/grader.md 1.6);                              │
+     │    - Session ids, names, Rule File paths, contentHash, Grader model,    │
+     │      prompt version, token usage.                                       │
+     │    - Storing this locally (file 0600, folder 0700) still satisfies "raw │
+     │      Sessions never leave the machine". Any later upload (Runtime       │
+     │      connected mode) must not send quotes or other model text as they   │
+     │      are; what is uploaded is the excerpts the user approved            │
+     │      (CLAUDE.md), designed in its own issue.                            │
+     │ 4. 1.7 No migrations — reference docs/tech/report.md 1.3 and 1.6 (that  │
+     │    is where outputs without quote, cause or suggestion are handled).    │
+     │ 5. 1.8 Notes — rewrite:                                                 │
+     │    - "#42 adds packages/store and moves the local store (node:sqlite)   │
+     │      from Planned to Current in CLAUDE.md's Tech stack when it creates  │
+     │      the package."                                                      │
+     │    - "The store implements StorageAdapter from                          │
+     │      packages/core/src/storage.ts (docs/tech/core.md 1.5)."             │
+     │                                                                         │
+     │ Open questions                                                          │
+     │                                                                         │
+     │ 1. Upload rule for quotes (store 1.5): is "must not send quotes or      │
+     │    model text as they are; only user-approved excerpts" the wording you │
+     │    want, or should it say quotes are never uploaded at all?             │
+     │ 2. #42–#44 in store 1.4 are issue numbers, not PRs; I plan to keep      │
+     │    them. OK?                                                            │
+     │ 3. Should the CLI expose the report's dev option (e.g. --dev)? Plan: no │
+     │    (YAGNI), the doc just states the CLI calls renderMarkdown without    │
+     │    options.                                                             │
+     │ 4. .nvmrc says 22, not 22.18. Out of scope (not one of the two docs);   │
+     │    flag only.                                                           │
+     │                                                                         │
+     │ Verification                                                            │
+     │                                                                         │
+     │ - grep -nE "PR #|ts-resolve|\.js'|substring|errorCode|benchmark needs"  │
+     │   docs/tech/store.md docs/tech/cli.md returns nothing.                  │
+     │ - git diff --stat shows only the two docs.                              │
+     │ - docs/ is excluded from Prettier/ESLint, so no formatter run; reread   │
+     │   both docs once for section-reference accuracy.                        │
+     ╰─────────────────────────────────────────────────────────────────────────╯
+
+❯ Answers: 1. Keep your wording. 2. Yes, keep the issue numbers. 3. No --dev    
+  option.                                                                       
+  4. Flag only, do not change .nvmrc.                                           
+  Proceed with the edits, run the grep in Verification, and do not commit.      
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 2 lines, removed 3 lines
+      18  ### 1.2 Package and How It Is Run
+      19 
+      20  - Package `packages/cli`, name `@skill-scope/cli`, private, lik
+          e the other packages (no build step, TypeScript source).
+      21 -- **Runner: Node itself, with the resolver hook from PR #35** (
+         -`packages/benchmark/ts-resolve.mjs`). Node 22.18 strips types f
+         -rom `.ts` files, but it does not resolve the `.js` import speci
+         -fiers that `NodeNext` requires to the `.ts` files next to them.
+         - `ts-resolve.mjs`, loaded with `node --import`, maps a relative
+         - `*.js` import that is not found to the `*.ts` file next to it 
+         -(`docs/tech/benchmark.md` 1.2 in PR #35).                      
+      22 -- The CLI reuses that file as it is: it is not moved or copied.
+         - There is one way to run TypeScript in this repo, and no new de
+         -pendency.                                                      
+      21 +- **Runner: Node itself.** Node 22.18 strips types from `.ts` f
+         +iles, and relative imports name the `.ts` file (CLAUDE.md, Codi
+         +ng conventions), so `node` runs `bin.ts` directly: no build ste
+         +p, no loader and no new dependency. The root `benchmark` script
+         + runs the same way.                                            
+      22  - A root script runs the entry file:
+      23 
+      24    ```json
+      26 -  "skill-scope": "node --disable-warning=ExperimentalWarning --
+         -import ./packages/benchmark/ts-resolve.mjs packages/cli/src/bin
+         -.ts"                                                           
+      25 +  "skill-scope": "node --disable-warning=ExperimentalWarning pa
+         +ckages/cli/src/bin.ts"                                         
+      26    ```
+      27 
+      28    The user runs `pnpm skill-scope grade --model sonnet` or `pnp
+          m skill-scope report`.
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 1 line, removed 3 lines
+      27 
+      28    The user runs `pnpm skill-scope grade --model sonnet` or `pnp
+          m skill-scope report`.
+      29  - `--disable-warning=ExperimentalWarning` hides the warning tha
+          t `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), s
+          o stderr holds only the CLI's own output. Trade-off: it hides *
+          *every** `ExperimentalWarning` in the process, including those
+          of any other experimental Node API the CLI would use. This is a
+          ccepted for Sprint 1.
+      30 -- This doc relies on PR #39, which raises `engines` to `>=22.18
+         -` (type stripping, `--disable-warning` and unflagged `node:sqli
+         -te` are all available there).                                  
+      31 -- The CLI depends on PR #35 being merged, since `ts-resolve.mjs
+         -` arrives with it.                                             
+      32 -- On a Node older than 22.18, the resolver stops with `The benc
+         -hmark needs Node 22.18 or later; found <version>.` and exit 1. 
+         -The message names the benchmark, not the CLI. This is harmless,
+         - because `engines` already requires Node 22.18 or later.       
+      30 +- `engines` in the root `package.json` requires Node `>=22.18`,
+         + where type stripping, `--disable-warning` and unflagged `node:
+         +sqlite` are all available. The CLI does not check the Node vers
+         +ion itself; only `engines` covers older versions, as for the be
+         +nchmark (`docs/tech/benchmark.md` 1.2).                        
+      31 
+      32  ### 1.3 Commands and Options
+      33 
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 1 line
+      90  ### 1.5 Output of `report`
+      91 
+      92  - A store with at least one output: `renderMarkdown(buildReport
+          (await storage.list()))` to stdout, as it is. `renderMarkdown`
+          already escapes model text (`docs/tech/report.md` 1.7).
+      93 +- The CLI calls `renderMarkdown` without options, so it prints 
+         +the default text: no `cannot_judge` in any counts line, no "Gra
+         +der failed: N." and no "Grader Failures" section (`docs/tech/re
+         +port.md` 1.6). The CLI has no option for `{ dev: true }`.      
+      94  - An empty store: `No graded Sessions yet. Run "skill-scope gra
+          de" first.` to stdout, exit 0, instead of an empty report.
+      95  - A missing database file is opened (and so created) like any o
+          ther path, and gives the empty-store message.
+      96 
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 1 line, removed 1 line
+      103  | `2` | Usage error: no command, an unknown command, an unknow
+           n option, a positional, a missing option value, a missing `--m
+           odel`, an invalid number or an empty path. Nothing is opened,
+           listed or graded |
+      104 
+      105  - A usage error prints one line `skill-scope: <problem>` (for
+           example `skill-scope: --limit must be an integer ≥ 1`) and the
+           n the usage, to stderr. The problem text is fixed per check pl
+           us the option name; it never echoes the given value.
+      106 -- A fatal error prints `skill-scope: grade failed (<code>)` or
+          - `skill-scope: report failed (<code>)` to stderr, where `<code
+          ->` is the error's string `code` (such as `ENOENT` or `ERR_SQLI
+          -TE_ERROR`) or `unknown`, the same rule as core's `errorCode`. 
+          -The error message itself is not printed. For `grade`, the Sess
+          -ions saved before the error stay saved.                       
+      106 +- A fatal error prints `skill-scope: grade failed (<code>)` or
+          + `skill-scope: report failed (<code>)` to stderr, where `<code
+          +>` is the error's string `code` (such as `ENOENT` or `ERR_SQLI
+          +TE_ERROR`) or `unknown`, the same rule as core's selection war
+          +nings (`docs/tech/core.md` 1.3). The error message itself is n
+          +ot printed. For `grade`, the Sessions saved before the error s
+          +tay saved.                                                    
+      107  - The store is always closed before `main` returns, also after
+            an error.
+      108  - `bin.ts` sets `process.exitCode`; it does not call `process.
+           exit`, so stdout is flushed.
+      109 
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 2 lines, removed 2 lines
+      116 
+      117  ### 1.8 Notes
+      118 
+      119 -- CLAUDE.md is not changed by this doc. #43 adds `packages/cli
+          -` and the `pnpm skill-scope …` commands to it when it creates 
+          -the package (PRs #31 and #39 also edit CLAUDE.md).            
+      120 -- `grade` uses `runGrading` from PR #34 and `openSqliteStorage
+          -` from #42; `report` also uses `@skill-scope/report` on main. 
+          -Running the CLI needs `ts-resolve.mjs` from PR #35 (1.2).     
+      119 +- CLAUDE.md is not changed by this doc. When #43 creates the p
+          +ackage, it moves `cli` from Planned to Current in CLAUDE.md's 
+          +Tech stack and adds the `pnpm skill-scope …` commands to its C
+          +ommands.                                                      
+      120 +- `grade` uses `runGrading` from `@skill-scope/core` (`package
+          +s/core/src/run-grading.ts`) and `openSqliteStorage` from `@ski
+          +ll-scope/store` (#42, `docs/tech/store.md`); `report` uses `bu
+          +ildReport` and `renderMarkdown` from `@skill-scope/report`.   
+      121 
+      122  ## 2. Internal Flow
+      123 
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 2 lines
+      164 
+      165  ```ts
+      166  // bin.ts, the whole file
+      167 +import { main } from './main.ts';                             
+      168 +                                                              
+      169  process.exitCode = await main(process.argv.slice(2), {
+      170    stdout: (text) => process.stdout.write(text),
+      171    stderr: (text) => process.stderr.write(text),
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 1 line, removed 1 line
+      213  | ---- | -------- | -------- |
+      214  | Unit | Arguments: `grade --model m` gives days 7, skip-chang
+           ed-within 30, limit 20 and the default store path; each option
+            overrides its default; `--help` and `-h` for each command and
+            with no command. **Rejected** with exit 2, a `skill-scope: …`
+            line and the usage on stderr: no command, an unknown command,
+            an unknown option, a positional, an option without a value, a
+            missing `--model`, an empty `--model` or `--db`, `--limit 0`,
+            `--limit 1.5`, `--days -1`, `--days abc`, `--days 1e3`, `--sk
+           ip-changed-within -5`; the rejected value never appears in the
+            output | `packages/cli/src/args.test.ts` |
+      215  | Integration | `grade`, through `main` with fake `steps` and
+           a temporary `--db`: the model and the three limits reach `runG
+           rading` and the fake `gradeSession`; saved graded and skipped
+           Sessions, `read_failed` and `grade_failed` Sessions and listin
+           g and selection warnings are printed as in 1.4, singular and p
+           lural; a run with a failed Session exits 1, one with none exit
+           s 0, one with nothing selected prints `Saved 0 Sessions.` and
+           exits 0; a Session saved in one run is not graded in a second
+           run on the same `--db`; a listing rejection and a store that c
+           annot be opened exit 1 with only the error code; a usage error
+            calls no step and creates no database file; fixed markers in
+           fake Session text, fake model output and fake error messages n
+           ever appear in stdout or stderr | `packages/cli/src/grade.test
+           .ts` |
+      216 -| Integration | `report`, through `main` with a temporary `--d
+          -b`: an empty store and a missing file print the empty-store me
+          -ssage and exit 0; a store holding a graded output with a probl
+          -em, a graded output with a `grader_failed` result and a skippe
+          -d output prints exactly `renderMarkdown(buildReport(outputs))`
+          -; a store with a corrupt row exits 1 with only the error code 
+          -and no row text | `packages/cli/src/report.test.ts` |         
+      216 +| Integration | `report`, through `main` with a temporary `--d
+          +b`: an empty store and a missing file print the empty-store me
+          +ssage and exit 0; a store holding a graded output with a probl
+          +em, a graded output with a `grader_failed` result and a skippe
+          +d output prints exactly `renderMarkdown(buildReport(outputs))`
+          +, with no `cannot_judge` count, no "Grader failed" line and no
+          + "Grader Failures" section; a store with a corrupt row exits 1
+          + with only the error code and no row text | `packages/cli/src/
+          +report.test.ts` |                                             
+      217  | Unit | `main`: the store is closed after success, a failed S
+           ession and a fatal error; `main` never throws | `packages/cli/
+           src/main.test.ts` |
+      218 
+      219  No test runs the real `claude` CLI or a model, or touches the
+           real `~/.claude` or `~/.skill-scope` folders.
+
+⏺ Now store.md.
+
+⏺ Update(docs/tech/store.md)
+  ⎿  Added 1 line, removed 1 line
+      18 
+      19  The store uses Node's built-in **`node:sqlite`** (`DatabaseSync
+          `), not a dependency.
+      20 
+      21 -- [Node 22 docs, SQLite](https://nodejs.org/docs/latest-v22.x/a
+         -pi/sqlite.html): "Stability: 1.1 - Active development". The His
+         -tory table says v22.13.0: "SQLite is no longer behind `--experi
+         -mental-sqlite` but still experimental." No flag is needed on th
+         -e Node versions the project supports. These docs rely on PR #39
+         -, which raises `engines` to `>=22.18`.                         
+      21 +- [Node 22 docs, SQLite](https://nodejs.org/docs/latest-v22.x/a
+         +pi/sqlite.html): "Stability: 1.1 - Active development". The His
+         +tory table says v22.13.0: "SQLite is no longer behind `--experi
+         +mental-sqlite` but still experimental." No flag is needed on th
+         +e Node versions the project supports. The root `package.json` r
+         +equires Node `>=22.18` (`engines`).                            
+      22  - [Node 24 docs, SQLite](https://nodejs.org/docs/latest-v24.x/a
+          pi/sqlite.html) mark it "Stability: 1.2 - Release candidate", s
+          o the API is moving towards stable.
+      23  - On Node v22.18.0, loading `node:sqlite` prints `ExperimentalW
+          arning: SQLite is an experimental feature and might change at a
+          ny time` to stderr. The CLI's run script hides that warning (`d
+          ocs/tech/cli.md` 1.2).
+      24 
+
+⏺ Update(docs/tech/store.md)  ⎿  Added 1 line, removed 1 line
+      33  | Folder | Created with `mkdir(dirname(path), { recursive: true
+          , mode: 0o700 })` when missing. The mode of an existing folder
+          is not changed |
+      34  | File | Created by SQLite when missing, then set to mode `0600
+          ` (owner read and write only) on each open |
+      35 
+      36 -The file is `0600` and its folder `0700` because the stored out
+         -put holds excerpts of the user's files (1.5).                  
+      36 +The file is `0600` and its folder `0700` because the stored out
+         +put holds model-written text that can copy text from the Sessio
+         +n (1.5).                                                       
+      37 
+      38  ### 1.4 Schema
+      39 
+
+⏺ Update(docs/tech/store.md)
+  ⎿  Added 3 lines, removed 2 lines
+      61 
+      62  Only the Grader's output is stored: `save` writes exactly the `
+          GradeOutput` it is given (`docs/tech/grader.md` 3) and nothing
+          taken from the Session itself. A `GradeOutput` holds no events,
+           log lines or prompts. It can contain:
+      63 
+      64 -- `quote`s: exact substrings of a Rule File, a Skill's body or 
+         -description, or a Subagent's description, at most 1,000 charact
+         -ers each;                                                      
+      64 +- `quote`s: model-written text of 1 to 1,000 characters, meant 
+         +to copy the wording of a Rule File instruction or of a Skill's 
+         +or Subagent's text. The Grader checks only their shape, not tha
+         +t they are found in the source, and stores them as the model ga
+         +ve them (`docs/tech/grader.md` 1.4, 1.5), so a quote can hold a
+         +ny text copied from the Session;                               
+      65  - model-written `reason`, `cause` and `suggestion` text, which
+          may echo text the model saw in the Session;
+      66 +- the `failure` of a `grader_failed` result, built only from fi
+         +xed phrases and field names (`docs/tech/grader.md` 1.6);       
+      67  - Session ids, Skill and Subagent names, Rule File paths and `c
+          ontentHash`, the Grader model, the prompt version and token usa
+          ge.
+      68 
+      68 -This satisfies the rule that raw Sessions never leave the machi
+         -ne: the file stays local, with mode `0600`.                    
+      69 +Storing this locally still satisfies the rule that raw Sessions
+         + never leave the machine: the file stays on the user's machine,
+         + with mode `0600` in a `0700` folder. Any later upload (Runtime
+         + connected mode) must not send quotes or other model-written te
+         +xt as they are; only excerpts the user approved may leave the m
+         +achine (CLAUDE.md), and that upload is designed in its own issu
+         +e.                                                             
+      70 
+      71  ### 1.6 Errors
+      72 
+
+⏺ Update(docs/tech/store.md)
+  ⎿  Added 3 lines, removed 3 lines
+      84 
+      85  - **Concurrent grading runs.** No `busy_timeout` is set and no
+          lock is taken. If two `skill-scope grade` runs write at the sam
+          e time, one `save` can fail with `SQLITE_BUSY`; that grading ru
+          n then stops (`docs/tech/core.md` 1.4) and the CLI exits with 1
+          . The Sessions that were not saved are graded again in a later
+          run. This is accepted for now.
+      86  - **Experimental API.** `node:sqlite` is Stability 1.1 on Node
+          22 (1.2), so a Node update can change it; the store's use of it
+           is kept to one file.
+      87 -- **No migrations.** An output saved by an older Grader is retu
+         -rned as it was saved. `@skill-scope/report` already reads outpu
+         -ts without `quote`, `cause` or `suggestion` (`docs/tech/report.
+         -md` 1.6).                                                      
+      87 +- **No migrations.** An output saved by an older Grader is retu
+         +rned as it was saved. `@skill-scope/report` already reads outpu
+         +ts without `quote`, `cause` or `suggestion` (`docs/tech/report.
+         +md` 1.3, 1.6).                                                 
+      88 
+      89  ### 1.8 Notes
+      90 
+      91 -- CLAUDE.md is not changed by this doc. #42 adds `packages/stor
+         -e` and "Local store: `node:sqlite`" to it when it creates the p
+         -ackage (PRs #31 and #39 also edit CLAUDE.md).                  
+      92 -- The store implements the `StorageAdapter` from PR #34 (`packa
+         -ges/core/src/storage.ts`), so #42 starts after PR #34 is merged
+         -.                                                              
+      91 +- CLAUDE.md is not changed by this doc. When #42 creates the pa
+         +ckage, it adds `packages/store` to CLAUDE.md and moves the loca
+         +l store (`node:sqlite`) from Planned to Current in its Tech sta
+         +ck.                                                            
+      92 +- The store implements `StorageAdapter` from `packages/core/src
+         +/storage.ts` (`docs/tech/core.md` 1.5).                        
+      93 
+      94  ## 2. Internal Flow
+      95 
+
+⏺ Bash(grep -nE "PR #|ts-resolve|\.js'|substring|errorCode|benchmark needs"
+      docs/tech/store.md docs/tech/cli.md; echo "grep exit: $?"; git status
+      --short; git diff --s…)
+  ⎿  grep exit: 1
+      M docs/tech/cli.md
+      M docs/tech/store.md
+     … +3 lines (ctrl+o to expand)
+
+⏺ I've updated docs/tech/cli.md and docs/tech/store.md to match main. The
+  verification grep (PR #|ts-resolve|\.js'|substring|errorCode|benchmark needs)
+  finds nothing, git status shows only these two files changed, and nothing is
+  committed.
+
+  docs/tech/cli.md
+  - 1.2 (runner): Node runs bin.ts directly, with no build step, loader or new
+    dependency, the same way as the root benchmark script. The root script is
+    now node --disable-warning=ExperimentalWarning packages/cli/src/bin.ts. The
+    Node version is covered only by engines (>=22.18); the CLI doesn't check it,
+    as docs/tech/benchmark.md 1.2 says for the benchmark. I removed every
+    mention of ts-resolve.mjs, the PR #35/#39 dependencies and the benchmark's
+    error message.
+  - 1.5 (report): the CLI calls renderMarkdown without options. So the output
+    has no cannot_judge counts, no "Grader failed: N." line and no "Grader
+    Failures" section, and there is no --dev option.
+  - 1.6 (errors): the "error code or unknown" rule now points to core's
+    selection warnings (docs/tech/core.md 1.3). The old text named errorCode,
+    which is a private helper in core, not something it exports.
+  - 1.8 (notes): rewritten to point to the files on main:
+    packages/core/src/run-grading.ts, @skill-scope/store (#42) and
+    @skill-scope/report.
+  - Section 3: the "whole file" bin.ts snippet had no import of main, so I added
+    import { main } from './main.ts'; to follow the new convention.
+  - Test plan, report row: it now also checks that the default text shows none
+    of the three dev-only parts.
+
+  docs/tech/store.md
+  - 1.2: the PR #39 sentence is replaced by the engines requirement in the root
+    package.json.
+  - 1.3: the reason for the file and folder permissions is now that the stored
+    output holds model-written text that can copy text from the Session.
+  - 1.5: quotes are described as model-written text of 1 to 1,000 characters.
+    The Grader checks only their shape and stores them as given, so a quote can
+    hold text copied from the Session. I also listed the fixed failure text of
+    grader_failed results among what is stored. The section now says storing
+    this locally still satisfies "raw Sessions never leave the machine". A later
+    upload (Runtime connected mode) must not send quotes or model text as they
+    are; only excerpts the user approved may leave the machine.
+  - 1.7: the reference for older outputs now points to docs/tech/report.md 1.3
+    and 1.6, which is where outputs without quote, cause or suggestion are
+    handled.
+  - 1.8: rewritten without PR dependencies. It points to
+    packages/core/src/storage.ts and docs/tech/core.md 1.5.
+
+  I kept the issue numbers (#42–#44) as agreed. Neither doc mentioned
+  docs/dev/workflow.md, so nothing changed there.
+
+  As you asked, I only flagged one thing: .nvmrc says 22 while engines requires
+  >=22.18. I didn't change it.
+
+✻ Brewed for 48s · done 10:20 AM

@@ -1,0 +1,1376 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /feature 53 The branch fix/53-strip-control-chars already exists and is       
+checked out: use it, do not create a new branch. It is stacked on               
+feat/44-report-command (PR #54), so open the PR with --base                     
+feat/44-report-command. The scope is the issue body of #53: strip in main by    
+wrapping the io.stdout and io.stderr it is given, keep \n and \t, remove other  
+C0 controls, DEL and C1 controls; bin.ts and packages/report stay unchanged;    
+correct docs/tech/cli.md 1.6. Commit types for this fix: test(cli) for the      
+failing tests, then fix(cli) for the change.                                    
+
+⏺ Bash(gh issue view 53 && git status --short && git log --oneline -3 && ls
+      .feature/ 2>/dev/null; ls .feature/53 2>/dev/null; cat
+      p3-44-feature-skill.txt | head -20)
+  ⎿  title:  fix(cli): strip terminal control characters from printed
+     output
+     state:  OPEN
+     author: yike2
+     … +67 lines (ctrl+o to expand)
+
+⏺ Bash(mkdir -p .feature/53 && cat packages/cli/src/main.ts && ls
+      packages/cli/src && grep -n "1.6" -A25 docs/tech/cli.md | head -60)
+  ⎿  import type { RunGradingOptions } from '@skill-scope/core';
+     import { openSqliteStorage } from '@skill-scope/store';
+     … +119 lines (ctrl+o to expand)
+
+⏺ Write(.feature/53/scope.md)
+  ⎿  Wrote 29 lines to .feature/53/scope.md
+       1 # Scope: #53 fix(cli): strip terminal control characters from pr
+         inted output
+       2 
+       3 Branch: `fix/53-strip-control-chars` (exists, checked out), stac
+         ked on `feat/44-report-command`
+       4 (PR #54). The PR targets `--base feat/44-report-command`.
+       5 
+       6 Scope is settled by the issue body of #53 and the user's instruc
+         tions; no open questions.
+       7 
+     … +22 lines (ctrl+o to expand)
+
+⏺ planner(Plan #53)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Issue #53 is open, and fix/53-strip-control-chars is checked out. I wrote the
+  settled scope to .feature/53/scope.md: you gave it already, so step 1 had no
+  open questions. The planner is writing plan.md now (step 2). When it finishes,
+  a reviewer will check it, and then I'll bring the plan to you for approval.
+
+✻ Sautéed for 35s · done 12:58 PM
+
+› Message from planner
+  I wrote the plan to /Users/lyk/skill-scope/.feature/53/plan.md. I did not
+  touch source, tests or docs, and made no commits.
+
+  **The change**
+  - **Where:** a private (not exported) function `stripControlChars(text:
+  string): string` in `packages/cli/src/main.ts`. It is one regex replace:
+  `/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g` → `''`. That keeps `\t` and `\n` and
+  removes every other C0 character (including `\r` and ESC), DEL and C1. Removal
+  is per character with no state between writes, so a sequence split across two
+  writes is still stripped. JS strings are UTF-16, so the C1 range cannot cut a
+  multi-byte character.
+  - **How `main` wraps the streams:** at the very top it builds `io = {
+  ...rawIo, stdout: t => rawIo.stdout(stripControlChars(t)), stderr: ... }`. The
+  spread keeps `steps`. The exported signature and `CliIo` stay the same.
+  `grade.ts` and `report.ts` already get `io` from `main`, so they need no
+  change. `bin.ts`, `args.ts` and `packages/report` are also unchanged.
+  - **No stub for step 6.** The new tests only call `main`, which is already
+  exported, so typecheck passes and the tests fail on their assertions today. A
+  stub that throws would only matter if `main` called it, and then every
+  existing CLI test would fail too.
+
+  **Tests (all through `main`)**
+  - `report.test.ts`, from REP-09:
+    - A seeded `reason`, `quote` and Session id contain `\x1b]52;c;…\x07` and
+  `\x1b[2J`. The output has no control characters except `\n` and `\t`.
+    - The output must equal `renderMarkdown(buildReport(...))` with the control
+  characters removed, so plain text and Markdown escaping are shown to be
+  unchanged.
+    - A `quote`, which is printed verbatim, checks the edge of every removed
+  range and that `\t`, `\n`, `\x20`, `\x7e`, `\xa0` and `é` are kept.
+  - `grade.test.ts`, from GRADE-22:
+    - A `read_rejects` Session whose id holds the sequences: the stdout failed
+  list prints the id without them. The id is a real file name, so it cannot hold
+  NUL or `/`.
+    - A warning path holding the sequences: stderr prints the path without them.
+  - `main.test.ts`: no new test.
+
+  **Doc changes, all in `docs/tech/cli.md`**
+  - 1.4, last bullet: notes that control characters are stripped.
+  - 1.5: says `renderMarkdown` escapes only Markdown, and that `main` strips
+  control characters.
+  - 1.6: the last sentence of "Never printed" is corrected, and a new "Terminal
+  control characters" paragraph gives the ranges, the reason, and why this
+  belongs in the CLI and not `packages/report`.
+  - 3: a new bullet on the wrapping.
+  - 4.1: the `main.ts` row is updated.
+  - 5: the grade and report test rows are extended.
+  - 1.8: a note for #53.
+  - `CLAUDE.md`, `GLOSSARY.md`, `docs/tech/report.md` and section 2 of `cli.md`
+  stay as they are.
+
+  **Commits**
+  1. `test(cli): control characters in printed output (#53)`
+  2. `fix(cli): strip terminal control characters from output (#53)` (code and
+  docs)
+
+  No benchmark is needed.
+
+  **Open questions**
+  1. ESLint's recommended config has a rule (`no-control-regex`) that rejects
+  this regex. The plan turns it off for that one line with a comment giving the
+  reason. Is that acceptable, or should the function filter characters by their
+  code instead?
+  2. Should `docs/dev/security.md` A05 get one sentence saying the CLI strips
+  control characters from its output? The plan leaves it unchanged because the
+  issue only names `cli.md`.
+  3. Should `docs/tech/report.md` 1.7 say that terminal escaping is the caller's
+  job? The plan leaves it unchanged.
+
+⏺ reviewer(Review plan #53)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Plan #53" finished · 1m 41s
+
+⏺ The planner has written .feature/53/plan.md, and a reviewer that didn't write
+  it is checking it now (step 3). Once its findings are fixed, I'll bring you
+  the plan and its open questions to approve.
+
+✻ Cogitated for 9s · done 1:00 PM
+
+› Message from reviewer
+  Plan review for #53 (/Users/lyk/skill-scope/.feature/53/plan.md). It is not
+  clean: there is one must-fix, and the rest are should-fix or nit. The core
+  design is correct and matches the issue and
+  /Users/lyk/skill-scope/.feature/53/scope.md. `main` wraps `stdout` and
+  `stderr` once at the top, `steps` passes through unchanged, and `bin.ts`,
+  `packages/report`, `args.ts`, `grade.ts` and `report.ts` are not changed.
+
+  The regex `/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g` is correct. Among the controls it
+  keeps only `\t` and `\n`, it removes `\r`, and it covers C1 `\x80-\x9f`.
+  Because it works on UTF-16 code units it cannot cut a multi-byte character. I
+  checked every code point from U+0000 to U+10FFFF and it removes exactly the
+  Unicode `Cc` set except `\t` and `\n`. All four acceptance criteria are
+  covered. Glossary terms (Session, Grader, Evaluation Results, Session id) are
+  used correctly.
+
+  ## Findings
+
+  1. **must-fix: plan.md section 4, `grade.test.ts`, the selection-warning
+  test.**
+     - **Problem:** The plan says to get the selection warning "from the fake
+  `listSessions`, so any string" and to give it a `path`. That cannot work:
+       - `listSessions` returns `warnings: Warning[]`
+  (`packages/core/src/run-grading.ts:16`).
+       - `Warning` is `{ line?, reason }`
+  (`packages/session-reader/src/session.ts:132`) and has no `path`.
+       - So an object literal with `path` fails `pnpm typecheck`, which is
+  exactly the "fails for another reason" that step 6 forbids.
+       - Only `select-sessions` creates a `SelectionWarning` with a `path`
+  (`packages/core/src/select-sessions.ts:22`). `grade.ts:32` prints `path` only
+  when it exists.
+     - **Fix:** Use the GRADE-12 pattern. List a path holding `\x1b[2J` and
+  `\x1b]52;c;<base64>\x07` with no file behind it, for example `join(root,
+  'project-a', '\x1b[2J\x1b]52;c;aGk=\x07.jsonl')`, not created. Then expect
+  stderr to be `Warnings (1):\n- <path with control chars removed>: cannot read
+  last-modified time (ENOENT)\n`. Optionally also add a listing warning whose
+  `reason` holds the sequences, since a `reason` is a free string in the fake.
+
+  2. **should-fix: plan.md section 6, doc edits beyond 1.6 (KISS/YAGNI).** The
+  acceptance criteria ask only to correct cli.md 1.6. Some extra edits are
+  justified because otherwise the doc would contradict itself; others repeat
+  1.6.
+     - **Keep:**
+       - 1.6 (required).
+       - 1.5, first bullet. "as it is. `renderMarkdown` already escapes model
+  text" is the same wrong claim as in 1.6. Shorten the fix to: "…to stdout, with
+  control characters stripped (1.6). `renderMarkdown` escapes only Markdown
+  (`docs/tech/report.md` 1.7)."
+       - 4.1, the `main.ts` row. Its responsibility really changes.
+       - 5, the Test Plan rows. The doc lists tests per file, so new tests
+  belong there. Keep each addition to one short clause; the planned
+  `report.test.ts` text repeats the whole range list.
+     - **Drop:**
+       - 1.4: appending "Control characters in them are stripped (1.6)" repeats
+  1.6, which already says "everything the CLI prints".
+       - 3, External Interface: the new bullet repeats 1.6 and changes no
+  interface. The signature and `bin.ts` stay as shown.
+       - 1.8 Notes: the "#53 added…" line. The section records package and
+  command history (#43, #44), not every fix, and git history already has this.
+     - **Optional:** shorten the new 1.6 paragraph. The "OSC 52, OSC 8…"
+  examples and the "why not in report" reason belong in the issue and PR; one
+  sentence of reason is enough.
+
+  3. **should-fix: plan.md section 4, `report.test.ts`, the "exact-output
+  check".**
+     - **Problem:** The test computes the expected text by removing control
+  characters with "its own regex", which is the same regex as the code under
+  test. If the regex is wrong, the test and the code are wrong together and the
+  test still passes. The "no control character" check has the same weakness.
+     - **Fix:**
+       - For the exact check, build the expected value from
+  `renderMarkdown(buildReport(...))` of a copy of the outputs, seeded with the
+  sequences already removed by hand (literal strings such as `']52;c;aGk='` and
+  `'[2J'`). For example, seed `reason: 'a\x1b[2Jb'` and expect the report of
+  `reason: 'a[2Jb'`.
+       - The range-edge test is already independent, because it lists literal
+  characters. Keep it as the source of truth for the ranges.
+       - For the "none left" assertion, use `/[^\P{Cc}\t\n]/u` (Unicode
+  category) instead of a copy of the implementation's ranges.
+
+  4. **nit: plan.md section 4, range-edge test placement.** The edge characters
+  go in a `quote`, which `block()` keeps as it is
+  (`packages/report/src/markdown.ts:27`). That is correct. Make sure the
+  test-case list says the edges must not go in a `reason`: `prose()` changes
+  `\r` to a space, so a `\x0d` there would pass even without stripping.
+
+  5. **nit: plan.md section 3, no stub.** I agree with the decision. The new
+  tests call only `main` and the existing `CliIo`, so typecheck passes. Today
+  they fail on their assertions, because `main` prints control characters
+  unchanged. A throwing stub would break every existing CLI test. The plan
+  already states the deviation from step 6 ("plus a stub"). Say it again in the
+  `test(cli)` commit body so the history explains why there is no stub.
+
+  6. **nit: plan.md section 4, file names on disk.** The plan says the id
+  "cannot contain NUL or `/`". Also note that the test needs only ESC and BEL in
+  the name. `log()` uses real files, and APFS and ext4 accept ESC and BEL, so
+  this is fine on macOS and CI Linux.
+
+  ## Open questions
+
+  1. **ESLint `no-control-regex`.** Use a regex, not a per-character filter: the
+  filter is more code for the same result. Two lint-clean options:
+     - (a) The planned ranges with the `eslint-disable-next-line
+  no-control-regex -- …` comment. It is acceptable and matches the issue's
+  ranges literally.
+     - (b) `/[^\P{Cc}\t\n]/gu` ("every Unicode control character except `\t` and
+  `\n`"). I ran it through the repo's ESLint and it passes with no disable
+  comment. Over every code point it gives exactly the same result as the planned
+  ranges.
+
+     I slightly prefer (b) with a one-line comment naming the ranges, because it
+  needs no rule override. Either is fine. Do not use the character-code filter.
+  2. **security.md A05.** Yes, add the one sentence. A05 is the checklist the
+  security review reads, and the finding came from it. It is one line and keeps
+  the checklist true. If the user wants the strict acceptance-criteria scope, it
+  can be a follow-up. It is not needed for correctness.
+  3. **report.md 1.7.** Leave it unchanged. The issue says `packages/report`
+  stays unchanged, and cli.md 1.6 already records that terminal stripping
+  belongs to the CLI. Changing report.md would be a doc change outside the task.
+
+  ## Not a finding (YAGNI)
+
+  Bidi overrides and other format characters (U+202E, `Cf`) are not stripped.
+  The issue asks only for C0, DEL and C1, so leave them out.
+
+  Files reviewed:
+  - /Users/lyk/skill-scope/.feature/53/plan.md
+  - /Users/lyk/skill-scope/.feature/53/scope.md
+  - /Users/lyk/skill-scope/packages/cli/src/main.ts
+  - /Users/lyk/skill-scope/packages/cli/src/grade.ts
+  - /Users/lyk/skill-scope/packages/cli/src/grade.test.ts
+  - /Users/lyk/skill-scope/packages/cli/src/report.test.ts
+  - /Users/lyk/skill-scope/packages/report/src/markdown.ts
+  - /Users/lyk/skill-scope/packages/core/src/run-grading.ts
+  - /Users/lyk/skill-scope/packages/core/src/select-sessions.ts
+  - /Users/lyk/skill-scope/docs/tech/cli.md
+  - /Users/lyk/skill-scope/docs/dev/security.md
+  - /Users/lyk/skill-scope/eslint.config.mjs
+  ⎿  Resuming agent a8e0de2
+
+⏺ Agent "Review plan #53" finished · 1m 36s
+
+⏺ The plan review found one must-fix: the planned grade warning test would not
+  typecheck. The fake listSessions warning type has no path, so the test needs
+  to list a missing file instead. The other findings were smaller:
+  - Drop the extra docs/tech/cli.md edits in 1.4, 3 and 1.8.
+  - Build the expected report output from hand-cleaned strings rather than the
+    implementation's own regex.
+  - Note in the plan where the test strings go.
+
+  The planner is applying these to .feature/53/plan.md now. After that I'll
+  bring you the plan to approve, along with one open question: whether
+  docs/dev/security.md A05 should get a sentence about the stripping.
+
+✻ Worked for 15s · done 1:02 PM
+
+› Message from planner
+  I applied all six review findings to
+  /Users/lyk/skill-scope/.feature/53/plan.md. As before, I edited no source,
+  tests or docs and made no commits.
+
+  1. **Grade warning test (must-fix).** It now follows the GRADE-12 pattern. The
+  fake `listSessions` lists `join(root, 'project-a',
+  '\x1b[2J\x1b]52;c;aGk=\x07.jsonl')`, and that file is not created. The
+  expected stderr is written by hand: `Warnings (1):\n-
+  <join(root,'project-a','[2J]52;c;aGk=.jsonl')>: cannot read last-modified time
+  (ENOENT)\n`. The plan notes that a listing `Warning` has no `path` field. A
+  listing warning whose `reason` holds the sequences is in as an optional test.
+  I also wrote out the failed-Session stdout by hand: `Saved 0 Sessions.\nFailed
+  1 Session:\n- [2J]52;c;aGk= read_failed\n`.
+  2. **`cli.md` edits** now cover only:
+     - 1.5, first bullet: your short wording.
+     - 1.6: the last sentence of "Never printed" is corrected, and the new
+  "Control characters" paragraph is cut to the ranges plus one sentence of
+  reason.
+     - 4.1: the `main.ts` row.
+     - 5: one short clause added to each test row.
+
+     The 1.4, 3 and 1.8 edits are gone, and the plan lists them as not changed.
+  3. **Report exact check.** The expected text is now
+  `renderMarkdown(buildReport(clean))`, where `clean` is the seeded outputs with
+  the sequences removed by hand (seed `'a\x1b[2Jb'`, expect `'a[2Jb'`). Every
+  "no control character left" check uses `/[^\P{Cc}\t\n]/u`. The range-edge test
+  with literal characters stays the source of truth for which characters are
+  removed.
+  4. The plan now says the range edges go in a `quote`, which `block()` prints
+  as is, and never in a `reason`, because `prose()` turns `\r` and `\n` into
+  spaces.
+  5. The plan says the `test(cli)` commit body will explain why no stub is
+  needed.
+  6. The plan notes that the file name on disk only needs ESC and BEL (no `/`,
+  no NUL), which APFS and ext4 accept.
+
+  **Implementation.** The function is now `text.replace(/[^\P{Cc}\t\n]/gu, '')`,
+  with a one-line comment naming the ranges. `\p{Cc}` covers exactly
+  U+0000–001F and U+007F–009F, so this removes the same set as the planned
+  ranges. It passes lint with no disable comment.
+
+  **Open questions.** The old Q1 (lint) and Q3 (`report.md`) are removed. One
+  question is left for the user: should the A05 paragraph in
+  `docs/dev/security.md` get one sentence about the stripping? The plan treats
+  it as optional and does not do it by default.
+  ⎿  Resuming agent a94975c
+
+⏺ Agent "Plan #53" finished · 46s
+
+⏺ The planner applied all six review findings to .feature/53/plan.md. The same
+  reviewer is checking the updated plan now. When it comes back clean, I'll show
+  you the plan to approve.
+
+✻ Cooked for 5s · done 1:02 PM
+
+› Message from reviewer
+  Clean. The updated /Users/lyk/skill-scope/.feature/53/plan.md fixes all six
+  earlier findings, and the re-review found nothing new.
+
+  - **Regex:** `/[^\P{Cc}\t\n]/gu` with a comment naming the ranges. Earlier I
+  confirmed it passes the repo's ESLint with no disable comment. Over every
+  Unicode code point it removes the same characters as the issue's ranges (C0
+  except `\t` and `\n`, which means `\r` is removed, plus DEL and C1
+  `\x80-\x9f`).
+  - **Failed Session id test (`grade.test.ts`):** the expected `Saved 0
+  Sessions.\nFailed 1 Session:\n- [2J]52;c;aGk= read_failed\n` matches the
+  format in GRADE-04. One thing for the test writer: the `behaviour` key in
+  `fakes` must be the raw id, control characters included, because the fake
+  `readSession` looks it up by `basename(path, '.jsonl')`.
+  - **Selection warning test:** now uses a listed path with no file behind it,
+  so the warning really has a `path` and typecheck passes.
+  - **Expected outputs:** none are built with the implementation's regex. They
+  are written by hand or rendered from outputs seeded with the control
+  characters already removed by hand. The range-edge characters go in a `quote`,
+  where they are printed unchanged.
+  - **Doc edits:** only cli.md 1.5, 1.6, 4.1 and 5. The repeated text in 1.4, 3
+  and 1.8 has been dropped.
+  - **No stub:** the decision stands and is written into the `test(cli)` commit
+  body.
+  - **Untouched:** `bin.ts`, `packages/report` and `docs/tech/report.md` stay as
+  they are.
+  - **Open question:** whether to add one sentence to `docs/dev/security.md` A05
+  is left to the user. That is fine.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Agent "Review plan #53" finished · 22s
+
+⏺ The plan for #53 has passed review, and the reviewer has no remaining
+  findings. It needs your approval before I move on to the test case list.
+
+  The change
+  - Stripping function: a private stripControlChars(text) in
+    packages/cli/src/main.ts that runs text.replace(/[^\P{Cc}\t\n]/gu, ''), with
+    a comment naming the ranges.
+    - It removes every control character except \n and \t. That covers the C0
+      range (including \r and ESC), DEL \x7f and C1 \x80-\x9f, which is exactly
+      the set the issue lists.
+    - Written with a Unicode category, the regex passes ESLint without turning
+      off the no-control-regex rule.
+  - Wrapping: at the top of main, io becomes { ...rawIo, stdout: t => 
+    rawIo.stdout(strip(t)), stderr: … }.
+    - The test-only steps still pass through, and the CliIo signature stays the
+      same.
+    - grade.ts, report.ts, args.ts, bin.ts and packages/report are not changed.
+  - No stub:
+    - The new tests call only main, which already exists, so typecheck passes.
+      The tests fail today because main still prints the control characters.
+    - A stub that throws would break every existing CLI test.
+    - The test(cli) commit body will say why there is no stub.
+
+  Tests (all run through main)
+  - report.test.ts:
+    - A seeded reason, quote and Session id contain \x1b]52;c;aGk=\x07 and
+      \x1b[2J.
+    - The output must equal renderMarkdown(buildReport(...)) of the same outputs
+      with the sequences removed by hand. That shows plain text and the
+      Markdown escaping are unchanged.
+    - A check that no control characters are left besides \n and \t.
+    - A test that puts the boundary characters of every removed range into a
+      quote, plus characters that must stay: \t, \n, space, ~, \xa0 and é.
+  - grade.test.ts:
+    - A Session whose id holds the sequences fails to read. Stdout prints - 
+      [2J]52;c;aGk= read_failed.
+    - A listed path holding the sequences has no file behind it. Stderr prints
+      the warning with the path stripped.
+
+  Docs
+  - docs/tech/cli.md:
+    - 1.5: renderMarkdown escapes only Markdown, and the output has its control
+      characters stripped.
+    - 1.6: the "Never printed" sentence is corrected, and a short paragraph
+      gives the removed ranges and the reason.
+    - 4.1: the main.ts row is updated.
+    - 5: one short clause on each test row.
+  - docs/tech/report.md and CLAUDE.md stay unchanged.
+
+  Commits: test(cli): control characters in printed output (#53), then fix(cli):
+  strip terminal control characters from output (#53). The fix commit includes
+  the doc changes. No benchmark is needed, because only printed text changes.
+
+  The full plan is in .feature/53/plan.md.
+
+  Decision for you: should docs/dev/security.md A05 get one sentence saying the
+  CLI strips control characters from its output? The reviewer recommends it,
+  because A05 is the checklist the security review reads. The issue names only
+  cli.md, so the plan leaves it out unless you say yes.
+
+  Do you approve the plan, and should I add the A05 sentence?
+
+✻ Crunched for 5m 34s · done 1:03 PM
+
+❯ Approved. Add the one sentence to docs/dev/security.md A05 as well: the CLI   
+  strips terminal                                                               
+  control characters (other than \n and \t) from everything it prints. It goes  
+  in the fix commit.                                                            
+
+⏺ Bash(cat >> .feature/53/plan.md <<'EOF'…)
+  ⎿  (No output)
+
+⏺ test-writer(Test case list #53)  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I recorded your approval and the A05 sentence in .feature/53/plan.md; the
+  sentence goes into the fix(cli) commit. A test-writer is now drafting the test
+  case list (step 4). After a review, I'll bring you the list to approve.
+
+✻ Crunched for 10s · done 1:05 PM
+
+› Message from test-writer
+  I wrote the test case list for #53 at
+  /Users/lyk/skill-scope/.feature/53/test-cases.md. It has 5 new cases. I did
+  not run anything, and I did not change any source or test file.
+
+  **Shared setup:** `CSI = '\x1b[2J'` and `OSC = '\x1b]52;c;aGk=\x07'`, with the
+  cleaned forms `'[2J'` and `']52;c;aGk='` written out by hand. "No control
+  characters left" is always `not.toMatch(/[^\P{Cc}\t\n]/u)`. Expected output is
+  either typed by hand or built with `renderMarkdown(buildReport(...))` from
+  seeds I cleaned by hand, never with the implementation's regex. Every case
+  that seeds control characters also has a guard check that the input really
+  contains them.
+
+  **No-stub decision:** recorded with the plan's reason. The tests call only the
+  existing `main` and `CliIo`, so `pnpm typecheck` passes and the tests fail on
+  their assertions. A stub that throws would break every existing CLI test. The
+  `test(cli)` commit body should say this.
+
+  **`packages/cli/src/report.test.ts`:**
+  - **REP-09:** the seed is one graded output with escape sequences in the
+  Session id, a `reason` and a `quote`, and no `\r` or `\n`.
+    - stdout must equal `renderMarkdown(buildReport([clean]))` and keep its
+  `\n`.
+    - Three exact strings check that Markdown escaping is unchanged: ``
+  `s-[2J]52;c;aGk=` ``, `Wrote code \[2Jbefore\]52;c;aGk= a test.`, and the
+  quote in its fenced block.
+    - Guard: rendering the raw store directly still shows control characters,
+  which proves the CLI strips them, not `packages/report`.
+  - **REP-10:** range edges, all in a `quote` (never a `reason`).
+    - Removed: `\x00 \x08 \x0b \x0c \x0d \x0e \x1b \x1f \x7f \x80 \x9f`.
+    - Kept: `\t \n`, space, `~ \xa0 é`, plus a non-BMP character `\u{10348}`
+  because the plan's rule mentions non-BMP. Drop it if you don't want it.
+    - Assertions: the expected fenced block is typed out in the test, and each
+  removed or kept character is checked on its own.
+    - Guard: the quote reads back from the store unchanged.
+
+  **`packages/cli/src/grade.test.ts`:**
+  - **GRADE-22:** a failed Session id with escape sequences, on stdout.
+    - The log file is named with the raw id, and the `behaviour` key is the raw
+  id with its control characters, set to `read_rejects`.
+    - Expected: `{ code: 1, stdout: 'Saved 0 Sessions.\nFailed 1 Session:\n-
+  [2J]52;c;aGk= read_failed\n', stderr: '' }`.
+    - Guard: `readPaths` holds the raw path, and `gradeCalls` is empty.
+  - **GRADE-23:** a selection warning path, on stderr, following the GRADE-12
+  pattern.
+    - The fake lists a missing file named `${CSI}${OSC}.jsonl`.
+    - Expected stderr: `Warnings (1):\n-
+  ${join(root,'project-a','[2J]52;c;aGk=.jsonl')}: cannot read last-modified
+  time (ENOENT)\n`.
+    - Guard: the temp folder path itself has no control characters.
+  - **GRADE-24:** a listing warning `reason` with escape sequences, on stderr.
+    - Expected: `- cannot read project folder: [2J]52;c;aGk=\n`.
+    - The plan marked this one optional. I included it because it is the only
+  case for a warning without a path.
+
+  **Unchanged:** there is no new test in `main.test.ts`, and REP-01..08 and
+  GRADE-01..21 stay as they are and must still pass.
+
+  **Expected red run in step 6:** REP-09, REP-10 and GRADE-22..24 should fail
+  only on their assertions, because control characters are still printed. All
+  existing tests and all guard checks should pass.
+
+⏺ reviewer(Review test cases #53)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Test case list #53" finished · 1m 33s
+
+⏺ The test case list is in .feature/53/test-cases.md. It has five cases:
+  - report (2 cases):
+    - REP-09 puts escape sequences in a Session id, a reason and a quote, and
+      checks that the Markdown escaping is unchanged.
+    - REP-10 checks the boundary characters of every removed range, plus the
+      characters that must stay.
+  - grade (3 cases):
+    - GRADE-22 covers a failed Session id on stdout.
+    - GRADE-23 covers a warning path on stderr.
+    - GRADE-24 covers a warning reason with no path, also on stderr.
+
+  A separate reviewer is checking the list now (step 5), including whether two
+  extras are needed: GRADE-24 and a character outside the Basic Multilingual
+  Plane (U+10348) in REP-10. Once the review is clean, I'll bring you the list
+  to approve.
+
+✻ Brewed for 9s · done 1:07 PM
+
+› Message from reviewer
+  Review of /Users/lyk/skill-scope/.feature/53/test-cases.md (step 5, issue
+  #53). One should-fix and two nits. Nothing is must-fix.
+
+  **What I checked and found correct**
+  - **Acceptance criteria are covered.**
+    - REP-09 seeds a `reason`, a `quote` and a Session id holding
+  `\x1b]52;c;aGk=\x07` and `\x1b[2J`, and runs `report` through `main`.
+    - GRADE-22 does the same for a Session id in `grade`.
+    - Both check for no Cc characters other than `\n` and `\t`.
+    - REP-09's exact `renderMarkdown(buildReport([clean]))` and the unchanged
+  REP and GRADE regression tests show that plain text and Markdown escaping are
+  unchanged.
+    - The `bin.ts`, `packages/report` and docs criteria are not test matters.
+  - **REP-09 expected values are right.** `prose()`
+  (packages/report/src/markdown.ts) escapes `[` and `]` but not `;` or `=`. It
+  only touches `\r` and `\n` among control characters, so stripping after
+  rendering gives the same result as rendering the hand-cleaned seed. The checks
+  are:
+    - `'Wrote code \\[2Jbefore\\]52;c;aGk= a test.'` is correct.
+    - `code()` gives `` `s-[2J]52;c;aGk=` ``, since there are no backticks.
+    - `block()` prints the quote verbatim.
+    - `buildReport` keeps the quote unchanged (it is only a merge key,
+  build.ts:145).
+  - **REP-10 expected literal is right.** `'A\x00B…\x9fL'` becomes
+  `ABCDEFGHIJKL`, and the kept tail `\tM\nN O~P\xa0Qé R\u{10348}S` is intact.
+  The store saves JSON, so `\x00` survives the round trip; the guard confirms
+  it.
+  - **GRADE-22 and GRADE-23 match grade.ts.**
+    - `formatSummary` gives `Saved 0 Sessions.\nFailed 1 Session:\n- <id>
+  read_failed\n`.
+    - `formatWarnings` gives `- <path>: <reason>`. The reason `cannot read
+  last-modified time (ENOENT)` comes from core/src/select-sessions.ts:60.
+    - The Session id is `basename(path, '.jsonl')` in both core and the fake, so
+  the raw `behaviour` key matches.
+  - **The new tests should go red only on their assertions.**
+    - No new imports or types, so typecheck passes.
+    - Creating the file name with ESC and BEL works: I wrote
+  `\x1b[2J\x1b]52;c;aGk=\x07.jsonl` in the scratchpad on this Mac (APFS) and
+  read it back. ext4 allows it as well.
+    - `stat` on the missing path with ESC returns ENOENT, as GRADE-23 expects.
+    - ESLint's `no-control-regex` does not fire: the check regex
+  `/[^\P{Cc}\t\n]/u` has no control-character literals, and escapes inside
+  strings are not regexes.
+    - The fixture guards (raw render contains `\x1b`/`\x07`, the store round
+  trip, `root` holds no control characters) all pass today.
+  - **No expected value comes from the implementation regex.** All expected
+  outputs are written by hand. REP-10's literal edges independently pin the set,
+  so the regex used in the "no control characters" checks is not the only
+  source of truth.
+  - **Items to remove and items to keep are both present** (REP-10, plus `\n`
+  kept in REP-09).
+  - **The non-BMP character in REP-10** is not a finding. The approved plan
+  section 2 names non-BMP characters as kept, and it costs one character in a
+  literal that already exists.
+
+  **Findings**
+
+  1. **should-fix: GRADE-24** (test-cases.md, "GRADE-24 a listing warning
+  reason…").
+     - **Problem:** this case tests input that cannot happen.
+       - Listing warnings that `grade` prints come from `listSessions`. Their
+  reasons are fixed strings built only from an error code: `cannot read project
+  folder: ${errorCode(error)}` (packages/session-reader/src/claude-code.ts:448).
+  No Session or Grader text reaches that branch.
+       - The stripping wraps the whole stream, not each branch of
+  `formatWarnings`, so GRADE-23 already covers stderr.
+       - The issue's criteria do not ask for this case, and the plan marked it
+  optional. Under KISS and YAGNI it is surplus.
+     - **Fix:** drop GRADE-24 and remove it from the "Expected red run" list.
+
+  2. **nit: REP-10 assertions** (the "Removed characters, each checked by
+  itself" and "Kept characters, each checked by itself" bullets).
+     - **Problem:** these are redundant. The exact `toContain` of ``
+  '```text\nABCDEFGHIJKL\tM\nN O~P\xa0Qé R\u{10348}S\n```' `` already proves
+  each kept character is present and next to its neighbours, and that each
+  removed character is gone from the quote. The "no control characters left"
+  check (every removed character is Cc) covers the rest of stdout.
+     - **Fix:** keep the exact literal and the no-Cc check, and drop the two
+  per-character lists. Or keep only the removed-character loop if better failure
+  messages are wanted.
+
+  3. **nit: REP-09 fixture guard.**
+     - **Problem:** it spells out `renderMarkdown(buildReport(await stored()))`,
+  which is exactly the existing `expected()` helper in
+  packages/cli/src/report.test.ts:94.
+     - **Fix:** use `await expected()` for the guard, which fits the "existing
+  helpers" rule at the top of the list.
+
+  **Files reviewed**
+  - /Users/lyk/skill-scope/.feature/53/test-cases.md
+  - /Users/lyk/skill-scope/.feature/53/plan.md
+  - /Users/lyk/skill-scope/.feature/53/scope.md
+  - /Users/lyk/skill-scope/packages/cli/src/report.test.ts
+  - /Users/lyk/skill-scope/packages/cli/src/grade.test.ts
+  - /Users/lyk/skill-scope/packages/cli/src/grade.ts
+  - /Users/lyk/skill-scope/packages/cli/src/main.ts
+  - /Users/lyk/skill-scope/packages/report/src/markdown.ts
+  - /Users/lyk/skill-scope/packages/core/src/select-sessions.ts
+  - /Users/lyk/skill-scope/packages/session-reader/src/claude-code.ts
+  ⎿  Resuming agent aad45a8
+
+⏺ Agent "Review test cases #53" finished · 1m 17s
+
+⏺ The test case review found one should-fix and two nits. The should-fix is to
+  drop GRADE-24: a listing warning's reason is a fixed string built from an
+  error code, so it can never carry Session text. The nits:
+  - REP-10 has redundant per-character checks.
+  - REP-09's guard should reuse the existing expected() helper in
+    report.test.ts.
+
+  The test-writer is applying these now, and then the same reviewer will check
+  the list again.
+
+✻ Crunched for 7s · done 1:08 PM
+
+› Message from test-writer
+  I made all three review fixes in
+  /Users/lyk/skill-scope/.feature/53/test-cases.md. I only edited the list: no
+  source or test files, no commits, and nothing was run.
+
+  1. **GRADE-24 is gone**, from its section and from the expected red list. The
+  new tests are now REP-09, REP-10, GRADE-22 and GRADE-23.
+  2. **REP-10** no longer has the per-character list of kept characters. It
+  still checks the exact fenced-block literal (`` '```text\nABCDEFGHIJKL\tM\nN
+  O~P\xa0Qé R\u{10348}S\n```' ``), the no-control-characters check, and the
+  guard that the quote reads back from the store unchanged. I kept the short
+  loop over the removed characters because it gives clearer failure messages.
+  The non-BMP character `\u{10348}` stays.
+  3. **REP-09**'s guard now uses the existing `await expected()` helper instead
+  of writing out the render call. It still checks for a control-character match
+  and for `\x1b` and `\x07`.
+
+  Nothing else in the list changed, including the no-stub note and GRADE-22 and
+  GRADE-23.
+  ⎿  Resuming agent a20f72f
+
+⏺ Agent "Test case list #53" finished · 11s
+
+⏺ The test-writer made all three fixes to .feature/53/test-cases.md: GRADE-24 is
+  gone, REP-10's list of kept characters is dropped, and REP-09's guard reuses
+  the existing expected() helper. The same reviewer is checking the list again
+  now. Once it's clean, I'll bring you the four test cases to approve.
+
+✻ Sautéed for 4s · done 1:08 PM
+
+› Message from reviewer
+  Re-review of /Users/lyk/skill-scope/.feature/53/test-cases.md: clean.
+
+  All three findings are fixed:
+  1. GRADE-24 is gone, and the "Expected red run" list now names only REP-09,
+  REP-10, GRADE-22 and GRADE-23.
+  2. REP-10 still checks the exact quote literal and that no control characters
+  are left. The removed-character loop stays for clearer failure messages, which
+  is fine. The kept-character list is gone.
+  3. The REP-09 fixture guard now uses the existing `await expected()` helper,
+  which renders the raw store. It still has to contain `\x1b` and `\x07`, so it
+  passes today.
+
+  None of the other cases changed, so my first review's checks still hold: the
+  expected strings match markdown.ts and grade.ts, every new test goes red only
+  on its assertions, and the file names can be created on macOS.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Agent "Review test cases #53" finished · 1m 43s
+
+⏺ The test case list passed its re-review with no findings. It needs your
+  approval before the test-writer writes the failing tests.
+
+  In every case:
+  - CSI = '\x1b[2J' (clears the screen) and OSC = '\x1b]52;c;aGk=\x07' (writes
+    the clipboard).
+  - The expected output is written by hand, never produced by the code under
+    test.
+  - Each test also checks that its seeded input really contains the control
+    characters, so it cannot pass on input that lost them.
+  - There is no stub, for the reason in the approved plan; the test(cli) commit
+    body says why.
+
+  packages/cli/src/report.test.ts
+  - REP-09: puts CSI and OSC into a Session id, a reason and a quote, then runs
+    report.
+    - The output must exactly equal renderMarkdown(buildReport(...)) of the same
+      Session with the sequences removed by hand.
+    - It must have no control characters other than \n and \t.
+    - Spot checks confirm the Markdown escaping is unchanged, for example
+      `s-[2J]52;c;aGk=` and Wrote code \[2Jbefore\]52;c;aGk= a test.
+    - A guard shows that the report package on its own still outputs ESC and
+      BEL, so the CLI is what strips them.
+  - REP-10: puts a quote (printed as is) containing the boundary characters of
+    every removed range into the report.
+    - Removed: \x00 \x08 \x0b \x0c \x0d \x0e \x1b \x1f \x7f \x80 \x9f.
+    - Kept: \t, \n, space, ~, \xa0, é and one character outside the Basic
+      Multilingual Plane, U+10348.
+    - The test checks the exact text of the quote's code block, that no control
+      characters are left, and each removed character one by one.
+
+  packages/cli/src/grade.test.ts
+  - GRADE-22: a Session whose id is CSI+OSC fails to read. Expected stdout:
+    Saved 0 Sessions.\nFailed 1 Session:\n- [2J]52;c;aGk= read_failed\n, exit 1.
+  - GRADE-23: a listed path named CSI+OSC.jsonl has no file behind it. Expected
+    stderr: Warnings (1):\n- <root>/project-a/[2J]52;c;aGk=.jsonl: cannot read 
+    last-modified time (ENOENT)\n, exit 0.
+
+  All existing REP, GRADE, main and args tests stay unchanged and must still
+  pass. In the red run, only these four new tests should fail, and only on their
+  output checks.
+
+  The full list is in .feature/53/test-cases.md. Do you approve it?
+
+✻ Cogitated for 3m 43s · done 1:08 PM
+
+❯ Test case list approved; go on to the test files.                             
+
+⏺ test-writer(Write failing tests #53)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ A test-writer is now writing the four tests into report.test.ts and
+  grade.test.ts (step 6). It will then confirm that only those four fail, and
+  only on their output checks, while every existing test still passes. A
+  separate reviewer checks the tests after that, and then I commit them as
+  test(cli).
+
+✻ Brewed for 7s · done 1:09 PM
+
+› Message from test-writer
+  I wrote the four approved tests and they are red for the intended reason.
+  REP-09, REP-10, GRADE-22 and GRADE-23 fail, each only on its first output
+  assertion, and the other 139 tests pass (143 total). `pnpm typecheck`, `pnpm
+  lint` and `pnpm format:check` pass.
+
+  **Files changed** (test files only, nothing committed):
+  - `/Users/lyk/skill-scope/packages/cli/src/report.test.ts`: new constants
+  `CSI`, `OSC`, `CSI_CLEAN`, `OSC_CLEAN` and `CONTROL = /[^\P{Cc}\t\n]/u`, plus
+  a new describe block `report: control characters`. It has a local fixture
+  builder `tddOnly(sessionId, reason, quote)`, which copies the shape of
+  `withProblem`'s `tdd` result, and holds REP-09 and REP-10.
+  - `/Users/lyk/skill-scope/packages/cli/src/grade.test.ts`: new constants
+  `CSI`, `OSC` and `CONTROL`, plus a new describe block `control characters`
+  with GRADE-22 and GRADE-23.
+
+  Otherwise the tests use the existing helpers (`run`, `seed`, `stored`,
+  `expected`, `log`, `fakes`, `gradeArgs`). There is no stub and no non-test
+  file was touched.
+
+  **Red run** (`pnpm exec vitest run packages/cli`). Every fixture guard sits
+  before the assertion that fails, so the guards ran and passed. There were no
+  import, syntax or fs errors.
+  - **REP-09** fails on
+  `expect(stdout).toBe(renderMarkdown(buildReport([clean])))`. The received text
+  matches the expected text except that ESC and BEL are still present in the
+  Session id, the quote and the reason. The guard passed: `expected()` contains
+  `\x1b` and `\x07`, so the report package leaves them in.
+  - **REP-10** fails on ``expect(stdout).toContain('```text\nABCDEFGHIJKL\tM\nN
+  O~P\xa0Qé R\u{10348}S\n```')``. The received quote still has every removed
+  edge character: `\x00`, `\x08`, `\x0b`, `\x0c`, `\r`, `\x0e`, ESC, `\x1f`,
+  DEL, `\x80` and `\x9f`. The guard passed: the quote comes back from the store
+  unchanged.
+  - **GRADE-22** fails on `expect(result).toEqual({ code: 1, stdout: 'Saved 0
+  Sessions.\nFailed 1 Session:\n- [2J]52;c;aGk= read_failed\n', stderr: '' })`.
+  The stdout line still has ESC and BEL. The guards passed: the path has `\x1b`
+  and `\x07`, `readPaths` is `[path]` and there were no grade calls.
+  - **GRADE-23** fails on `expect(result).toEqual({ code: 0, stdout: 'Saved 0
+  Sessions.\n', stderr: 'Warnings (1):\n- <root>/project-a/[2J]52;c;aGk=.jsonl:
+  cannot read last-modified time (ENOENT)\n' })`. The stderr path still has ESC
+  and BEL. The guards passed: `raw` has `\x1b` and `\x07`, and `root` has no
+  control characters.
+
+  In each diff the only difference is the control characters the fix should
+  remove, so the hand-written expected outputs look right otherwise. I could not
+  prove they turn green without the fix in `main.ts`, which I was told not to
+  touch.
+
+⏺ reviewer(Review test files #53)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write failing tests #53" finished · 1m 25s
+
+⏺ The four new tests are written, and they fail for the right reason. REP-09,
+  REP-10, GRADE-22 and GRADE-23 each fail only on their output check, because
+  ESC, BEL and the other control characters still appear in the printed text.
+  The other 139 tests pass, as do pnpm typecheck, pnpm lint and pnpm 
+  format:check.
+
+  A separate reviewer is checking the test files now (step 7). Once it's clean,
+  I'll commit them as test(cli) and start the implementation.
+
+✻ Cooked for 9s · done 1:11 PM
+
+› Message from reviewer
+  Test review for #53 (uncommitted changes in
+  /Users/lyk/skill-scope/packages/cli/src/report.test.ts and
+  /Users/lyk/skill-scope/packages/cli/src/grade.test.ts): clean apart from two
+  nits. Nothing blocks the `test(cli)` commit.
+
+  **What I checked**
+  - **Matches test-cases.md:** The diff adds exactly REP-09, REP-10, GRADE-22
+  and GRADE-23. Their seeds, constants (`CSI`, `OSC`, `CSI_CLEAN`, `OSC_CLEAN`,
+  `CONTROL`), assertions and fixture guards match the cases. No other tests were
+  added or changed, and there is no stub, as the plan says.
+  - **Expected values are written by hand:**
+    - REP-09 builds its expected Markdown with
+  `renderMarkdown(buildReport([clean]))`, where `clean` is typed out with
+  literal `[2J` and `]52;c;aGk=`.
+    - REP-10, GRADE-22 and GRADE-23 compare against literal strings. GRADE-23
+  builds its path with `join(root, 'project-a', '[2J]52;c;aGk=.jsonl')`.
+    - The `CONTROL` regex is used only in "no match" checks and guards, never to
+  build an expected value.
+  - **Guards are meaningful and pass today:**
+    - REP-09 checks that the report package's own output still contains ESC and
+  BEL, so any stripping must come from the CLI.
+    - REP-10 checks that the store keeps every edge character, `\x00` included.
+    - GRADE-22 checks that `readPaths` is `[path]` with ESC and BEL in it, and
+  that `gradeCalls` is `[]`.
+    - GRADE-23 checks that `raw` holds ESC and BEL and that `root` has no
+  control characters.
+    - None of the four tests fails on a guard.
+  - **They fail for the right reason:** `pnpm exec vitest run packages/cli`
+  gives 4 failed and 139 passed (143). The four failures are exactly the new
+  tests, and each one fails on an output assertion: `toEqual` on result for the
+  GRADE tests, `toBe` on stdout for REP-09, `toContain` on the quote block for
+  REP-10. All other REP, GRADE, main and args tests pass.
+  - **They go green with a correct fix:** I copied the repo, without `.git`, to
+  `/private/tmp/claude-501/s/707220825950/scratchpad/repo` and applied the
+  planned wrapper in that copy's `main.ts` (`rawIo`, then `stdout`/`stderr`
+  passed through `text.replace(/[^\P{Cc}\t\n]/gu, '')`). Result: 143 passed out
+  of 143. The repo's working tree was not touched.
+  - **Static checks:** `pnpm typecheck` and `pnpm lint` pass, and Prettier finds
+  no issues in `packages/cli/src`.
+  - **Style:** The tests use the existing `run`, `seed`, `stored`, `expected`,
+  `log`, `fakes` and `gradeArgs` helpers. `GradedSession` is a type-only import.
+  Glossary terms are used ("Session", "Evaluation Results"). Everything is
+  tested through `main`'s output, so no test depends on how the stripping is
+  implemented. Items that should be filtered out are covered (the removed edge
+  characters), and so are characters that must be kept (`\t`, `\n`, space, `~`,
+  `\xa0`, `é`, a non-BMP character).
+
+  **Findings**
+
+  1. nit, /Users/lyk/skill-scope/packages/cli/src/report.test.ts:26-34. The new
+  constants were inserted between `GRADER` and `HASH`. `HASH` belongs with the
+  existing fixture constants that `withProblem` uses, and now has no blank line
+  before it. Fix: move the CSI/OSC/CONTROL block below `const HASH = ...`, or
+  add a blank line before `HASH`.
+
+  2. nit, /Users/lyk/skill-scope/packages/cli/src/report.test.ts, REP-10 guard
+  (`expect(output?.status === 'graded' && output.results[0]).toMatchObject({
+  quote })`). The `&&` trick works, because `false` fails `toMatchObject`, but
+  it is harder to read than needed. Fix: `expect(output).toMatchObject({ status:
+  'graded', results: [{ quote }] });`.
+
+  **Not a finding:** the untracked
+  `/Users/lyk/skill-scope/p3-44-feature-skill.txt` is not part of this change.
+  Make sure it is not staged in the `test(cli)` commit.
+  ⎿  Resuming agent a18da7a
+⏺ Agent "Review test files #53" finished · 1m 38s
+
+⏺ The test review came back clean apart from two style nits in report.test.ts: a
+  misplaced constants block, and a hard-to-read check in REP-10. The reviewer
+  also ran the planned fix on a scratch copy of the repo, and all 143 tests
+  passed. The test-writer is fixing the two nits now; then I'll commit the tests
+  as test(cli).
+
+✻ Sautéed for 6s · done 1:12 PM
+
+› Message from test-writer
+  I applied both nits in
+  `/Users/lyk/skill-scope/packages/cli/src/report.test.ts`, and the four new
+  tests are still red, each on its output assertion. Only test files changed and
+  nothing is committed.
+
+  1. The `CSI`/`OSC`/`CSI_CLEAN`/`OSC_CLEAN`/`CONTROL` block now sits below
+  `const HASH = 'a'.repeat(64);`, with a blank line after it. `GRADER` and
+  `HASH` are next to each other again, as they were before, so the diff above
+  the describe blocks is only the added block.
+  2. The REP-10 guard is now `expect(output).toMatchObject({ status: 'graded',
+  results: [{ quote }] });`. It still passes.
+
+  `pnpm exec vitest run packages/cli` has exactly REP-09, REP-10, GRADE-22 and
+  GRADE-23 failing, with the same assertions as before. The guards before them
+  pass and all other CLI tests pass. I ran `pnpm typecheck`, `pnpm lint` and
+  `pnpm format:check` after the block move and all three passed. After the last
+  small edit, which only removed the blank line between `GRADER` and `HASH`, I
+  re-ran the CLI tests and a prettier check on `report.test.ts`, and both still
+  came out the same.
+
+⏺ Bash(git status --short && pnpm exec vitest run packages/cli 2>&1 | grep -E
+      "FAIL|Tests " | head -10 && pnpm typecheck >/dev/null && pnpm lint
+      >/dev/null && pnpm for…)
+  ⎿   M packages/cli/src/grade.test.ts
+      M packages/cli/src/report.test.ts
+     ?? p3-44-feature-skill.txt
+     … +14 lines (ctrl+o to expand)
+
+⏺ Agent "Write failing tests #53" finished · 55s
+
+⏺ Bash(git add packages/cli/src/report.test.ts packages/cli/src/grade.test.ts &&
+      git diff --cached --stat && git commit -q -F - <<'EOF'
+      test(cli): control characters i…)
+  ⎿   packages/cli/src/grade.test.ts  | 48 ++++++++++++++++++++
+      packages/cli/src/report.test.ts | 99 ++++++++++++++++++++++++++++++++
+     +++++++++
+     … +2 lines (ctrl+o to expand)
+
+⏺ implementer(Implement fix #53)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I committed the four failing tests as e7edddb test(cli): control characters in
+  printed output (#53). The commit body explains why there is no stub. Before
+  committing, I checked that exactly those four tests fail and that typecheck,
+  lint and format checks pass. The untracked p3-44-feature-skill.txt stayed out
+  of the commit.
+
+  An implementer is now writing the fix (step 8):
+  - the stripping wrapper in main.ts
+  - the approved edits to docs/tech/cli.md
+  - your one sentence in docs/dev/security.md A05
+
+  After that, a code reviewer and a security reviewer each check it, and it has
+  to pass every Definition of Done check before the fix(cli) commit.
+
+✻ Churned for 50s · done 1:15 PM
+
+› Message from implementer
+  I implemented #53 as the plan says, and all Definition of Done checks pass.
+  REP-09, REP-10, GRADE-22 and GRADE-23 now pass, along with every existing
+  test. Nothing is committed.
+
+  **Changes**
+  - `/Users/lyk/skill-scope/packages/cli/src/main.ts`:
+    - Added a private `stripControlChars(text)`, which is
+  `text.replace(/[^\P{Cc}\t\n]/gu, '')`, with a doc line and a one-line comment
+  naming the ranges: C0 except `\t` and `\n`, DEL and C1 (`\x00-\x08`,
+  `\x0b-\x1f`, `\x7f-\x9f`).
+    - Renamed the `main` parameter to `rawIo`. The exported signature and
+  `CliIo` are unchanged.
+    - At the top of `main`, `io` is now built as `{ ...rawIo, stdout: (text) =>
+  rawIo.stdout(stripControlChars(text)), stderr: ... }`, so `steps` passes
+  through.
+  - `/Users/lyk/skill-scope/docs/tech/cli.md`: only the edits the plan lists:
+    - 1.5, first bullet: "with control characters stripped (1.6).
+  `renderMarkdown` escapes only Markdown".
+    - 1.6: removed ", escaped by `@skill-scope/report`" from "Never printed" and
+  added the **Control characters** paragraph.
+    - 4.1: the `main.ts` row now starts with "strips control characters from all
+  output (1.6)".
+    - 5: the new clauses are appended to the `grade.test.ts` and
+  `report.test.ts` rows.
+  - `/Users/lyk/skill-scope/docs/dev/security.md`: added one sentence to A05:
+  "The CLI strips terminal control characters (other than `\n` and `\t`) from
+  everything it prints."
+
+  I did not change `bin.ts`, `args.ts`, `grade.ts`, `report.ts`,
+  `packages/report` or any test.
+
+  **Diff stat**
+  ```
+   docs/dev/security.md     |  3 ++-
+   docs/tech/cli.md         | 12 +++++++-----
+   packages/cli/src/main.ts | 13 ++++++++++++-
+   3 files changed, 21 insertions(+), 7 deletions(-)
+  ```
+
+  **Check results**
+  - `pnpm format:check`: passes.
+  - `pnpm lint`: passes with no output. `no-control-regex` did not fire.
+  - `pnpm typecheck`: passes in every package.
+  - `pnpm test:unit`: 22 test files and 599 tests pass. Coverage is 91.63%
+  statements, 87.9% branches, 92.79% functions and 92.34% lines, all above the
+  70% minimum.
+  - `pnpm audit --audit-level high`: no high or critical issues. It reports 3
+  vulnerabilities: 1 low and 2 moderate.
+
+  **Choices the plan left open:** none. The A05 sentence wraps onto a new line
+  to match the paragraph's existing line length. No benchmark is needed, because
+  only printed text changes, not Evaluation Results.
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ reviewer (Code review fix #53)
+   └ security-reviewer (Security review fix #53)
+
+⏺ Agent "Implement fix #53" finished · 1m 17s
+
+⏺ The fix is implemented. main.ts now wraps io.stdout and io.stderr so every
+  write drops control characters except \n and \t. The docs/tech/cli.md edits
+  and your docs/dev/security.md A05 sentence are in.
+
+  According to the implementer:
+  - All 599 tests pass, including the four new ones.
+  - Coverage is 92.34% of lines.
+  - pnpm format:check, pnpm lint, pnpm typecheck and pnpm audit --audit-level 
+    high pass. The audit finds no high or critical issues, only 1 low and 2
+    moderate.
+
+  A code reviewer and a security reviewer are checking the change now, and the
+  code reviewer is re-running every check itself. If both come back clean, I'll
+  make the fix(cli) commit.
+
+✻ Sautéed for 14s · done 1:17 PM
+
+› Message from security-reviewer
+  Security review of #53 (branch fix/53-strip-control-chars): **clean**. I found
+  no must-fix or should-fix issues. There are three informational notes, all
+  out of scope.
+
+  **A05 Injection: the stripping**
+  - **Output paths:** in `packages/*/src` (excluding tests), the only direct
+  `process.stdout`/`process.stderr` use is
+  `/Users/lyk/skill-scope/packages/cli/src/bin.ts`, and it is just the raw
+  `CliIo` it passes to `main`. No `console.*` or `process.emitWarning` exists in
+  any package `main` calls (cli, core, report, store, grader, session-reader).
+  - **Wrapper:** `main`
+  (`/Users/lyk/skill-scope/packages/cli/src/main.ts:34-39`) wraps `io` before
+  its first write. `runGradeCommand` and `runReportCommand` only receive the
+  wrapped `io`, so every write goes through it: usage, usage errors, fatal
+  errors, the lock refusal, the summary, warnings, the empty-store message and
+  the report Markdown.
+  - **Grader process:** the `claude` process the Grader starts
+  (`/Users/lyk/skill-scope/packages/grader/src/claude-cli.ts:47`) has stderr set
+  to `'ignore'`, so model or tool output cannot reach the terminal past the
+  wrapper.
+  - **Argument errors:** errors from `parseArgs` are caught in `args.ts` and
+  turned into fixed messages, so nothing unstripped escapes through an unhandled
+  rejection.
+  - **Character set:** I checked `/[^\P{Cc}\t\n]/gu` against every code point.
+  It removes exactly 63: U+0000-0008, U+000B-001F, U+007F-009F. `\t` and `\n`
+  are kept. That matches the issue (C0 except `\n`/`\t`, DEL, C1). Removal works
+  per character with no state, so a sequence split across two writes is still
+  neutralised. The leftover printable text (for example `[2J`) cannot do
+  anything.
+  - **Tests:** the committed tests in e7edddb (REP-09, REP-10, GRADE-22,
+  GRADE-23) cover OSC 52 and CSI 2J in a `reason`, a `quote`, a Session id and a
+  warning path, plus the edge of each range. `vitest run packages/cli` passes:
+  143 tests.
+
+  **Rest of the checklist**
+  - **No new data printed or sent:** the change adds no output, network call or
+  logging, and no new path for raw Session content, code or model keys. Error
+  output still shows only error codes.
+  - **No secrets:** none are committed, printed or stored.
+  - **Dependencies:** none added (no changes to `package.json` or
+  `pnpm-lock.yaml`). `pnpm audit --audit-level high` passes: 1 low and 2
+  moderate, which were already there. `pnpm lint` passes.
+  - **Docs:** the edits to `/Users/lyk/skill-scope/docs/tech/cli.md` and the
+  one-sentence A05 addition to `/Users/lyk/skill-scope/docs/dev/security.md`
+  (which the user approved in the plan) match the code. The incorrect claim
+  "escaped by `@skill-scope/report`" is corrected.
+
+  **Out-of-scope notes (no action for #53)**
+  1. **Unicode format characters still pass.** The wrapper does not remove bidi
+  controls (U+202A-202E, U+2066-2069), zero-width characters (U+200B-200D,
+  U+FEFF) or U+2028/2029. They cannot run terminal escape sequences, but Grader
+  or Session text could use them to reorder or hide what is shown (Trojan Source
+  style). The issue scopes them out; a follow-up issue could strip Unicode
+  category `Cf` as well if wanted.
+  2. **The benchmark prints unstripped text.**
+  `/Users/lyk/skill-scope/packages/benchmark/src/run.ts:123` prints
+  `result.failure` and target names with `console.log`, without stripping. It is
+  a developer-only tool, run by hand over the in-repo set, and not part of the
+  CLI, so the risk is low. Note it in case the benchmark ever runs over
+  untrusted Sessions.
+  3. **Visible leftovers.** After stripping, the printable remains of a sequence
+  (for example `]52;c;aGk=`) still appear in the output. That is harmless, and
+  the plan accepts it.
+
+⏺ The security review is clean. Every write the CLI makes goes through the
+  wrapper in main, and the character set matches the issue exactly. The reviewer
+  left three out-of-scope notes, which I'll pass on in the final report. I'm
+  still waiting for the code review before the fix(cli) commit.
+
+✻ Brewed for 2s · done 1:18 PM
+
+⏺ Agent "Security review fix #53" finished · 51s
+
+› Message from reviewer
+  Step 8 code review for #53: no findings, the implementation is clean.
+
+  **Acceptance criteria** (`/Users/lyk/skill-scope/packages/cli/src/main.ts`)
+  - **Wrapping:** `main` wraps the `io` it is given right at the start, before
+  anything is printed. `stdout` and `stderr` each pass the text through
+  `stripControlChars` and then call the original function. The `...rawIo` spread
+  keeps `steps` as it is. The exported signature `main(args: string[], io:
+  CliIo)` is unchanged; only the parameter name inside the function changed.
+  - **The character set:** the regex `/[^\P{Cc}\t\n]/gu` matches exactly
+  U+0000-U+0008, U+000B-U+001F and U+007F-U+009F. So `\n` and `\t` are kept, and
+  the other C0 characters (including `\r` and ESC), DEL and C1 are removed.
+  This matches the approved scope, which removes `\r` on purpose. The regex has
+  no control-character literal, so ESLint's `no-control-regex` does not fire.
+  - **Nothing gets around the wrapper:** help (`USAGE`), usage errors, the fatal
+  `catch` line, `runGradeCommand` and `runReportCommand` all write through the
+  wrapped `io`. The only `process.stdout` / `process.stderr` calls in
+  `packages/cli/src` are in `bin.ts`, and those are the raw functions `main`
+  wraps.
+  - **Files changed:** `git diff e7edddb --stat` shows only `main.ts`,
+  `docs/tech/cli.md` and `docs/dev/security.md`. `bin.ts`, `packages/report` and
+  all tests are unchanged.
+
+  **KISS and YAGNI**
+  - One private function and one wrapper object. No new module, export or
+  dependency.
+  - The approved plan says no stub was needed, and none was added.
+
+  **Docs**
+  - `/Users/lyk/skill-scope/docs/tech/cli.md`: the edits are limited to the
+  plan's sections 1.5, 1.6, 4.1 and 5, and the wording matches plan section 6.
+  Section 1.6 no longer says the Markdown is "escaped by `@skill-scope/report`".
+  Nothing else was reformatted.
+  - `/Users/lyk/skill-scope/docs/dev/security.md` A05: one sentence was
+  appended, as the user decided. The surrounding lines were not reflowed.
+  - The glossary terms (Session, Grader, Evaluation Results) are used correctly.
+
+  **Definition of Done checks** (I ran them myself)
+  - `pnpm format:check`: passes.
+  - `pnpm lint`: passes.
+  - `pnpm typecheck`: passes.
+  - `pnpm test:unit`: 22 files and 599 tests pass, including REP-09, REP-10,
+  GRADE-22 and GRADE-23. Coverage is 91.63% statements, 87.9% branches, 92.79%
+  functions and 92.34% lines, above the 70% minimum.
+  - `pnpm audit --audit-level high`: 1 low and 2 moderate, nothing high or
+  critical.
+
+  One thing I checked and decided was not a finding: the doc comment on
+  `stripControlChars` (`main.ts:27`) is 107 characters long. Prettier passes,
+  and other files in `packages/cli/src` (`args.ts`, `grade.ts`, `report.ts`)
+  already have comment lines over 100 characters.
+
+⏺ Bash(git diff packages/cli/src/main.ts && git status --short)
+  ⎿  diff --git a/packages/cli/src/main.ts b/packages/cli/src/main.ts
+     index b910b14..11522a4 100644
+     --- a/packages/cli/src/main.ts
+     … +25 lines (ctrl+o to expand)
+
+⏺ Agent "Code review fix #53" finished · 1m 11s
+
+⏺ Bash(git add packages/cli/src/main.ts docs/tech/cli.md docs/dev/security.md &&
+      git diff --cached --stat && git commit -q -F - <<'EOF'
+      fix(cli): strip terminal contro…)
+  ⎿   docs/dev/security.md     |  3 ++-
+      docs/tech/cli.md         | 12 +++++++-----
+      packages/cli/src/main.ts | 13 ++++++++++++-
+     … +4 lines (ctrl+o to expand)
+
+⏺ Issue #53 is fixed and committed on fix/53-strip-control-chars. Nothing is
+  pushed yet.
+
+  Commits
+  - e7edddb test(cli): control characters in printed output (#53): four new
+    tests (REP-09, REP-10, GRADE-22, GRADE-23). They failed before the fix, and
+    the commit body explains why there is no stub.
+  - 3859236 fix(cli): strip terminal control characters from output (#53):
+    - main now strips every control character except \n and \t from everything
+      written to stdout and stderr: the other C0 characters (including ESC and
+      \r), DEL and C1.
+    - docs/tech/cli.md 1.6 is corrected, with matching edits in 1.5, 4.1 and 5.
+    - Your one sentence is added to docs/dev/security.md A05.
+
+  No refactor commit was needed. bin.ts, packages/report and the existing tests
+  are unchanged.
+
+  Checks (all run after the fix)
+  - pnpm format:check, pnpm lint and pnpm typecheck pass.
+  - pnpm test:unit: all 599 tests pass, with 92.34% line coverage (91.63%
+    statements, 87.9% branches, 92.79% functions).
+  - pnpm audit --audit-level high: nothing high or critical; 1 low and 2
+    moderate, the same as before this change.
+  - Code review and security review both came back with no findings.
+  - No benchmark is needed, because only printed text changes, not Evaluation
+    Results.
+
+  Security notes that are outside this issue (follow-ups if you want them):
+  1. Invisible Unicode characters still get through. These include
+     text-direction overrides like U+202E, zero-width characters and
+     U+2028/2029. They can't run escape sequences, but Grader or Session text
+     could use them to reorder or hide what you see.
+  2. packages/benchmark/src/run.ts:123 prints without stripping. It's a
+     developer tool run over the repo's own test set, so the risk is low.
+
+  Still needs you: push the branch and open the PR with --base 
+  feat/44-report-command. Should I go ahead? The untracked
+  p3-44-feature-skill.txt stays out of both commits.
+
+✻ Baked for 10m 29s · done 1:20 PM
+
+❯ Push the branch, then show me the full PR title and body before gh pr create. 
+  Use                                                                           
+  --base feat/44-report-command, end with "Closes #53", no "Generated with      
+  Claude Code" line.                                                            
+  AI Disclosure: Tool names the /feature skill and its subagents; Human review  
+  lists my                                                                      
+  decisions (strip at the CLI output layer in main instead of packages/report,  
+  add the A05                                                                   
+  sentence to docs/dev/security.md). Under Out of scope, list both security     
+  notes with one line                                                           
+  each on why they are left out: invisible Unicode cannot run escape sequences  
+  (YAGNI), and the                                                              
+  benchmark is a developer tool run over the repo's own test set.               
+
+⏺ Bash(git push -u origin fix/53-strip-control-chars 2>&1 | tail -5)
+  ⎿  To https://github.com/yike2/skill-scope.git
+        c158ad3..3859236  fix/53-strip-control-chars -> fix/53-strip-contro
+     l-chars
+     … +2 lines (ctrl+o to expand)
+
+  Made 1 scratchpad edit +39 (ctrl+o to expand)
+
+⏺ I pushed the branch; origin/fix/53-strip-control-chars is at 3859236. Here is
+  the PR to check before I create it.
+
+  Title: fix(cli): strip terminal control characters from output (#53)
+
+  Command: gh pr create --base feat/44-report-command --head 
+  fix/53-strip-control-chars --title "…" --body-file 
+  /private/tmp/claude-501/s/707220825950/scratchpad/pr-53-body.md
+
+  Body:
+
+  ## Summary
+
+  `skill-scope` printed text it did not write itself to the terminal without
+  removing terminal control characters. That text includes model-written
+  `reason`, `cause`, suggestion and `quote` text in the `report` Markdown, and
+  Session ids and paths in the `grade` summary and warnings. Text injected into
+  a Session could steer the Grader into writing escape sequences such as OSC 52
+  (writes the clipboard), OSC 8 (links that hide their target) or cursor and
+  erase sequences.
+
+  `main` (`packages/cli/src/main.ts`) now wraps the `io.stdout` and `io.stderr`
+  it is given. Everything the CLI prints (usage, errors, the `grade` summary and
+  warnings, the `report` Markdown) keeps `\n` and `\t` and loses every other C0
+  control character (including ESC and `\r`), DEL and every C1 control
+  character. The regex is `/[^\P{Cc}\t\n]/gu`, which passes ESLint's
+  `no-control-regex` with no disable comment. `bin.ts` and `packages/report` are
+  unchanged: Markdown escaping stays in `@skill-scope/report`, and terminal
+  stripping belongs to the CLI's output.
+
+  Docs:
+  - `docs/tech/cli.md`: 1.6 no longer says the `report` Markdown is "escaped by
+  `@skill-scope/report`" and adds a short paragraph on the stripping. 1.5, the
+  `main.ts` row in 4.1 and the test rows in 5 are updated to match.
+  - `docs/dev/security.md` A05: one sentence saying the CLI strips terminal
+  control characters (other than `\n` and `\t`) from everything it prints.
+
+  ## Commits
+
+  - `e7edddb` test(cli): control characters in printed output (#53)
+  - `3859236` fix(cli): strip terminal control characters from output (#53)
+
+  ## Checks
+
+  - `pnpm format:check`: pass
+  - `pnpm lint`: pass
+  - `pnpm typecheck`: pass
+  - `pnpm test:unit`: 22 files, 599 tests pass. Coverage: 91.63% statements,
+  87.9% branches, 92.79% functions, 92.34% lines (minimum 70%)
+  - `pnpm audit --audit-level high`: no high or critical issues (1 low and 2
+  moderate, the same as before)
+  - Security checklist (`docs/dev/security.md`): reviewed. A05 Injection is
+  closed for everything the CLI prints. No new output, network call or
+  dependency, and no raw Session content, code or model keys are printed or
+  sent.
+  - Benchmark: not run. Only printed text changes, not Evaluation Results.
+
+  ## Out of scope
+
+  - Invisible Unicode characters (bidi overrides such as U+202E, zero-width
+  characters, U+2028/2029) are not stripped. They cannot run escape sequences,
+  and the issue scopes stripping to C0, DEL and C1 (YAGNI).
+  - `packages/benchmark/src/run.ts` still prints without stripping. The
+  benchmark is a developer tool run by hand over the repo's own test set, not
+  over untrusted Sessions.
+  - `bin.ts` and `packages/report` are not changed.
+
+  ## AI Disclosure
+
+  - Tool: Claude Code (Claude Opus 5.5), using the `/feature` skill and its
+  subagents: `planner`, `test-writer`, `implementer`, `reviewer` and
+  `security-reviewer`
+  - Approx. % AI-generated: ~95% (code, tests, docs and this PR body)
+  - Human review: approved the plan, the test case list and this PR. Decisions
+  made by hand: strip at the CLI output layer in `main` instead of in
+  `packages/report`, and add the A05 sentence to `docs/dev/security.md`.
+
+  Closes #53
+
+  Check these before I create it:
+  - AI percentage: "~95%" is my estimate, so change it if you see it
+    differently.
+  - Human review line: it says you "approved … this PR", which only becomes true
+    once you say go. The two decisions you listed are in it.
+  - Extra Out of scope line: I added "bin.ts and packages/report are not
+    changed", because the issue lists it as a criterion. Tell me if you want
+    only the two security notes.
+  - "Closes #53": since the PR targets feat/44-report-command and not main,
+    GitHub won't close #53 automatically when this PR merges. It only closes
+    once the change reaches main.
+
+  Should I run gh pr create with this?
+
+✻ Brewed for 30s · done 1:24 PM
+
+❯ One change, then create the PR: remove the packages/benchmark/src/run.ts line 
+  from Out of                                                                   
+  scope. In the invisible-Unicode line, add "left for later if needed". Keep    
+  the rest, including                                                           
+  the "bin.ts and packages/report are not changed" line and ~95%.               
+
+  Made 1 scratchpad edit +2 -3 (ctrl+o to expand)
+
+⏺ Bash(sed -n '/## Out of scope/,/## AI/p'
+      /private/tmp/claude-501/s/707220825950/scratchpad/pr-53-body.md && gh pr
+      create --base feat/44-report-command --head fix/53-…)
+  ⎿  ## Out of scope
+
+     - Invisible Unicode characters (bidi overrides such as U+202E, zero-wi
+     … +14 lines (ctrl+o to expand)
+⏺ I opened PR #55 against feat/44-report-command:
+  https://github.com/yike2/skill-scope/pull/55
+
+  Out of scope now has two lines:
+  - the invisible-Unicode line, ending with "so they are left for later if
+    needed"
+  - "bin.ts and packages/report are not changed"
+
+  The benchmark line is gone. Everything else matches the body you saw,
+  including "~95%", "Closes #53" and no "Generated with Claude Code" line.
+
+  Because the PR targets feat/44-report-command, GitHub won't close #53 when it
+  merges there. The issue closes once the change reaches main. I haven't merged
+  anything; when you're ready, the workflow says to use a merge commit.
+
+✻ Worked for 10s · done 1:24 PM

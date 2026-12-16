@@ -1,0 +1,710 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ Task: issue #41 — write design docs for the local store and the CLI (Sprint   
+  1, part of epic                                                               
+  #40). Docs only; the code comes in #42 (SQLite store), #43 (grade command),   
+  #44 (report command).                                                         
+                                                                                
+  Inputs (read all of them; several are on open PR branches, not on main yet):  
+  - gh issue view 41, and #42, #43, #44 for what the code must do.              
+  - docs/tech/TEMPLATE.md: both docs must follow it.                            
+  - The new design is in PR #31 (not merged): read docs/prd.md, CLAUDE.md and   
+  GLOSSARY.md                                                                   
+    with git show origin/docs/30-manual-grading:<path>. Use it, not main, where 
+  they differ.                                                                  
+  - The interfaces are in PR #34 (not merged): git show                         
+  origin/feat/13-pipeline:<path> for                                            
+    packages/core/src/storage.ts, run-grading.ts, select-sessions.ts and        
+  docs/tech/core.md.                                                            
+  - packages/grader (GradeOutput, the model option) and packages/report on      
+  main.                                                                         
+    Run git fetch origin first. Do not check out other branches.                
+                                                                                
+  Decisions the docs must make, each with a short reason:                       
+  1. SQLite library. Check the official Node.js docs for the Node version in    
+  .nvmrc (and the                                                               
+     engines field) whether built-in node:sqlite is stable or needs a           
+  flag/warns. Cite the doc                                                      
+     page. Prefer no new dependency (KISS) unless the docs show a real problem. 
+  2. Store: database file location (default and how to override), schema,       
+  behaviour when the same                                                       
+     Session id is saved twice, and that only Grader output is stored, never    
+  raw Session content.                                                          
+  3. CLI: package name, how it is run, commands grade and report, every option  
+  with its                                                                      
+     default (matching the PRD), argument parsing (prefer built-in node:util    
+  parseArgs), output,                                                           
+     exit codes, and what is never printed.                                     
+  4. Test plan for each doc, including items that must be filtered out or       
+  rejected.                                                                     
+                                                                                
+  Constraints:                                                                  
+  - Create only docs/tech/store.md and docs/tech/cli.md. Do not edit any other  
+  file (if CLAUDE.md                                                            
+    or the PRD should change, list it as an open question).                     
+  - KISS/YAGNI: design only what #42-#44 need; no daemon, no server upload.     
+  - English only. Do not commit.                                                
+  - List anything unclear as open questions instead of guessing.                
+                                                                                
+  Show the plan, then stop and wait for my approval.                            
+
+⏺ Bash(git fetch origin 2>&1 | tail -2; cat .nvmrc; grep -n engines -A3
+      package.json; for i in 41 42 43 44; do echo "=== #$i"; gh issue view $i;
+      done)
+  ⎿  22
+     6:  "engines": {
+     7-    "node": ">=22"
+     … +130 lines (ctrl+o to expand)
+
+⏺ Bash(cat docs/tech/TEMPLATE.md; ls docs/tech; echo ====PRD; git show
+      origin/docs/30-manual-grading:docs/prd.md)
+  ⎿  # <Module Name>
+
+     One or two sentences on what this module does.
+     … +150 lines (ctrl+o to expand)
+
+⏺ Bash(B=origin/docs/30-manual-grading; git diff main $B --stat; git diff main
+      $B -- CLAUDE.md GLOSSARY.md)
+  ⎿   CLAUDE.md                   | 20 +++++++-------------
+      GLOSSARY.md                 |  4 ++--
+      docs/dev/security.md        |  9 +++------
+     … +78 lines (ctrl+o to expand)
+
+⏺ Bash(B=origin/feat/13-pipeline; git diff main $B --stat; for f in
+      packages/core/src/storage.ts packages/core/src/run-grading.ts
+      packages/core/src/select-sessions.ts…)
+  ⎿   CLAUDE.md                                       |   4 +-
+      docs/tech/core.md                               | 228 ++++++++++
+      docs/tech/session-reader.md                     |  46 +-
+     … +484 lines (ctrl+o to expand)
+
+⏺ Bash(ls packages/*/src; sed -n 1,400p docs/tech/grader.md | grep -n -i -E
+      "model|key|GradeOutput|status|env|interface|type " | head -80)
+  ⎿  packages/core/src:
+     index.test.ts
+     index.ts
+     … +184 lines (ctrl+o to expand)
+
+⏺ Bash(sed -n 225,305p docs/tech/grader.md; echo =====REPORT; cat
+      docs/tech/report.md | sed -n 1,200p)
+  ⎿  function callClaudeCli(
+       request: ModelRequest,
+       options?: { command?: string; timeoutMs?: number }, // defaults: 'cl
+     … +278 lines (ctrl+o to expand)
+
+⏺ I've read the issues, PR #31's PRD/CLAUDE.md/glossary, PR #34's core
+  interfaces, and the grader/report docs. Next I'm checking the Node 22 docs for
+  node:sqlite and a few remaining details.
+
+⏺ web-fetch(Check node:sqlite stability in Node 22)
+  ⎿  Received 3.7KB
+
+⏺ Bash(git show origin/docs/30-manual-grading:docs/dev/security.md | head -80;
+      grep -rn -i "model" docs/tech/grader.md | grep -i -E
+      "default|haiku|sonnet" | head; cat…)
+  ⎿  # Security
+
+     How the OWASP Top 10:2025 applies to Skill Scope. The core promise: ra
+     … +116 lines (ctrl+o to expand)
+
+⏺ Bash(node --version; node -e "require('node:sqlite'); console.log('loaded')"
+      2>&1; grep -c "tsx@" pnpm-lock.yaml; ls node_modules/.bin | grep -E
+      "^(tsx|vite-node|ts-…)
+  ⎿  v22.18.0
+     loaded
+     (node:20657) ExperimentalWarning: SQLite is an experimental feature an
+     … +7 lines (ctrl+o to expand)
+
+⏺ Node 22.18 runs node:sqlite without a flag but warns that it is experimental,
+  and Node can't execute our TypeScript directly because the .js imports don't
+  resolve. Before I write the plan, I need your decision on how the CLI should
+  be run. · summary
+
+⏺ Answered Claude's questions:
+  ⎿  · There is no build step, and Node 22.18 can't run our TS sources (`import 
+     './x.js'` doesn't resolve to x.ts). How should `skill-scope` be run in 
+     Sprint 1? → tsx dev dependency (Recommended)
+     · The PRD names no default Grader model (the grader doc's examples are 
+     'haiku' and 'claude-sonnet-5-5'). What should `--model` default to? → 
+     Required, no default (Recommended)
+     · Where should the SQLite storage adapter (#42) live? CLAUDE.md's planned 
+     packages list only cli and daemon. → packages/store (Recommended)
+
+⏺ Updated plan
+  ⎿  /plan to preview
+  ⎿  Rejected Claude's plan:
+     ╭─────────────────────────────────────────────────────────────────────────╮
+     │ Plan: issue #41, design docs for the local store and the CLI            │
+     │                                                                         │
+     │ Context                                                                 │
+     │                                                                         │
+     │ Epic #40 (Sprint 1) needs a local SQLite store (#42) and a CLI with     │
+     │ grade (#43) and report (#44).                                           │
+     │ #41 writes their design first so tests and code follow reviewed         │
+     │ decisions. This task produces docs only:                                │
+     │ docs/tech/store.md and docs/tech/cli.md, both following                 │
+     │ docs/tech/TEMPLATE.md, in the style of                                  │
+     │ docs/tech/core.md (PR #34) and docs/tech/report.md. No other file is    │
+     │ touched, nothing is committed.                                          │
+     │                                                                         │
+     │ Sources used: issues #41–#44, PR #31 (origin/docs/30-manual-grading:    │
+     │ PRD, CLAUDE.md, GLOSSARY), PR #34                                       │
+     │ (origin/feat/13-pipeline: storage.ts, run-grading.ts,                   │
+     │ select-sessions.ts, docs/tech/core.md),                                 │
+     │ docs/tech/grader.md and docs/tech/report.md on main.                    │
+     │                                                                         │
+     │ User decisions already made: run with tsx, --model is required, the     │
+     │ store lives in packages/store.                                          │
+     │                                                                         │
+     │ Facts checked                                                           │
+     │                                                                         │
+     │ - Node docs (https://nodejs.org/docs/latest-v22.x/api/sqlite.html):     │
+     │   node:sqlite is "Stability: 1.1 - Active                               │
+     │   development". The History table says v22.13.0 removed the             │
+     │   --experimental-sqlite flag ("still experimental").                    │
+     │   In v24 it is 1.2, Release candidate. API: DatabaseSync(path), exec,   │
+     │   prepare, close; there is no transaction helper.                       │
+     │ - Checked locally on Node v22.18.0: require('node:sqlite') loads        │
+     │   without a flag but prints                                             │
+     │   ExperimentalWarning: SQLite is an experimental feature… to stderr.    │
+     │ - util.parseArgs (https://nodejs.org/docs/latest-v22.x/api/util.html#ut │
+     │   ilparseargsconfig) is stable since v20.0.0.                           │
+     │   It supports strict, allowPositionals, string/boolean types and        │
+     │   default.                                                              │
+     │ - Checked locally: Node 22.18 type stripping cannot run our sources,    │
+     │   because import './b.js' does not resolve to b.ts. Hence tsx.          │
+     │ - GradeOutput holds no events or log text. It does hold quotes (exact   │
+     │   substrings of Rule File, Skill body or                                │
+     │   description) and model-written reason/cause/suggestion.               │
+     │                                                                         │
+     │ docs/tech/store.md (@skill-scope/store, for #42)                        │
+     │                                                                         │
+     │ 1. Functional Definition                                                │
+     │    - Does / does not table. It implements StorageAdapter from           │
+     │      @skill-scope/core (isGraded, save, list), plus close().            │
+     │      It does not grade, select, validate output shape, migrate schemas, │
+     │      upload, or run a daemon.                                           │
+     │    - Library: built-in node:sqlite (DatabaseSync). Reason: no new       │
+     │      dependency (KISS; A03 supply chain),                               │
+     │      no native build, and it is unflagged on the .nvmrc Node (22.13+).  │
+     │      The cost is Stability 1.1 plus a stderr ExperimentalWarning,       │
+     │      which the CLI run script hides (cli.md). The store uses only       │
+     │      exec/prepare/run/get/all/close,                                    │
+     │      so a later API change stays small. Cite both doc pages.            │
+     │    - Location. Default join(os.homedir(), '.skill-scope',               │
+     │      'skill-scope.db') from defaultStorePath().                         │
+     │      The CLI overrides it with --db <path>. One way only: no env var,   │
+     │      no config file. The folder is created with recursive               │
+     │      and mode 0700; the file is chmodded to 0600, because quotes are    │
+     │      excerpts of the user's files.                                      │
+     │    - Schema (created with CREATE TABLE IF NOT EXISTS on open):          │
+     │ CREATE TABLE IF NOT EXISTS grade_outputs (                              │
+     │   session_id TEXT PRIMARY KEY,                                          │
+     │   output     TEXT NOT NULL   -- JSON.stringify(GradeOutput), as given   │
+     │ ) STRICT;                                                               │
+     │      There is no other table or column (no timestamps, no paths, no     │
+     │      schema version) because #42–#44 need none (YAGNI).                 │
+     │    - Same Session id saved twice: INSERT … ON CONFLICT(session_id) DO   │
+     │      UPDATE SET output = excluded.output.                               │
+     │      The later output replaces the earlier one and list() still gives   │
+     │      one per id, matching core.md 1.5.                                  │
+     │    - list() returns parsed outputs ORDER BY session_id (deterministic;  │
+     │      core promises no order).                                           │
+     │    - Only Grader output is stored. save stores exactly the GradeOutput  │
+     │      it is given and nothing from the Session.                          │
+     │      State what that output can contain (quotes, model text) and that   │
+     │      it stays local.                                                    │
+     │    - Errors table: the path cannot be created or opened, or the file is │
+     │      not SQLite, makes the call throw or reject with the error.         │
+     │      A row whose JSON does not parse makes list reject with a fixed     │
+     │      message naming only the Session id.                                │
+     │      All SQL is parameterized (A05).                                    │
+     │ 2. Internal Flow: a mermaid diagram of open (mkdir → open → chmod →     │
+     │    create table) and of save, isGraded and list.                        │
+     │ 3. External Interface                                                   │
+     │ function openSqliteStorage(path: string): SqliteStorage; // sync open;  │
+     │ throws on failure                                                       │
+     │ function defaultStorePath(): string;                                    │
+     │ interface SqliteStorage extends StorageAdapter { close(): void; }       │
+     │ 4. Modules / layout: packages/store/ with package.json (deps            │
+     │    @skill-scope/core, @skill-scope/grader, workspace),                  │
+     │    tsconfig.json, and src/{sqlite-storage.ts, sqlite-storage.test.ts,   │
+     │    index.ts}. It depends on PR #34 being merged.                        │
+     │ 5. Test plan (unit, temp folder). An empty store gives []. An unknown   │
+     │    id gives false, and true after save. A repeated id leaves            │
+     │    one row holding the newer output. Results persist after close() and  │
+     │    reopen. A missing nested folder is created with modes                │
+     │    0700/0600. Graded and skipped outputs round-trip deep-equal. A       │
+     │    Session id holding ' and ; round-trips (parameterized).              │
+     │    The schema holds only grade_outputs(session_id, output) (checked via │
+     │    sqlite_master/pragma table_info). Rejected: a row                    │
+     │    with corrupt JSON makes list reject with a message that holds no row │
+     │    text, and a non-SQLite file rejects. defaultStorePath()              │
+     │    is under HOME.                                                       │
+     │                                                                         │
+     │ docs/tech/cli.md (@skill-scope/cli, for #43 and #44)                    │
+     │                                                                         │
+     │ 1. Functional Definition                                                │
+     │    - Package packages/cli, @skill-scope/cli, private. How it runs: tsx  │
+     │      is a pinned root devDependency                                     │
+     │      (released more than two weeks ago). The root script is             │
+     │      "skill-scope": "node --disable-warning=ExperimentalWarning         │
+     │      --import tsx packages/cli/src/bin.ts",                             │
+     │      so the user types pnpm skill-scope grade …. Reason: there is no    │
+     │      build step, and native type stripping cannot resolve .js imports.  │
+     │    - grade calls runGrading with openSqliteStorage(db). Options (parsed │
+     │      with node:util parseArgs, strict: true, no positionals after the   │
+     │      command):                                                          │
+     │                                                                         │
+     │ | Option                          | Default            | Maps to        │
+     │           | Valid       |                                               │
+     │ |---------------------------------|--------------------|--------------- │
+     │ -----------|-------------|                                              │
+     │ | --model <name>                  | required           | model          │
+     │           | non-empty   |                                               │
+     │ | --days <n>                      | 7                  | days           │
+     │           | integer ≥ 1 |                                               │
+     │ | --skip-changed-within <minutes> | 30                 |                │
+     │ skipChangedWithinMinutes | integer ≥ 0 |                                │
+     │ | --limit <n>                     | 20                 | limit          │
+     │           | integer ≥ 1 |                                               │
+     │ | --db <path>                     | defaultStorePath() | store path     │
+     │           | non-empty   |                                               │
+     │ | -h, --help                      |                    | prints usage,  │
+     │ exit 0     |             |                                              │
+     │      The CLI validates (core leaves user input to the caller) and       │
+     │      passes explicit values, so the defaults live in one table that     │
+     │      matches the PRD.                                                   │
+     │    - report: --db, -h. It runs renderMarkdown(buildReport(await         │
+     │      storage.list())) to stdout. An empty store prints                  │
+     │      No graded Sessions yet. Run "skill-scope grade" first. and         │
+     │      exits 0.                                                           │
+     │    - Output of grade (stdout): Saved N Sessions (G graded, S skipped)., │
+     │      then Failed N Sessions: with                                       │
+     │      - <sessionId> <read_failed|grade_failed>. Warnings go to stderr as │
+     │      - <path>: <reason>. Fatal errors go to stderr as a fixed           │
+     │      message plus the error code only (same rule as core's errorCode).  │
+     │    - Exit codes: 0 means done with no failed Session (including nothing │
+     │      to grade, or the report printed). 1 means at least one failed      │
+     │      Session,                                                           │
+     │      or runGrading/the store threw. 2 means usage error (unknown        │
+     │      command or option, a positional, a missing --model, an invalid     │
+     │      number),                                                           │
+     │      with the error and usage on stderr, and nothing opened or graded.  │
+     │    - Never printed: Session content, prompts, model output (other than  │
+     │      the report's escaped Evaluation Results), error                    │
+     │      messages from reading or grading, environment values, or model     │
+     │      keys.                                                              │
+     │ 2. Internal Flow: a mermaid diagram of argv → parseArgs → validate →    │
+     │    command → exit code.                                                 │
+     │ 3. External Interface                                                   │
+     │ // bin.ts: process.exitCode = await main(process.argv.slice(2), {       │
+     │ stdout, stderr });                                                      │
+     │ function main(args: string[], io: CliIo): Promise<number>;              │
+     │ interface CliIo {                                                       │
+     │   stdout: (text: string) => void;                                       │
+     │   stderr: (text: string) => void;                                       │
+     │   steps?: Pick<RunGradingOptions, 'listSessions' | 'readSession' |      │
+     │ 'gradeSession' | 'now'>; // tests only                                  │
+     │ }                                                                       │
+     │ 4. Modules / layout: src/{bin.ts, main.ts, args.ts, grade.ts,           │
+     │    report.ts} and their tests. Deps: core, store, report (workspace).   │
+     │ 5. Test plan (unit/integration with fake steps and a temp --db). The    │
+     │    defaults 7/30/20 and the model are passed through. Saved, failed     │
+     │    and warning lines are printed. Fixed markers in fake Session text,   │
+     │    model output and error messages never appear in stdout or stderr.    │
+     │    A failed Session gives exit 1; nothing to grade gives exit 0; a save │
+     │    or listing rejection gives exit 1 with code only.                    │
+     │    Rejected (exit 2, gradeSession never called): no command, an unknown │
+     │    command, an unknown option, a positional, a missing --model,         │
+     │    --limit 0, --limit 1.5, --days -1, --days abc, --skip-changed-within │
+     │    -5. report: an empty store prints the message; a store               │
+     │    holding a graded output (one with a grader_failed result) and a      │
+     │    skipped output prints exactly renderMarkdown(buildReport(…)); bin.ts │
+     │    is covered by one spawn test or excluded from coverage (to decide    │
+     │    in #43).                                                             │
+     │                                                                         │
+     │ Open questions (in both docs, where relevant)                           │
+     │                                                                         │
+     │ 1. engines is >=22, but node:sqlite needs a flag below 22.13. Bump it   │
+     │    to >=22.13.0 (package.json, outside this task)?                      │
+     │ 2. --disable-warning=ExperimentalWarning hides every experimental       │
+     │    warning, not only SQLite's. Is that acceptable?                      │
+     │ 3. CLAUDE.md should change: the planned packages gain store and cli     │
+     │    (now being built), Tech stack gets "Local store: node:sqlite" and    │
+     │    tsx, Commands gets pnpm skill-scope ….                               │
+     │ 4. The spending cap: PRD §5 says the local-mode CLI enforces it, but    │
+     │    #43 doesn't ask for it, so it is left out of Sprint 1. Confirm?      │
+     │ 5. Two concurrent grade runs: there is no busy_timeout, so the second   │
+     │    may fail with SQLITE_BUSY (exit 1). Is that OK for now?              │
+     │ 6. Is "never raw Session content" satisfied by storing only             │
+     │    GradeOutput, given that quotes and model text can echo file or       │
+     │    Session text? (The file is 0600 and stays local.)                    │
+     │ 7. #44 says "failed outputs". Core never saves grade_failed Sessions,   │
+     │    so the test reads that as outputs holding grader_failed results,     │
+     │    plus skipped outputs. Correct?                                       │
+     │ 8. .nvmrc 22 floats across minors while node:sqlite is at 1.1. Pin a    │
+     │    minor?                                                               │
+     │                                                                         │
+     │ Verification                                                            │
+     │                                                                         │
+     │ - Both files have the TEMPLATE's five numbered sections, mermaid        │
+     │   diagrams, and glossary terms ("Session", "Grader", "Evaluation        │
+     │   Result").                                                             │
+     │ - Every option default matches PRD §3/§5 and core.md 1.2. The store     │
+     │   rules match core.md 1.5.                                              │
+     │ - git status shows only the two new files under docs/tech/, and nothing │
+     │   is committed. docs/ is excluded from Prettier and ESLint, so no       │
+     │   format run is needed.                                                 │
+     ╰─────────────────────────────────────────────────────────────────────────╯
+
+❯ Answers to the open questions:                                                
+  1. engines: PR #39 already bumps it to >=22.18. Do not edit package.json;     
+  note in both docs                                                             
+     that they rely on that bump.                                               
+  2. Hiding every ExperimentalWarning is acceptable for Sprint 1; state the     
+  trade-off in cli.md.                                                          
+  3. CLAUDE.md: do not edit it now. #42 and #43 update it when they create the  
+  packages                                                                      
+     (PRs #31 and #39 also edit CLAUDE.md). Keep it as a note in the docs, not  
+  an open question.                                                             
+  4. Spending cap: out of Sprint 1. Say in cli.md that it is not implemented    
+  yet and will get its                                                          
+     own issue; --limit bounds each run for now.                                
+  5. Concurrent grade runs: acceptable for now; list it under known limitations 
+  in store.md.                                                                  
+  6. Yes: storing only GradeOutput satisfies the rule, since it stays local in  
+  a 0600 file.                                                                  
+     Keep the sentence that says what the output can contain.                   
+  7. Yes, that reading of #44 is correct.                                       
+  8. .nvmrc: out of scope; do not mention it.                                   
+     Remove the answered questions from the docs; keep only questions that are  
+  still open.                                                                   
+     Proceed: create only docs/tech/store.md and docs/tech/cli.md, do not       
+  commit.                                                                       
+
+⏺ Bash(git show origin/feat/13-pipeline:packages/session-reader/src/session.ts |
+      grep -n -B2 -A8 "interface Warning"; git show
+      origin/feat/13-pipeline:packages/session…)
+  ⎿  130-
+     131-/** `line` is omitted for file-level warnings. `reason` never cont
+     ains Session content. */
+     … +11 lines (ctrl+o to expand)
+
+⏺ Write(docs/tech/store.md)
+  ⎿  Wrote 169 lines to docs/tech/store.md
+       1 # Store
+       2 
+       3 `@skill-scope/store` is the local store: a SQLite storage adapte
+         r that keeps the Grader's output of each graded Session in one f
+         ile on the user's machine, so that no Session is graded twice an
+         d Evaluation Results survive between runs. It implements the `St
+         orageAdapter` interface of `@skill-scope/core` (`docs/tech/core.
+         md` 1.5) and sends nothing over the network.
+       4 
+       5 ## 1. Functional Definition
+     … +164 lines (ctrl+o to expand)
+
+⏺ Bash(python3 - <<'EOF'
+      p='docs/tech/store.md'…)
+  ⎿  | Integration | `runGrading` from `@skill-scope/core` with fake steps
+     and the SQLite store: a Session saved in one grading run is not read a
+     gain in the next | `packages/store/src/sqlite-storage.test.ts` |
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated docs/tech/store.md +1 -5
+      82  ### 1.7 Known Limitations
+      83 
+      84  - **Concurrent grading runs.** No `busy_timeout` is set and no
+          lock is taken. If two `skill-scope grade` runs write at the sam
+          e time, one `save` can fail with `SQLITE_BUSY`; that grading ru
+          n then stops (`docs/tech/core.md` 1.4) and the CLI exits with 1
+          . The Sessions that were not saved are graded again in a later
+          run. This is accepted for now.
+      85 -- **Experimental API.** `node:sqlite` is Stability 1.1 on Node 
+         -22 (1.2).                                                      
+      85 +- **Experimental API.** `node:sqlite` is Stability 1.1 on Node 
+         +22 (1.2), so a Node update can change it; the store's use of it
+         + is kept to one file.                                          
+      86  - **No migrations.** An output saved by an older Grader is retu
+          rned as it was saved. `@skill-scope/report` already reads outpu
+          ts without `quote`, `cause` or `suggestion` (`docs/tech/report.
+          md` 1.6).
+      87 
+      88  ### 1.8 Notes
+     ...
+      163  | Integration | `runGrading` from `@skill-scope/core` with fak
+           e steps and the SQLite store: a Session saved in one grading r
+           un is not read again in the next | `packages/store/src/sqlite-
+           storage.test.ts` |
+      164 
+      165  No test touches the real `~/.skill-scope` folder. Test outputs
+            carry a fixed marker in a `reason` so tests can check that er
+           ror messages never hold it.
+      166 -                                                              
+      167 -## Open Questions                                             
+      168 -                                                              
+      169 -- None.                                                       
+
+⏺ Write(docs/tech/cli.md)
+  ⎿  Wrote 220 lines to docs/tech/cli.md
+       1 # CLI
+       2 
+       3 `@skill-scope/cli` is the `skill-scope` command for local mode.
+         `skill-scope grade` starts a grading run over the user's recent
+         Sessions and saves the Grader's output in the local store. `skil
+         l-scope report` prints the Evaluation Results from the local sto
+         re as Markdown. It runs on the user's machine and sends nothing
+         over the network; the Grader's model call is the Grader's own (`
+         docs/tech/grader.md`).
+       4 
+     … +216 lines (ctrl+o to expand)
+⏺ Bash(git show
+      origin/feat/13-pipeline:packages/session-reader/src/claude-code.ts | sed
+      -n 427,470p | grep -n "reason"; git status --short)
+  ⎿  22:      warnings.push({ reason: `cannot read project folder ${dir}: $
+     {errorCode(error)}` });
+     ?? docs/tech/cli.md
+     … +3 lines (ctrl+o to expand)
+
+⏺ Both docs are written. I'm now fixing the example listing warning in cli.md so
+  it matches the real Session Reader text.
+
+⏺ Bash(git show
+      origin/feat/13-pipeline:packages/session-reader/src/claude-code.ts | sed
+      -n 427,450p)
+  ⎿  export async function listClaudeCodeSessions(
+       projectsDir: string = join(homedir(), '.claude', 'projects'),
+     ): Promise<{ paths: string[]; warnings: Warning[] }> {
+     … +21 lines (ctrl+o to expand)
+
+⏺ Update(docs/tech/cli.md)
+  ⎿  Added 1 line, removed 1 line
+      78 
+      79  ```text
+      80  Warnings (2):
+      81 -- cannot read projects folder (EACCES)                         
+      81 +- cannot read project folder /home/user/.claude/projects/-home-
+         +user-old: EACCES                                               
+      82  - /home/user/.claude/projects/-home-user-app/9d2e41aa-0c3b-4f6e
+          -8a51-6e2f7d1c0b99.jsonl: cannot read last-modified time (ENOEN
+          T)
+      83  ```
+      84 
+
+⏺ I've written docs/tech/store.md and docs/tech/cli.md. Both follow
+  docs/tech/TEMPLATE.md, no other file changed, and nothing is committed.
+
+  store.md (@skill-scope/store, for #42)
+  - SQLite library: built-in node:sqlite, so no new dependency. The doc cites
+    the Node 22 docs: Stability 1.1, and no flag needed since v22.13.0. On Node
+    22.18 I checked that loading it prints an ExperimentalWarning; the CLI's run
+    script hides that.
+  - File location: ~/.skill-scope/skill-scope.db by default, changed only with
+    --db. The folder is created as 0700 and the file set to 0600.
+  - Schema: one table, grade_outputs(session_id TEXT PRIMARY KEY, output TEXT 
+    NOT NULL) STRICT, and all SQL is parameterized.
+  - Same Session id saved twice: the newer output replaces the older one, so
+    there is still one row per Session id. This matches docs/tech/core.md from
+    PR #34.
+  - What is stored: only the Grader's output. The doc keeps the sentence saying
+    what that output can contain (quotes and model-written text).
+  - Known limitations: two grade runs at the same time can fail with
+    SQLITE_BUSY, node:sqlite is still experimental, and there are no schema
+    migrations.
+
+  cli.md (@skill-scope/cli, for #43 and #44)
+  - How it runs: pnpm skill-scope …, which runs node 
+    --disable-warning=ExperimentalWarning --import tsx packages/cli/src/bin.ts
+    with tsx as a pinned dev dependency. The doc says this hides every
+    experimental warning, not only SQLite's.
+  - grade options: --model is required. The other defaults match the PRD: --days
+    7, --skip-changed-within 30, --limit 20, plus --db and --help. Arguments
+    are parsed with parseArgs in strict mode, and only plain whole numbers are
+    accepted.
+  - Output: grade prints how many Sessions were saved and failed, and lists the
+    warnings. report prints the report as Markdown, or a clear message when the
+    store is empty.
+  - Exit codes: 0 when nothing failed, 1 when a Session failed or there was a
+    fatal error, 2 for a usage error. Errors print only the error code, and a
+    rejected option value is never echoed back.
+  - Never printed: Session content, prompts, model output (except the escaped
+    report), error messages, environment values and model keys.
+  - Spending cap: marked as not implemented yet and getting its own issue;
+    --limit bounds each run for now.
+
+  Both docs say they rely on PR #39's engines >=22.18, and that #42 and #43 will
+  update CLAUDE.md. Each has a test plan that includes the inputs that must be
+  rejected or filtered out. While writing, I took the example warning in cli.md
+  from the actual Session Reader code on PR #34.
+
+  Decision for you: bin.ts isn't run by the Vitest tests, which call main
+  directly. Should #43 exclude it from coverage, or cover it with one test that
+  runs pnpm skill-scope --help as a real process? This is the only open question
+  left in the docs.
+
+✻ Baked for 1m 55s · done 6:54 PM
+
+※ recap: I wrote the issue #41 design docs, docs/tech/store.md and docs/tech/cli.md, and committed nothing. Next, you decide whether #43 should exclude bin.ts from coverage or test it by running `pnpm skill-scope --help`. (turn off recaps in /config)
+
+❯ Change the CLI runner decision in docs/tech/cli.md: do not use tsx.           
+                                                                                
+  PR #35 (not merged) already solves running our TypeScript sources without a   
+  build step or a new                                                           
+  dependency: packages/benchmark/ts-resolve.mjs, loaded with node --import.     
+  Read it with                                                                  
+  git fetch origin feat/11-benchmark and                                        
+  git show origin/feat/11-benchmark:packages/benchmark/ts-resolve.mjs.          
+                                                                                
+  Update cli.md so that:                                                        
+  - The CLI reuses that file as it is, without moving or copying it (one way to 
+  run TypeScript                                                                
+    in this repo, no tsx dependency). The root script becomes                   
+    node --disable-warning=ExperimentalWarning --import                         
+  ./packages/benchmark/ts-resolve.mjs packages/cli/src/bin.ts.                  
+  - It says the CLI depends on PR #35 being merged, and that the resolver's     
+  error message names                                                           
+    the benchmark (harmless, since engines requires Node 22.18+).               
+  - Remove tsx everywhere, including the "Facts checked" notes in both docs if  
+  they mention it.                                                              
+    Edit only docs/tech/cli.md (and store.md only if it mentions tsx). Do not   
+  commit.                                                                       
+
+⏺ Bash(git fetch origin feat/11-benchmark 2>&1 | tail -1; git show
+      origin/feat/11-benchmark:packages/benchmark/ts-resolve.mjs; echo ===; grep
+      -n -i "tsx" docs/tech/cli…)
+  ⎿   * branch            feat/11-benchmark -> FETCH_HEAD
+     // Lets `node` run the benchmark's TypeScript source with no build ste
+     p (docs/tech/benchmark.md 1.2):
+     … +30 lines (ctrl+o to expand)
+
+⏺ Bash(S=/private/tmp/claude-501/s/924428558334/scratchpad/ts; cd
+      /Users/lyk/skill-scope && git show
+      origin/feat/11-benchmark:packages/benchmark/ts-resolve.mjs > $S/ts…)
+  ⎿  1
+     --- with flag
+     1
+
+⏺ Under Node 22.18 the resolver runs .ts files with .js imports, and type
+  stripping prints no warning. I'll update cli.md now.
+
+⏺ Bash(python3 - <<'EOF'
+      p='docs/tech/cli.md'…)
+  ⎿  ?? docs/tech/cli.md
+     ?? docs/tech/store.md
+     ?? p3-review-pr33.txt
+     ?? p3-review-pr39.txt
+  ⎿  Updated docs/tech/cli.md +9 -6
+      18  ### 1.2 Package and How It Is Run
+      19 
+      20  - Package `packages/cli`, name `@skill-scope/cli`, private, lik
+          e the other packages (no build step, TypeScript source).
+      21 -- **Runner: `tsx`**, pinned as a root `devDependency` (exact ve
+         -rsion, released more than two weeks before it is added; chosen 
+         -in #43). Node 22.18 cannot run the sources directly: its type s
+         -tripping does not resolve the `.js` import specifiers that `Nod
+         -eNext` requires to the `.ts` files.                            
+      21 +- **Runner: Node itself, with the resolver hook from PR #35** (
+         +`packages/benchmark/ts-resolve.mjs`). Node 22.18 strips types f
+         +rom `.ts` files, but it does not resolve the `.js` import speci
+         +fiers that `NodeNext` requires to the `.ts` files next to them.
+         + `ts-resolve.mjs`, loaded with `node --import`, maps a relative
+         + `*.js` import that is not found to the `*.ts` file next to it 
+         +(`docs/tech/benchmark.md` 1.2 in PR #35).                      
+      22 +- The CLI reuses that file as it is: it is not moved or copied.
+         + There is one way to run TypeScript in this repo, and no new de
+         +pendency.                                                      
+      23  - A root script runs the entry file:
+      24 
+      25    ```json
+      25 -  "skill-scope": "node --disable-warning=ExperimentalWarning --
+         -import tsx packages/cli/src/bin.ts"                            
+      26 +  "skill-scope": "node --disable-warning=ExperimentalWarning --
+         +import ./packages/benchmark/ts-resolve.mjs packages/cli/src/bin
+         +.ts"                                                           
+      27    ```
+      28 
+      29    The user runs `pnpm skill-scope grade --model sonnet` or `pnp
+          m skill-scope report`.
+      29 -- `--disable-warning=ExperimentalWarning` hides the warning tha
+         -t `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), s
+         -o stderr holds only the CLI's own output. Trade-off: it hides *
+         -*every** `ExperimentalWarning` in the process, including those 
+         -of any other experimental Node API the CLI or tsx would use. Th
+         -is is accepted for Sprint 1.                                   
+      30 -- This doc relies on PR #39, which raises `engines` to `>=22.18
+         -` (`--disable-warning` and unflagged `node:sqlite` are both ava
+         -ilable there).                                                 
+      30 +- `--disable-warning=ExperimentalWarning` hides the warning tha
+         +t `node:sqlite` prints on Node 22 (`docs/tech/store.md` 1.2), s
+         +o stderr holds only the CLI's own output. Trade-off: it hides *
+         +*every** `ExperimentalWarning` in the process, including those 
+         +of any other experimental Node API the CLI would use. This is a
+         +ccepted for Sprint 1.                                          
+      31 +- This doc relies on PR #39, which raises `engines` to `>=22.18
+         +` (type stripping, `--disable-warning` and unflagged `node:sqli
+         +te` are all available there).                                  
+      32 +- The CLI depends on PR #35 being merged, since `ts-resolve.mjs
+         +` arrives with it.                                             
+      33 +- On a Node older than 22.18, the resolver stops with `The benc
+         +hmark needs Node 22.18 or later; found <version>.` and exit 1. 
+         +The message names the benchmark, not the CLI. This is harmless,
+         + because `engines` already requires Node 22.18 or later.       
+      34 
+      35  ### 1.3 Commands and Options
+      36 
+     ...
+      118 
+      119  ### 1.8 Notes
+      120 
+      118 -- CLAUDE.md is not changed by this doc. #43 adds `packages/cli
+          -`, tsx and the `pnpm skill-scope …` commands to it when it cre
+          -ates the package (PRs #31 and #39 also edit CLAUDE.md).       
+      119 -- `grade` uses `runGrading` from PR #34 and `openSqliteStorage
+          -` from #42; `report` also uses `@skill-scope/report` on main. 
+      121 +- CLAUDE.md is not changed by this doc. #43 adds `packages/cli
+          +` and the `pnpm skill-scope …` commands to it when it creates 
+          +the package (PRs #31 and #39 also edit CLAUDE.md).            
+      122 +- `grade` uses `runGrading` from PR #34 and `openSqliteStorage
+          +` from #42; `report` also uses `@skill-scope/report` on main. 
+          +Running the CLI needs `ts-resolve.mjs` from PR #35 (1.2).     
+      123 
+      124  ## 2. Internal Flow
+      125 
+
+⏺ docs/tech/cli.md now runs the CLI with PR #35's resolver instead of tsx, and
+  tsx no longer appears anywhere in it. store.md never mentioned tsx, so it is
+  unchanged. Nothing is committed.
+
+  The changes are in section 1.2 (how the CLI is run) and the 1.8 notes:
+  - Runner: plain Node with packages/benchmark/ts-resolve.mjs loaded by
+    --import, reused as it is (not moved or copied). The root script is now node
+    --disable-warning=ExperimentalWarning --import 
+    ./packages/benchmark/ts-resolve.mjs packages/cli/src/bin.ts. The doc says
+    this keeps one way to run TypeScript in the repo and adds no dependency.
+  - Dependency on PR #35: stated in 1.2 and in the 1.8 notes, since the resolver
+    file arrives with that PR.
+  - Resolver error message: on Node older than 22.18 it stops with "The
+    benchmark needs Node 22.18 or later…". The doc notes this names the
+    benchmark rather than the CLI, which is harmless because engines requires
+    Node 22.18 or later.
+  - Warning trade-off: the sentence no longer mentions tsx; hiding every
+    ExperimentalWarning is still stated.
+  - CLAUDE.md note: #43 now adds only packages/cli and the pnpm skill-scope …
+    commands.
+
+  I checked the resolver on Node 22.18: a .ts file with a .js import runs, and
+  type stripping prints no warning, so the flag still only has SQLite's warning
+  to hide.
+
+  There were no "Facts checked" notes to remove: they were only in my plan file,
+  not in the docs.
+
+  The one open question still stands: should #43 exclude bin.ts from coverage,
+  or cover it with one test that runs pnpm skill-scope --help as a real process?
+
+✻ Cogitated for 30s · done 7:10 PM
+
+※ recap: We're writing the issue #41 design docs for the local store and the CLI; both are done, uncommitted, and the CLI now runs with PR #35's resolver instead of tsx. Next, you decide whether #43 excludes `bin.ts` from coverage or tests it in a real process. (turn off recaps in /config)

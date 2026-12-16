@@ -1,0 +1,1696 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Enterprise
+ ▝▝   ▝▝   ~/skill-scope
+
+
+❯ /feature 44 The branch feat/44-report-command already exists and is checked   
+  out: use it, do not create a new branch. It is stacked on                     
+  feat/43-grade-command (PR #52), so open the PR with --base                    
+  feat/43-grade-command. The design is docs/tech/cli.md on this branch          
+  (sections 1.3, 1.5, 1.6, 3, 4, 5, the report parts marked "(#44)"); follow    
+  it, so the scope is settled. Scope for #44: packages/cli/src/report.ts and    
+  report.test.ts, the report command in main.ts and args.ts (parsing, usage     
+  text, report --help), the @skill-scope/report dependency, CLAUDE.md (add the  
+  pnpm skill-scope report command) and removing the "(#44)" markers in          
+  docs/tech/cli.md. Tests written in #43 that expect "report" to be an unknown  
+  command (including report --help) must change in the test(cli) commit of this 
+  issue, with the reason in the commit message. report does not take the        
+  grading lock. renderMarkdown is called without options (no dev mode).         
+
+⏺ Skill(feature)
+  ⎿  Loaded skill
+
+⏺ Bash(gh issue view 44 && git status && git log --oneline -3 && ls .feature
+      2>/dev/null; grep -n "#44" docs/tech/cli.md; ls packages/cli/src
+      packages/report/src)
+  ⎿  title:  feat(cli): report command
+     state:  OPEN
+     author: yike2
+     … +63 lines (ctrl+o to expand)
+
+⏺ Bash(mkdir -p .feature/44 && git check-ignore .feature/44 && cat >
+      .feature/44/scope.md <<'EOF'
+      # Scope for #44: feat(cli): report command…)
+  ⎿  .feature/44
+
+⏺ planner(Plan issue 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I've confirmed that issue #44 is open and written the agreed scope to
+  .feature/44/scope.md. A planner is now writing the plan (step 2). Once it's
+  done, a separate reviewer will check it, and then I'll bring it to you for
+  approval.
+
+✻ Brewed for 29s · done 12:14 PM
+
+› Message from planner
+  I wrote the plan to /Users/lyk/skill-scope/.feature/44/plan.md. It is the only
+  file I changed.
+
+  **Summary**
+  - **New files:** `packages/cli/src/report.ts` and
+  `packages/cli/src/report.test.ts`. The command is `runReportCommand(storage:
+  SqliteStorage, io: CliIo): Promise<number>`.
+    - It calls `list()`. An empty store prints `No graded Sessions yet. Run
+  "skill-scope grade" first.\n` and returns 0.
+    - Otherwise it prints `renderMarkdown(buildReport(outputs))` with no options
+  and returns 0.
+    - It does not take the grading lock, and it does not catch errors; `main`
+  handles them.
+  - **`args.ts`:**
+    - Adds `ReportArgs { db }`, a new `ParsedArgs` variant `{ kind: 'report';
+  options: ReportArgs }` and `REPORT_OPTIONS` (`db`, `help`/`-h`).
+    - Parsing is strict first, then help, then the empty-`--db` check, then the
+  default path. It reuses the `PARSE_PROBLEMS` mapping through a small shared
+  helper.
+    - The `grade` behaviour does not change. `USAGE` gains the `skill-scope
+  report [--db <path>]` line and an "Options for report" block.
+  - **`main.ts`:**
+    - Routes `grade` or `report` inside the same open/finally-close block.
+    - The fatal error line becomes `skill-scope: ${parsed.kind} failed
+  (<code>)`.
+    - A corrupt row gives `report failed (unknown)`, because the store's error
+  has no code. The error message is never printed.
+  - **Dependency:**
+    - Add `@skill-scope/report: workspace:*` to `packages/cli/package.json`,
+  then run `pnpm install` to update the `packages/cli` entry in
+  `pnpm-lock.yaml`.
+    - Both files go in the test commit, because `report.test.ts` imports
+  `buildReport`/`renderMarkdown` to build the expected output. #43 did the same.
+  - **Commits:**
+    1. `test(cli): report command tests and stub (#44)`
+       - Contains `package.json`, the lockfile, `report.test.ts`, the
+  `args.test.ts` changes and a stub `report.ts` (the `void` + throw style from
+  #43).
+       - `args.ts` and `main.ts` stay unchanged in this commit: adding the
+  `report` variant before routing it would break the `main.ts` typecheck.
+       - The commit message gives the reason the #43 tests change: `ARGS-10` no
+  longer requires USAGE to leave out `report`, `ARGS-13` is replaced by report
+  parse tests, and `HELP_INPUTS` gains `report --help` / `-h`.
+    2. `feat(cli): report command (#44)` with `args.ts`, `main.ts`, `report.ts`,
+  `CLAUDE.md` and `docs/tech/cli.md`.
+    3. A `refactor(cli)` commit only if the review leads to one.
+  - **Docs, section by section:**
+    - `CLAUDE.md` Commands: add `pnpm skill-scope report` after the grade line.
+    - `docs/tech/cli.md`:
+      - 1.2: drop "(#44)".
+      - 1.3: drop the code-block marker, the heading marker and "(only `grade`
+  until #44)".
+      - 1.7: delete the "built in #44 / Until then" bullet.
+      - 1.8: past tense, "#44 added the `report` command there".
+      - 4.1: drop the marker.
+      - 4.2: list `@skill-scope/report` in the `package.json` comment and drop
+  the `# #44` markers.
+      - 5: drop the marker.
+    - No other doc changes.
+  - **Tests the plan expects:**
+    - Empty store, and a missing file in a missing folder.
+    - A store with a graded output with a problem, a `grader_failed` result and
+  a skipped output. The output must match exactly, with no `cannot_judge` count,
+  no "Grader failed" line and no "Grader Failures" section.
+    - A corrupt row (exit 1, only `unknown`, no row text).
+    - `report` succeeding while another store holds the lock.
+    - Args rejections for `report`.
+  - **Benchmark:** not needed, since the Grader and the Session Reader are
+  untouched.
+
+  **Open questions**
+  Nothing blocks the plan. Two points follow the existing design and are worth
+  confirming:
+  1. `report --help` prints the one shared `USAGE` with both commands, not a
+  usage for `report` alone.
+  2. A corrupt row prints `skill-scope: report failed (unknown)`, because
+  `list()` throws an error with no `code`.
+
+⏺ Step 3: a separate reviewer checks the plan.
+
+⏺ reviewer(Review plan for issue 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Plan issue 44" finished · 1m 45s
+
+⏺ The planner has finished, and I've passed its plan to the reviewer. I'm
+  waiting for the review before showing you the plan.
+
+✻ Brewed for 7s · done 12:16 PM
+
+› Message from reviewer
+  Plan review for #44 (`/Users/lyk/skill-scope/.feature/44/plan.md`)
+
+  The plan matches the design doc and the approved scope on everything that
+  matters:
+  - **Empty-store message:** exactly `No graded Sessions yet. Run "skill-scope
+  grade" first.` on stdout, exit 0 (cli.md 1.5).
+  - **Error line:** `skill-scope: report failed (<code>)`, worked out by the
+  existing `errorCode`, and the message itself is never printed (1.6).
+  - **Exit codes:** 0 when the report or the empty-store message is printed, 1
+  on a fatal error, 2 on a usage error.
+  - **Missing database file:** `openSqliteStorage` creates the file (and its
+  folder) and the command prints the empty-store message (1.5). The store code
+  confirms this.
+  - **No grading lock** is taken.
+  - **`renderMarkdown`** is called without options.
+  - **Store closing:** the store is closed in a `finally`.
+  - **Dependency and lockfile:** the `@skill-scope/report` workspace dependency
+  and the lockfile update are in the test commit. They have to be, because
+  `report.test.ts` imports `buildReport` and `renderMarkdown`.
+  - **Test commit:** `args.ts` and `main.ts` stay unchanged in it, so typecheck
+  passes with the stub.
+  - **#43 test changes** are in the `test(cli)` commit with the reason in the
+  message, as the scope requires.
+  - **Docs:** the cli.md edits cover every "(#44)" marker and every "until #44"
+  sentence (1.2, 1.3 twice, 1.7, 1.8, 4.1, 4.2, 5). Leaving
+  `docs/tech/store.md:65` alone is right: "#42–#44 need none of them" is still a
+  true historical note.
+  - **YAGNI:** there is no `ReportArgs` parameter on `runReportCommand`, no dev
+  option and no new format.
+
+  **The two "worth confirming" points follow the design doc and invent
+  nothing:**
+  - (1) cli.md 1.3 says `-h`/`--help` for `report` "Prints the usage", and there
+  is one usage text. #43 already prints the shared `USAGE` for `grade --help`.
+  - (2) `list()` in `packages/store/src/sqlite-storage.ts:57-65` throws `new
+  Error('stored output for Session … is not valid JSON')` with no `code` and no
+  `cause`. By the 1.6 rule that gives exactly `skill-scope: report failed
+  (unknown)`.
+
+  Findings:
+
+  1. **should-fix**: plan.md §3, `args.test.ts`, ARGS-10. Taking out
+  `not.toContain('report')` on its own leaves ARGS-10 passing against the
+  unchanged `USAGE`. That breaks the step-6 rule that every changed or new test
+  must be red.
+     - Fix: say that ARGS-10 adds `expect(USAGE).toContain('skill-scope report
+  [--db <path>]')` (or `'Options for report'`). Also rename it, because the
+  title says "not report".
+
+  2. **should-fix**: plan.md §3, `report.test.ts`, the "`report` does not echo
+  anything from `--db`" item. In the red commit `main` returns 2 `unknown
+  command` plus USAGE, which contains no `--db` text. A test that only checks
+  "the marker is not in the output" therefore passes while red.
+     - Fix: also check the expected exit code and output (for example, the
+  empty-store message with exit 0 for a `--db` path containing a marker). Or
+  drop the item: cli.md 5 does not list it, and the corrupt-row and usage-error
+  tests already cover "never echoes".
+
+  3. **nit**: plan.md §5 commit 1, the red-state typecheck. The plan says `pnpm
+  typecheck` passes, but it does not warn that the new `args.test.ts` cases must
+  not do either of these:
+     - import `ReportArgs`, which does not exist yet;
+     - narrow with `parsed.kind === 'report'`, which is a TS2367 error because
+  `'report'` is not in `ParsedArgs` until the feat commit.
+     - Fix: add one line saying the report parse tests use only `toEqual` /
+  `toMatchObject` on `parseCliArgs(...)`. This tells the test-writer in step 4/6
+  to avoid both.
+
+  4. **nit**: plan.md §2, "Shape of the code". The split into `parseGrade` /
+  `parseReport` "if that keeps `parseCliArgs` readable" is left open, which
+  leaves a design choice to the implementer. It also restructures #43's `grade`
+  parsing inside the feat commit.
+     - Fix: decide now. The minimal version is a shared `parseProblem(error)`
+  helper plus a `report` branch in `parseCliArgs`. Any further split goes in the
+  optional `refactor(cli)` commit.
+
+  No must-fix findings. Once 1 and 2 are applied the plan is clean.
+  ⎿  Resuming agent ab13897
+
+⏺ Agent "Review plan for issue 44" finished · 1m 5s
+
+⏺ The plan review found no must-fix issues and four smaller fixes. The planner
+  is applying them now: two tests that would pass before the feature exists get
+  fixed so they fail first, the test files are kept compiling while red, and the
+  parsing shape is settled in the plan. When it's done, I'll show you the plan
+  to approve.
+
+✻ Sautéed for 7s · done 12:17 PM
+
+› Message from planner
+  I applied all four review findings to
+  /Users/lyk/skill-scope/.feature/44/plan.md. I edited no other file.
+
+  1. **ARGS-10 (§3):** the test drops `not.toContain('report')`, adds
+  `expect(USAGE).toContain('skill-scope report [--db <path>]')` and is renamed
+  (for example "ARGS-10 USAGE lists grade, report and their options, and ends
+  with a newline"). The new assertion fails against the unchanged USAGE, so the
+  test is red in the test commit.
+  2. **report.test.ts (§3):** I removed the "`report` does not echo anything
+  from `--db`" item.
+  3. **§5, commit 1:** the new `args.test.ts` report cases must not import
+  `ReportArgs` or narrow with `parsed.kind === 'report'`, because that is a
+  TS2367 error before the feat commit adds the variant. They only use `toEqual`
+  / `toMatchObject` on `parseCliArgs(...)`, plus `main` for exit codes and
+  output.
+  4. **§2, code shape:** this is now decided. A shared `parseProblem(error:
+  unknown): string` helper does the `PARSE_PROBLEMS` lookup and falls back to
+  `invalid arguments`. `parseCliArgs` stays the single entry point with a
+  `report` branch next to `grade`. There is no `parseGrade`/`parseReport` split;
+  any further split belongs in the optional refactor commit.
+
+  The open questions are unchanged and neither blocks the plan:
+  - `report --help` prints the one shared `USAGE` with both commands.
+  - A corrupt row prints `skill-scope: report failed (unknown)`, because the
+  store's `list()` error has no `code`.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Agent "Plan issue 44" finished · 16s
+
+⏺ The plan for #44 is ready for your approval. The reviewer found nothing that
+  had to change. It had four smaller fixes, and all four are now in the plan; I
+  checked them in the file. The full plan is in .feature/44/plan.md.
+
+  What report does
+  - skill-scope report [--db <path>] reads every stored result from the local
+    store with list().
+  - If the store is empty, or the database file doesn't exist yet, it prints No 
+    graded Sessions yet. Run "skill-scope grade" first. and exits 0.
+  - Otherwise it prints renderMarkdown(buildReport(outputs)), called without
+    options, and exits 0.
+  - It never takes the grading lock, so it works while a grading run is going.
+  - On a fatal error it prints only skill-scope: report failed (<code>) and
+    exits 1. The error message itself is never printed.
+  - It is a new runReportCommand(storage, io) in packages/cli/src/report.ts.
+    main.ts opens and closes the store the same way it does for grade.
+
+  Parsing (args.ts)
+  - The only options are --db and -h/--help.
+  - Anything else is a usage error (exit 2), handled the same way as for grade.
+    The rejected input is never echoed back.
+  - report --help prints the one usage text, which now lists both commands.
+  - grade parsing doesn't change. A small helper shared by both commands turns a
+    parse error into the message.
+
+  Commits
+  1. test(cli): report command tests and stub (#44)
+     - Adds the @skill-scope/report dependency and the lockfile update.
+     - Adds report.test.ts and a stub that throws not implemented.
+     - Changes the args.test.ts tests from #43 that expect report to be an
+       unknown command: one is removed and replaced by new report parsing tests,
+       one gains a check that the usage lists report, and report --help / -h
+       join the help tests. The commit message says why.
+  2. feat(cli): report command (#44) covers args.ts, main.ts, report.ts, the new
+     pnpm skill-scope report line in CLAUDE.md, and every "(#44)" / "until #44"
+     note in docs/tech/cli.md.
+  3. refactor(cli) only if the code review leads to one.
+
+  Tests
+  - An empty store and a missing database file.
+  - A store holding a graded output with a problem, one where the Grader failed,
+    and a skipped one. Its output must exactly match
+    renderMarkdown(buildReport(...)).
+  - A store with a corrupt row: it must print only report failed (unknown) and
+    exit 1.
+  - report must still work while another store holds the grading lock.
+  - Usage errors for report.
+
+  The benchmark isn't needed: nothing here touches the Session Reader or the
+  Grader.
+
+  Two points follow the design doc; please confirm them:
+  1. report --help prints the shared usage for both commands, not a report-only
+     one.
+  2. A corrupt row gives report failed (unknown), because the store's error
+     carries no code.
+
+  Do you approve the plan? Once you do, I'll start the test case list (step 4).
+
+✻ Sautéed for 4m 0s · done 12:18 PM
+
+❯ Both confirmed: report --help prints the shared usage, and a corrupt row      
+  gives report failed                                                           
+  (unknown). Plan approved; go on to the test case list.                        
+
+⏺ test-writer(Test case list for issue 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I've noted both confirmations, and a test-writer is now writing the test case
+  list in .feature/44/test-cases.md (step 4). After that, a separate reviewer
+  will check it. Then I'll bring the list to you for approval.
+
+✻ Cooked for 8s · done 12:19 PM
+
+› Message from test-writer
+  I wrote the test case list for #44 at
+  `/Users/lyk/skill-scope/.feature/44/test-cases.md`. I did not write any test
+  code or edit any other file, and nothing has been run yet.
+
+  **Changes to #43 tests in `args.test.ts`** (commit-message reason: `report` is
+  built in #44, so it is no longer an unknown command and `USAGE` lists it):
+  - **HELP_INPUTS:** three rows added, `['report','--help']`, `['report','-h']`
+  and `['report','--db','x','--help']`. ARGS-08 expects `{ kind: 'help' }` for
+  them. ARGS-09 expects exit 0, stdout exactly the shared `USAGE`, stderr empty.
+  They are red because they currently get `unknown command` and exit 2. The six
+  old rows stay green.
+  - **ARGS-10:** renamed to "USAGE lists grade, report and their options, and
+  ends with a newline". The `not.toContain('report')` check is dropped and
+  `toContain('skill-scope report [--db <path>]')` is added. It is red because
+  the unchanged `USAGE` has no report line.
+  - **ARGS-13:** removed, and its id is not reused. Its three inputs are now
+  covered by ARGS-27, ARGS-28 and the new HELP_INPUTS rows.
+  - **ARGS-12 and ARGS-14:** unchanged.
+
+  **New `args.test.ts` cases:**
+  - **ARGS-27:** `parseCliArgs(['report'])` gives `{ kind: 'report', options: {
+  db: <HOME>/.skill-scope/skill-scope.db } }`.
+  - **ARGS-28:** `--db p` and `--db=p`, with absolute and relative paths, are
+  passed as given.
+
+  These two only call `parseCliArgs`. The rest go through `main` and expect exit
+  2, stdout empty, stderr exactly `skill-scope: <problem>\n` + `USAGE`, and no
+  database file or `<HOME>/.skill-scope` folder created:
+  - **ARGS-29**, `unknown option`: `--model haiku`, `--limit 5`, `--<marker>`
+  and `-m`. The marker is not echoed.
+  - **ARGS-30**, `unexpected argument`: a positional. The marker is not echoed.
+  - **ARGS-31**, missing or invalid value: `report --db` and `report --help=x`.
+  - **ARGS-32**, `--db must not be empty`: `--db ''` and `--db=`.
+  - **ARGS-33**, `unknown option`: `report --help --bogus`.
+
+  They are red because the problem line is `unknown command`. ARGS-29 to ARGS-33
+  still get exit 2, so only their stderr check fails.
+
+  **New `report.test.ts`**, all through `main`, with HOME pointed at a temp
+  folder and a temp `--db`:
+  - **REP-01:** an empty store (opened and closed before the run) gives exit 0,
+  stdout exactly `No graded Sessions yet. Run "skill-scope grade" first.\n`,
+  stderr empty.
+  - **REP-02:** a missing file in a missing folder gives the same message, and
+  the file exists afterwards.
+  - **REP-03:** `report` with no `--db` gives the same message, and
+  `<HOME>/.skill-scope/skill-scope.db` exists afterwards.
+  - **REP-04:** a store with three Sessions:
+    - one graded with a problem: a Skill `missed`, a Skill `not_relevant`, and a
+  Rule File with one `violated` and one `not_applicable` instruction;
+    - one graded with `grader_failed` results that carry a failure marker;
+    - one skipped.
+
+    It expects exit 0 and stdout exactly `renderMarkdown(buildReport(list))`,
+  plus a few checks that the text is not empty. Stdout must not contain
+  `cannot_judge`, `Grader failed`, `Grader Failures` or the failure marker. A
+  guard checks that the `{ dev: true }` rendering does contain them, so the
+  fixture really exercises the text the CLI must leave out.
+  - **REP-05:** a store holding only a skipped Session prints the report, not
+  the empty-store message.
+  - **REP-06:** while another store holds the grading lock, `report` exits 0 and
+  prints the exact report. A third store's `acquireGradingLock()` is still
+  `false` afterwards.
+  - **REP-07:** a corrupt row inserted with `DatabaseSync` next to a valid row
+  gives exit 1, stdout empty, stderr exactly `skill-scope: report failed
+  (unknown)\n`, and no row marker or Session id in either stream.
+  - **REP-08:** a `--db` that is a directory gives exit 1 and stderr exactly
+  `skill-scope: report failed (EISDIR)\n`.
+
+  All REP cases are red because `main` returns 2 for `unknown command`. Each
+  test checks the exit code first, so it fails there.
+
+  **Why no test should fail for another reason:**
+  - `report.test.ts` does not import `runReportCommand`, so the stub is never
+  called.
+  - `package.json` and the lockfile gain `@skill-scope/report` in the test
+  commit, so its imports resolve.
+  - No test imports `ReportArgs` or narrows on `kind === 'report'`, so `pnpm
+  typecheck` passes.
+
+  **Decisions for the reviewer:**
+  - REP-03, REP-05 and REP-08 go beyond the list in plan §3. They follow cli.md
+  1.5 and 1.6.
+  - I left out near-miss command names like `Report` and `reports`. They already
+  pass against today's code, so they could not be red.
+  - I did not add a `main.test.ts` case for `report` closing the store after an
+  error. The plan leaves that file unchanged, and the shared `finally` is
+  already tested for `grade`.
+
+  **Counts:** in `args.test.ts`, 3 cases change (ARGS-08, ARGS-09, ARGS-10), 1
+  is removed (ARGS-13) and 7 are new (ARGS-27 to ARGS-33). `report.test.ts` has
+  8 new cases (REP-01 to REP-08). `grade.test.ts`, `main.test.ts` and
+  `bin.test.ts` do not change.
+
+⏺ reviewer(Review test case list for 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Test case list for issue 44" finished · 2m 2s
+⏺ The test case list is written, and a separate reviewer is checking it now
+  (step 5). The list adds 15 cases (8 for report, 7 for parsing), changes 3
+  tests from #43 and removes 1. I'll bring it to you for approval once the
+  review is clean.
+
+✻ Cogitated for 8s · done 12:21 PM
+
+› Message from reviewer
+  I found nothing must-fix or should-fix in
+  `/Users/lyk/skill-scope/.feature/44/test-cases.md`. There are three nits. I
+  checked the expected results against the code; I did not run the checks.
+
+  **Coverage**
+  - Every acceptance criterion of #44 and every point of the `report` row in
+  cli.md 5 is covered:
+    - empty store: REP-01
+    - missing file: REP-02
+    - problem + `grader_failed` + skipped, exact
+  `renderMarkdown(buildReport(list))` with the non-dev checks: REP-04
+    - corrupt row, code only, no row text: REP-07
+    - lock held by another store: REP-06
+  - The `report` parts of the cli.md 5 unit row are covered: `--help`/`-h` per
+  command, and the rejections (unknown option, positional, missing value, empty
+  `--db`) that create no file.
+  - Items that should be filtered out are present: the not-relevant Skill
+  `grilling`, the `not_applicable` instruction, the dev-only failure text
+  (`FAILURE_MARKER`) and the corrupt row's text (`ROW_MARKER`).
+
+  **Expected results checked against the code**
+  - **Directory as `--db` (REP-08):** `openSqliteStorage` calls `openSync(path,
+  'a')` before SQLite, and that gives `EISDIR`. I reproduced it on this Mac.
+  GRADE-18 (`packages/cli/src/grade.test.ts:510-518`) already relies on the same
+  behaviour in CI, so it is stable.
+  - **`report --help=x` and `report --db` (ARGS-31):** both throw
+  `ERR_PARSE_ARGS_INVALID_OPTION_VALUE`, which maps to `an option is missing its
+  value or has an invalid one`. This matches ARGS-19 for `grade`.
+  - **`-m haiku`, `--model haiku`, `--limit 5` (ARGS-29):** strict `parseArgs`
+  fails at the option token before reaching the positional, so all give `unknown
+  option` (as ARGS-16 shows for `grade`).
+  - **Skipped-only store (REP-05):** `list()` returns one output, so the report
+  is printed, and `conditions()` writes `- Skipped Sessions (1): ...`. Not
+  empty, and the case is sound.
+  - **Corrupt row (REP-07):** `list()` throws a plain `Error` with no `code` or
+  `cause`, so the output is exactly `report failed (unknown)`. `list` throws
+  before anything is printed, so stdout is `''`.
+  - **Lock (REP-06):** the logic holds. Everything runs in one process, so the
+  lock row's pid is ours and still alive, and a third store's
+  `acquireGradingLock()` returns `false`. If `report` called
+  `releaseGradingLock`, the row would be deleted and the call would return
+  `true`.
+  - **Non-dev text (REP-04):** the default output has no `cannot_judge`
+  (`countsLine` drops it), no `Grader failed` and no `Grader Failures`. A
+  `grader_failed` result is never a problem, so no `cannot_judge` label shows up
+  in problem lines either. The `{ dev: true }` guard really does contain all
+  four strings. `` `grilling` `` appears under "Without problems".
+  - **Default path (REP-03):** `homedir()` follows the stubbed `HOME`, as
+  ARGS-01 already relies on.
+
+  **Red state and typecheck**
+  - Every new or changed case fails because `main` returns 2 with `unknown
+  command`, or because `USAGE` lacks the `report` line (ARGS-10). No case fails
+  for another reason.
+  - The rejection cases fail on the stderr check only; their "no file created"
+  checks pass both before and after.
+  - The six old `HELP_INPUTS` rows and ARGS-12/14 stay green.
+  - Typecheck passes:
+    - `toEqual`/`toMatchObject` are generic, with no narrowing on `'report'`.
+    - `@skill-scope/report` exports both functions, and the dependency plus
+  lockfile are in the test commit.
+    - The grader types come from an existing dependency.
+    - Nothing imports the stub.
+
+  **The test-writer's three decisions**
+  - REP-03 and REP-05 are sound. REP-05 catches an empty check written against
+  graded outputs instead of all outputs.
+  - REP-08 is acceptable. It overlaps with REP-07 for the "report failed"
+  wording but covers the "store could not be opened" path in cli.md 1.6 for
+  `report`.
+  - Leaving out near-miss names is sound: they would be green in the test
+  commit, and ARGS-12/14 already cover them.
+  - Leaving `main.test.ts` unchanged matches plan §1 and §5.
+
+  **Weakening**
+  No test is weakened. The ARGS-10 assertion that is dropped and ARGS-13 that is
+  removed both pinned the pre-#44 behaviour that this issue replaces. The scope
+  approves that, and the reason goes in the commit message.
+
+  **Findings**
+
+  1. **N1 (nit), test-cases.md "HELP_INPUTS" row `['report', '--db', 'x',
+  '--help']`.** The relative `x` resolves against the cwd, which is the repo
+  root. If an implementation opened the store before checking `--help`, ARGS-09
+  would create a stray file `x` in the repo. Nothing asserts it is absent, and
+  since `HELP_INPUTS` is a module-level array, a temp path cannot go in it. Fix:
+  either drop `--db` from that row (`['report', '-h']` and `['report',
+  '--help']` already cover help), or assert in ARGS-09 that `existsSync('x')` is
+  false for that row. Dropping the row is the KISS option.
+
+  2. **N2 (nit), test-cases.md `withProblem` fixture, reason `'Wrote code before
+  a *failing* test | <b>'`.** The list says these Markdown characters are
+  "escaped by the report". But REP-04 compares stdout with the same
+  `renderMarkdown` output, so escaping is never checked here (it is tested in
+  `packages/report`). Fix: use a plain reason and drop the claim, or remove the
+  parenthetical so nobody assumes escaping is checked by this test.
+
+  3. **N3 (nit), test-cases.md REP-01 and REP-05.** Two assertions add nothing
+  to the exact equality: "stdout does not contain `# Evaluation Results`"
+  (REP-01, stdout is exactly `EMPTY`) and "is not `EMPTY`" (REP-05, already
+  implied by `toContain('Skipped Sessions (1)')`). Fix: drop them.
+
+  Relevant files: `/Users/lyk/skill-scope/.feature/44/test-cases.md`,
+  `/Users/lyk/skill-scope/.feature/44/plan.md`,
+  `/Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts`,
+  `/Users/lyk/skill-scope/packages/report/src/markdown.ts`,
+  `/Users/lyk/skill-scope/packages/cli/src/args.test.ts`,
+  `/Users/lyk/skill-scope/packages/cli/src/grade.test.ts`.
+  ⎿  Resuming agent a000ad6
+
+⏺ Agent "Review test case list for 44" finished · 1m 42s
+
+⏺ The test case list review is in: nothing must-fix or should-fix, and three
+  small nits. The test-writer is applying them: dropping one redundant help row,
+  dropping a claim about escaping, and removing two redundant checks. When
+  that's done, I'll show you the list for approval.
+
+✻ Baked for 6s · done 12:23 PM
+
+› Message from test-writer
+  I applied all three nits to `/Users/lyk/skill-scope/.feature/44/test-cases.md`
+  and edited no other file.
+
+  - **N1:** I dropped the HELP_INPUTS row `['report', '--db', 'x', '--help']`.
+  Two rows are added now, `['report', '--help']` and `['report', '-h']`. The red
+  note says "two new rows" for ARGS-08 and ARGS-09, and the Counts table says
+  "2 new rows each". The ARGS-13 note now says `report --help` and `report -h`
+  are covered by the new HELP_INPUTS rows of ARGS-08/09.
+  - **N2:** The `withProblem` Skill `tdd` reason is now the plain `'Wrote code
+  before a failing test.'`. I removed the "escaped by the report" claim and
+  noted that escaping is tested in `packages/report`.
+  - **N3:** I removed the REP-01 check that stdout does not contain `#
+  Evaluation Results` and the REP-05 "is not `EMPTY`" check.
+
+  No other case, id or expected result changed.
+  ⎿  Resuming agent aeaa06c
+
+⏺ Agent "Test case list for issue 44" finished · 12s
+
+⏺ The three nits are applied, and the reviewer is checking the test case list
+  once more. When it comes back clean, I'll bring you the list to approve.
+
+✻ Cogitated for 5s · done 12:23 PM
+
+› Message from reviewer
+  Clean. I re-checked `/Users/lyk/skill-scope/.feature/44/test-cases.md` and N1
+  to N3 are fixed, with no new findings.
+
+  - **N1:** `HELP_INPUTS` now adds only `['report', '--help']` and `['report',
+  '-h']`. The red-state text for ARGS-08/09 now says "two new rows", and the
+  Counts table says "2 new rows each". The ARGS-13 note still maps all three
+  removed inputs (`report`, `report --db`, `report --help`) to ARGS-27, ARGS-28
+  and the new help rows.
+  - **N2:** the `withProblem` `tdd` reason is now `'Wrote code before a failing
+  test.'`, and the file says escaping is tested in `packages/report`. No other
+  place claims escaping is checked.
+  - **N3:** the `# Evaluation Results` not-contain check is gone from REP-01,
+  and the "is not `EMPTY`" check is gone from REP-05. REP-05 still asserts exact
+  equality with `expected()` plus `Skipped Sessions (1)`, so it still tells the
+  report apart from the empty message.
+
+  The rest of my first review still holds:
+  - Every acceptance criterion and every cli.md 5 row for `report` is covered.
+  - Each expected result matches the code, including `EISDIR` for a directory
+  `--db`, the missing-or-invalid-value problem for `--help=x`, and `report
+  failed (unknown)` for the corrupt row.
+  - Every new or changed case is red in the test commit only because `report` is
+  still an unknown command, or because `USAGE` has no `report` line (ARGS-10).
+  - Typecheck passes and no test is weakened.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Agent "Review test case list for 44" finished · 2m 15s
+
+⏺ The test case list for #44 is ready for your approval. A separate reviewer
+  passed it as clean after its three nits were fixed. The full list is in
+  .feature/44/test-cases.md.
+
+  Changes to the #43 tests in args.test.ts (the reason goes in the test(cli)
+  commit message):
+  - Help tests (ARGS-08/09): two inputs added, report --help and report -h. Both
+    must print the shared usage and exit 0.
+  - ARGS-10: the check that the usage leaves out report is replaced by a check
+    that it lists skill-scope report [--db <path>]. The test is renamed to
+    match.
+  - ARGS-13 ("report is an unknown command until #44"): removed. ARGS-27,
+    ARGS-28 and the new help inputs cover what it tested.
+
+  New cases in args.test.ts
+  - ARGS-27: plain report uses the default store path
+    ~/.skill-scope/skill-scope.db.
+  - ARGS-28: --db p and --db=p pass the path as given, absolute or relative.
+  - ARGS-29 to ARGS-33: these must exit 2, print the problem plus the usage,
+    create no database file, and never echo back what was typed:
+    - an option report doesn't take, such as --model haiku, --limit 5 or -m;
+    - an extra argument after report;
+    - --db with no value, or --help=x;
+    - an empty --db;
+    - --help --bogus, so --help can't be used to skip the option check.
+
+  New report.test.ts (runs the whole command, with a temporary home folder and
+  database)
+
+  ID: REP-01
+  Case: Empty store
+  Expected: Exit 0 and exactly No graded Sessions yet. Run "skill-scope grade"
+    first.
+  ────────────────────────────────────────
+  ID: REP-02
+  Case: Database file and its folder don't exist yet
+  Expected: Same message; the file is created
+  ────────────────────────────────────────
+  ID: REP-03
+  Case: No --db given
+  Expected: Same message; the database is created at the default path
+  ────────────────────────────────────────
+  ID: REP-04
+  Case: One Session graded with a problem, one where the Grader failed, one
+    skipped
+  Expected: Exit 0 and output exactly renderMarkdown(buildReport(list)). No
+    cannot_judge, "Grader failed" or "Grader Failures" text, which only the
+    developer view shows; a guard confirms that view does contain it
+  ────────────────────────────────────────
+  ID: REP-05
+  Case: Store with only a skipped Session
+  Expected: The report is printed, not the empty-store message
+  ────────────────────────────────────────
+  ID: REP-06
+  Case: Another store holds the grading lock
+  Expected: The report is printed with exit 0, and the lock is still held
+    afterwards
+  ────────────────────────────────────────
+  ID: REP-07
+  Case: A corrupt row next to a valid one
+  Expected: Exit 1 and only skill-scope: report failed (unknown); no row text
+    and no Session id in the output
+  ────────────────────────────────────────
+  ID: REP-08
+  Case: --db points to a folder, not a file
+  Expected: Exit 1 and skill-scope: report failed (EISDIR)
+
+  Some content is there on purpose to show what the report leaves out: a Skill
+  that wasn't relevant, an instruction that doesn't apply, and Grader-failure
+  text that must stay hidden.
+
+  All new and changed tests should fail in the test commit only because report
+  is still an unknown command or the usage doesn't list it yet, and typecheck
+  should still pass. Nothing has been run yet; that happens in step 6.
+
+  Do you approve the test case list? Once you do, I'll start the test files and
+  stub (step 6).
+
+✻ Cooked for 4m 43s · done 12:24 PM
+
+❯ Test case list approved; go on to the test files.                             
+
+⏺ test-writer(Write test files for issue 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ A test-writer is now writing the test files and the stub (step 6). This covers
+  adding the @skill-scope/report dependency and the lockfile update, the stub
+  report.ts, the new report.test.ts and the changes to args.test.ts. After that,
+  a separate reviewer checks the tests are red for the right reason (step 7).
+  Once the review is clean, I'll commit test(cli).
+
+✻ Cooked for 11s · done 12:25 PM
+
+› Message from test-writer
+  Step 6 for #44 is done. The tests and stub are written, and the red run is
+  clean: 29 tests fail, 110 pass in `packages/cli`. Every failure comes from
+  `report` still being an unknown command (exit 2, or USAGE has no report line).
+  None comes from imports, syntax or helpers. Nothing is committed.
+
+  **Checks**
+  - `pnpm typecheck`: passes.
+  - `pnpm lint`: passes.
+  - `pnpm format:check`: passes. Prettier left my files unchanged.
+
+  **Files changed (only these)**
+  - `/Users/lyk/skill-scope/packages/cli/package.json`: added
+  `"@skill-scope/report": "workspace:*"` between grader and session-reader.
+  - `/Users/lyk/skill-scope/pnpm-lock.yaml`: updated by `pnpm install` only (+3
+  lines, the cli link to `../report`). I did not edit or reformat it.
+  - `/Users/lyk/skill-scope/packages/cli/src/report.ts` (new): the stub, in the
+  #43 style:
+    `export async function runReportCommand(storage: SqliteStorage, io: CliIo):
+  Promise<number> { void storage; void io; throw new Error('not implemented');
+  }`
+  - `/Users/lyk/skill-scope/packages/cli/src/report.test.ts` (new): REP-01 to
+  REP-08, run through `main` only, with the setup, fixtures and markers from
+  test-cases.md.
+  - `/Users/lyk/skill-scope/packages/cli/src/args.test.ts`:
+    - `HELP_INPUTS` gained `['report','--help']` and `['report','-h']`. That is
+  two rows, as test-cases.md and your brief say; the plan's third row, `report
+  --db x --help`, is not in the approved list, so I left it out.
+    - ARGS-10 is renamed to "ARGS-10 USAGE lists grade, report and their
+  options, and ends with a newline". `not.toContain('report')` is replaced by
+  `toContain('skill-scope report [--db <path>]')`.
+    - ARGS-13 is removed.
+    - ARGS-27 to ARGS-33 are new. There is no `ReportArgs` import and no
+  narrowing on `kind === 'report'`; parsed results are checked with `toEqual`
+  only.
+    - ARGS-29 to ARGS-33 use one small local helper, `expectReportUsageError`,
+  inside their `describe`. It wraps the existing `expectUsageError` and also
+  checks that neither `<dir>/x.db` nor `<home>/.skill-scope` exists afterwards.
+  This goes against test-cases.md's "No new helper" line, though it does what
+  those cases ask; inlining the two `existsSync` checks in each case would
+  remove it if you want that.
+  - `args.ts` and `main.ts` are not changed.
+
+  **Red run (`pnpm exec vitest run packages/cli`): 2 files failed, 3 passed; 29
+  tests failed, 110 passed (139)**
+
+  | Test | Rows | Why it fails |
+  | ---- | ---- | ------------ |
+  | ARGS-08 `["report","--help"]`, `["report","-h"]` | 2 | got `{ kind:
+  'usage_error', … }` instead of `{ kind: 'help' }` |
+  | ARGS-09, same two inputs | 2 | `expected 2 to be +0` |
+  | ARGS-10 | 1 | USAGE does not contain `skill-scope report [--db <path>]` |
+  | ARGS-27 | 1 | got `usage_error` instead of `{ kind: 'report', … }` |
+  | ARGS-28 cases 0 to 3 | 4 | got `usage_error` instead of `{ kind: 'report', …
+  }` |
+  | ARGS-29 cases 0 to 3 | 4 | stderr is `unknown command`, expected `unknown
+  option` (exit 2 matches) |
+  | ARGS-30 cases 0 to 1 | 2 | stderr is `unknown command`, expected `unexpected
+  argument` |
+  | ARGS-31 `report --db`, `report --help=x` | 2 | stderr is `unknown command`,
+  expected `an option is missing its value or has an invalid one` |
+  | ARGS-32 `--db ''`, `--db=` | 2 | stderr is `unknown command`, expected `--db
+  must not be empty` |
+  | ARGS-33 | 1 | stderr is `unknown command`, expected `unknown option` |
+  | REP-01 to REP-06 | 6 | `expected 2 to be +0` |
+  | REP-07, REP-08 | 2 | `expected 2 to be 1` |
+
+  - The six old `HELP_INPUTS` rows still pass, as do ARGS-11, 12 and 14 to 26.
+  - All of `grade.test.ts`, `main.test.ts` and `bin.test.ts` pass.
+  - The stub never runs, because no test imports it.
+
+  **REP-04 and REP-05 checks the red run cannot reach**
+  Those tests stop at the exit-code check while red. So I ran the same fixtures
+  through `@skill-scope/report` in a script, without `main`:
+  - Without options, the Markdown has none of `cannot_judge`, `Grader failed`,
+  `Grader Failures` or the failure marker. With `{ dev: true }` it has all four,
+  so REP-04's fixture guard will hold.
+  - The Markdown starts with `# Evaluation Results\n` and contains `#### Problem
+  1`, `` `s-problem` ``, `` `s-failed` ``, `` `s-skipped` `` and `` `grilling`
+  ``.
+  - A skipped-only store renders `Skipped Sessions (1)`.
+
+  The script is at /private/tmp/claude-501/s/829158638110/scratchpad/guard.ts
+  and is not part of the repo.
+
+  **Coverage**
+  `pnpm test:unit` shows 2 files failed, 20 passed; 29 tests failed, 566 passed
+  (595). It exits non-zero because of those failures. No coverage threshold
+  error was printed in this red state, so there is no separate coverage failure
+  to report; I did not change anything to work around coverage.
+
+⏺ reviewer(Review test files for issue 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Write test files for issue 44" finished · 2m 18s
+
+⏺ The test files and stub are written, and a separate reviewer is now checking
+  them (step 7). The test-writer reports that typecheck, lint and format:check
+  pass, and that in packages/cli 29 tests fail and 110 pass. They report every
+  failure comes from report still being an unknown command, not from imports or
+  setup.
+
+  One small departure from the approved list: the parsing tests for rejected
+  report input share a short local helper, where the list said "no new helper".
+  The helper also checks that no database file is created. I've asked the
+  reviewer to judge whether to keep it or write those checks inline. Once the
+  review is clean, I'll commit test(cli).
+
+✻ Cogitated for 12s · done 12:27 PM
+
+› Message from reviewer
+  Test review for #44 (step 7). Verdict: the tests are clean. I found no
+  must-fix or should-fix issues, only three nits, none of which block the
+  `test(cli)` commit. I changed nothing in the working tree. The only files I
+  wrote were throwaway scripts in the scratchpad.
+
+  **Checks run**
+  - `pnpm exec vitest run packages/cli`: 29 failed, 110 passed. Each failure is
+  caused by `report` still being an unknown command, or by `USAGE` not having
+  the report line:
+    - ARGS-08 (2 new rows) get `{kind:'usage_error'}`.
+    - ARGS-09 (2 new rows) get "expected 2 to be +0".
+    - ARGS-10 fails because `USAGE` does not contain `skill-scope report [--db
+  <path>]`.
+    - ARGS-27 and ARGS-28 (×4) get `usage_error` instead of `report`.
+    - ARGS-29 to ARGS-33 get the stderr line `unknown command` where `unknown
+  option`, `unexpected argument`, the missing-value problem or `--db must not be
+  empty` is expected. Their exit code 2 already matches.
+    - REP-01 to REP-06 fail with "expected 2 to be +0"; REP-07 and REP-08 with
+  "expected 2 to be 1".
+    - No failure comes from an import, a syntax error or a helper. All #43
+  tests, including ARGS-12 and ARGS-14, stay green.
+  - `pnpm typecheck`, `pnpm lint` and `pnpm format:check` all pass.
+  - The parts of the tests that the red run never reaches still need to hold
+  once the feature is built. I checked them in a scratchpad script that calls
+  `@skill-scope/report` directly on the REP-04 and REP-05 fixtures:
+    - The dev render contains `cannot_judge`, `Grader failed`, `Grader Failures`
+  and the failure marker. The default render contains none of them.
+    - The default render contains `# Evaluation Results\n`, `#### Problem 1`, ``
+  `s-problem` ``, `` `s-failed` ``, `` `s-skipped` `` and `` `grilling` ``.
+    - The skipped-only render contains `Skipped Sessions (1)`.
+
+    So REP-04 and REP-05 can pass once `report` exists.
+  - REP-06's lock reasoning matches the store. `acquireGradingLock` returns
+  false while a row with a live pid exists. A release by `report` would delete
+  that row, and then the third store would get true.
+  - REP-08's `EISDIR` matches the code that `grade.test.ts` (line 517) already
+  uses for the same directory case.
+  - **Lockfile:** the `pnpm-lock.yaml` diff is 3 lines, only the `packages/cli`
+  importer entry for `@skill-scope/report` (`link:../report`). `package.json`
+  keeps alphabetical order.
+  - **Cleanup:** both files stub HOME, unstub it in `afterEach` and remove every
+  temp folder. `report.test.ts` also closes every helper store and ignores the
+  error from stores that are already closed. No `cli-report-*` or `cli-args-*`
+  folders were left in tmpdir after the run. `git status --untracked-files=all`
+  shows only the five expected files.
+  - **Faithfulness:**
+    - All of REP-01 to REP-08 and ARGS-27 to ARGS-33 are there with the right
+  IDs, setup, inputs and exact expected results. Nothing is missing and nothing
+  is extra.
+    - HELP_INPUTS gains exactly the 2 rows from test-cases.md. ARGS-10 is
+  renamed and its assertion swapped as approved. ARGS-13 is removed and its ID
+  is not reused.
+    - No other existing test is weakened.
+    - The stub in `report.ts` has the planned signature and the #43 `void`/throw
+  style. No test imports it.
+  - **Glossary:** the tests use the glossary terms. "could not judge" appears
+  only as a verb in fixture text, next to the `cannot_judge` domain value.
+
+  **The `expectReportUsageError` helper: acceptable, keep it.**
+  - It is local to the `report: rejected` describe and is 4 lines long. It wraps
+  `expectUsageError` and adds the "nothing opened" checks that test-cases.md
+  requires for every case in that section.
+  - Inlining would repeat the same two `existsSync` lines in five tests, which
+  is less simple than one named helper.
+  - It checks both paths (`<dir>/x.db` and `<home>/.skill-scope`) on every row,
+  while test-cases.md asks for one or the other depending on the row. That is a
+  little stronger than asked, still correct, and pins no implementation detail.
+  - The only cost is that it departs from the "No new helper" line in
+  test-cases.md. Mentioning it in the `test(cli)` commit body is enough.
+
+  **Findings (all nits)**
+  1. Nit, `packages/cli/src/report.test.ts:208-210`, `236-241` and `250-253`:
+  REP-04, REP-05 and REP-06 assert exit code, then stderr, then stdout.
+  test-cases.md says "exit code, then stdout, then stderr". The red message is
+  unaffected because the exit code comes first. Fix: swap the stdout and stderr
+  assertions in those three tests to match the list.
+  2. Nit, `packages/cli/src/args.test.ts:349` (ARGS-28) and `:363` (ARGS-29):
+  the cases are named `(case %#)`, so a failure only says "case 2" and not which
+  input failed. Fix: add a label as the first column, the way ARGS-02 does with
+  `%s`, for example `['separate absolute', ...]`, `['inline relative', ...]`,
+  `['grade option --model', ...]`, `['short -m', ...]`.
+  3. Nit, for information: `plan.md` §3 lists a third HELP_INPUTS row,
+  `['report', '--db', 'x', '--help']`, but test-cases.md (approved later) has
+  only 2 rows, and the test follows test-cases.md. No change is needed unless
+  the user wants that row back.
+
+  **Relevant files**
+  - /Users/lyk/skill-scope/packages/cli/src/report.test.ts
+  - /Users/lyk/skill-scope/packages/cli/src/report.ts
+  - /Users/lyk/skill-scope/packages/cli/src/args.test.ts
+  - /Users/lyk/skill-scope/packages/cli/package.json
+  - /Users/lyk/skill-scope/pnpm-lock.yaml
+  - /Users/lyk/skill-scope/.feature/44/test-cases.md
+  ⎿  Resuming agent a15f217
+
+⏺ Agent "Review test files for issue 44" finished · 1m 32s
+
+⏺ The test review came back clean, with three small nits:
+  - The reviewer approved keeping the shared helper for the rejected-input
+    tests.
+  - The test-writer is now fixing two of the nits: the order of the checks in
+    three report tests, and clearer names for the table-driven cases.
+  - The third nit needs nothing: it only notes that the plan had one extra help
+    input that the approved test list later dropped.
+
+  Once those two fixes are in and the tests still fail for the right reason,
+  I'll commit test(cli).
+
+✻ Cooked for 7s · done 12:29 PM
+
+› Message from test-writer
+  I applied both nits. The red run is unchanged: 29 failed, 110 passed, all for
+  the same reason as before (`report` is an unknown command, so exit 2, or USAGE
+  has no report line). `pnpm typecheck`, `pnpm lint` and `pnpm format:check`
+  pass. Nothing is committed.
+
+  1. **Assertion order** in
+  `/Users/lyk/skill-scope/packages/cli/src/report.test.ts`: REP-04, REP-05 and
+  REP-06 now check exit code, then stdout, then stderr. In REP-05, `const report
+  = await expected()` now comes before the stdout check.
+  2. **Test titles** in `/Users/lyk/skill-scope/packages/cli/src/args.test.ts`:
+  ARGS-28 and ARGS-29 now have a label as the first column and `(%s)` in the
+  title, as ARGS-02 does.
+     - ARGS-28: separate absolute, inline absolute, separate relative, inline
+  relative.
+     - ARGS-29: grade option --model, grade option --limit, unknown long option,
+  short -m.
+
+  The same tests fail as before; only the ARGS-28 and ARGS-29 titles changed.
+  Since each test's first assertion did not change, the failures are still
+  `expected 2 to be +0`, `expected 2 to be 1`, `usage_error` instead of help or
+  report, `unknown command` instead of the expected problem, or USAGE without
+  `skill-scope report [--db <path>]`.
+
+  ARGS-30 still uses `(case %#)` because the nit did not name it. I can label it
+  the same way if you want that.
+
+⏺ Bash(git status --short && pnpm typecheck >/dev/null 2>&1 && echo
+      TYPECHECK_OK; pnpm lint >/dev/null 2>&1 && echo LINT_OK; pnpm format:check
+      >/dev/null 2>&1 && echo…)
+  ⎿   M packages/cli/package.json
+      M packages/cli/src/args.test.ts
+      M pnpm-lock.yaml
+     … +8 lines (ctrl+o to expand)
+
+⏺ Bash(git log -1 --format=%B 2c49d43)  ⎿  test(cli): grade command tests and stub (#43)
+
+     Failing tests for skill-scope grade: argument parsing and checks,
+     … +5 lines (ctrl+o to expand)
+
+⏺ Agent "Write test files for issue 44" finished · 41s
+
+⏺ Bash(git add packages/cli/package.json pnpm-lock.yaml
+      packages/cli/src/report.ts packages/cli/src/report.test.ts
+      packages/cli/src/args.test.ts && git diff --cached -…)
+  ⎿   packages/cli/package.json       |   1 +
+      packages/cli/src/args.test.ts   |  91 +++++++++++--
+      packages/cli/src/report.test.ts | 286 +++++++++++++++++++++++++++++++
+     … +5 lines (ctrl+o to expand)
+
+⏺ Step 8: the implementer.
+
+⏺ implementer(Implement report command 44)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The tests are committed as a7d6c63 test(cli): report command tests and stub 
+  (#44). Before committing I re-ran the checks: typecheck, lint and format check
+  pass. In packages/cli, 29 tests fail and 110 pass, all failing because report
+  is still an unknown command or the usage doesn't list it. The commit message
+  gives the reason the #43 tests change.
+
+  An implementer is now writing report.ts, the report parsing in args.ts, the
+  routing in main.ts, the CLAUDE.md command line and the docs/tech/cli.md
+  cleanup (step 8). After that, a separate code reviewer and a security reviewer
+  check it before the feat(cli) commit.
+
+✻ Sautéed for 52s · done 12:30 PM
+
+› Message from implementer
+  The `report` command is implemented as the plan describes, and every
+  Definition of Done check passes. Nothing is committed and no test was changed.
+
+  **Files changed**
+  - `/Users/lyk/skill-scope/packages/cli/src/report.ts`:
+  `runReportCommand(storage, io)` calls `storage.list()`. If the store is empty
+  it prints `No graded Sessions yet. Run "skill-scope grade" first.\n`.
+  Otherwise it prints `renderMarkdown(buildReport(outputs))` with no options.
+  Both paths return 0. It takes no grading lock, does not use `io.steps` and
+  catches no errors.
+  - `/Users/lyk/skill-scope/packages/cli/src/args.ts`:
+    - Added `ReportArgs`, the `report` variant of `ParsedArgs` and
+  `REPORT_OPTIONS` (db, help/-h).
+    - Added a shared `parseProblem(error)` helper. Both the `grade` catch and
+  the new `report` catch use it.
+    - Added a `report` branch inside `parseCliArgs`. It does strict parsing,
+  then `help`, then rejects an empty `--db`, then falls back to
+  `defaultStorePath()`. There is no parseGrade/parseReport split.
+    - `USAGE` now has the report line and the "Options for report" block, and
+  its doc comment no longer says "Lists only `grade`". `grade` behaves the same
+  as before.
+  - `/Users/lyk/skill-scope/packages/cli/src/main.ts`: imports
+  `runReportCommand` and routes `report` in the same open / finally-close block
+  as `grade`. The fatal line is now `skill-scope: ${parsed.kind} failed
+  (<code>)`.
+  - `/Users/lyk/skill-scope/CLAUDE.md`: in Commands, added `pnpm skill-scope
+  report                 # prints the Evaluation Results in
+  ~/.skill-scope/skill-scope.db as Markdown` after the grade line. Its comment
+  starts in the same column as the neighbouring lines.
+  - `/Users/lyk/skill-scope/docs/tech/cli.md`: made exactly the plan §6 edits
+  and nothing else, without running Prettier:
+    - removed the (#44) markers in 1.2, 1.3 (code block, heading, "only `grade`
+  until #44"), 4.1, the 4.2 tree and the 5 table
+    - deleted the 1.7 bullet
+    - changed 1.8 to "#44 added …"
+    - rewrote the 4.2 package.json comment to list @skill-scope/report
+
+  **Definition of Done checks**
+  - `pnpm format:check`: "All matched files use Prettier code style!"
+  - `pnpm lint`: passed with no output.
+  - `pnpm typecheck`: passed in every package, including cli.
+  - `pnpm test:unit`: 22 test files and 595 tests passed. Coverage is 91.61%
+  statements, 87.9% branches, 92.69% functions and 92.31% lines, all above 70%.
+  `cli/src/args.ts` is at 100% lines with one uncovered branch, line 64, which
+  is the `|| 'invalid arguments'` fallback in `parseProblem`.
+  - `pnpm audit --audit-level high`: exit 0. It found 1 low and 2 moderate
+  issues and nothing high or critical.
+  - `grep -n "#44" docs/tech/cli.md`: one line is left, 1.8 line 125, "#44 added
+  the `report` command there." Plan §6 keeps it on purpose, in past tense. No
+  marker that the plan removes is left.
+
+  **Choices the plan left open**
+  - In the `report` branch of `parseCliArgs`, the parsed values go into a local
+  named `reportValues` so they don't clash with the `values` the `grade` path
+  uses further down. The usage errors there are inline `{ kind: 'usage_error',
+  problem }` objects, because the `usageError` helper is defined later, in the
+  grade path.
+  - The `CLAUDE.md` alignment: the comment begins after the same column as the
+  `grade` and `--help` lines.
+
+  **Security and benchmark**
+  - Security: the only model-written text printed is the report Markdown, which
+  `@skill-scope/report` escapes. A fatal error prints only the error code (a
+  corrupt row gives `report failed (unknown)`), never the message. Nothing goes
+  over the network.
+  - Benchmark: not needed. The Session Reader, the Grader and its prompts are
+  untouched, so Evaluation Results cannot change.
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ reviewer (Code review for issue 44)
+   └ security-reviewer (Security review for issue 44)
+
+⏺ Agent "Implement report command 44" finished · 1m 38s
+
+⏺ The report command is implemented, and two separate reviewers are now checking
+  it: one for code quality, one for security. The implementer reports that
+  format, lint, typecheck, all 595 unit tests (coverage about 92%) and pnpm 
+  audit pass, and that no test was changed. CLAUDE.md gains the pnpm skill-scope
+  report line, and docs/tech/cli.md no longer carries the "(#44)" notes. Once
+  both reviews are clean, I'll commit feat(cli).
+
+✻ Baked for 16s · done 12:32 PM
+
+› Message from security-reviewer
+  I found one should-fix and one nit. I found no must-fix issues. Error text,
+  row text, Session ids, paths and user input never reach stderr. Nothing in the
+  change uploads anything, the grading lock is untouched, and the dependency
+  change and audit are clean.
+
+  ## Findings
+
+  1. **should-fix**: terminal control characters in model-written text reach the
+  terminal unescaped.
+     - **Where:** /Users/lyk/skill-scope/packages/cli/src/report.ts:13 prints
+  the report. The cause is in
+  /Users/lyk/skill-scope/packages/report/src/markdown.ts:19-35, in `code()`,
+  `block()` and `prose()`.
+     - **Checklist item:** A05 Injection ("Session content passed to the Grader
+  is untrusted input (prompt injection)"), and the "No secrets or Session
+  content in logs, errors…" item.
+     - **Problem:** `prose()` escapes only Markdown characters
+  (``[\\`*_[\]<>&~$|]``) and turns line breaks into spaces. `code()` and
+  `block()` change nothing except backticks and line breaks. The Grader
+  validation (/Users/lyk/skill-scope/packages/grader/src/validate.ts:59) checks
+  only length. So ESC, C1 characters and other control characters in `reason`,
+  `cause`, `suggestion.change`/`reason`, `quote`, Skill names or Rule File paths
+  and Session ids are written raw to stdout. Before this change that text was
+  never printed to a terminal; `report` is the first place it is. Text injected
+  into a Session could steer the Grader into writing escape sequences, for
+  example:
+       - OSC 52, which writes to the user's clipboard;
+       - OSC 8, which creates a link that hides its real URL;
+       - cursor or erase sequences, which can hide or rewrite report lines.
+
+       docs/tech/cli.md 1.5 and 1.6 say the model text is "escaped by
+  `@skill-scope/report`", but that is only true for Markdown.
+     - **Fix:** in markdown.ts, strip or replace control characters before the
+  existing escaping in `code()`, `block()` and `prose()`. That means C0 except
+  `\n` and `\t` (`\x00-\x08\x0b\x0c\x0e-\x1f`), DEL and C1 (`\x7f-\x9f`), for
+  example as `�` or `\\x1b`-style text. Optionally also handle the bidi
+  overrides U+202A-U+202E and U+2066-U+2069. Add a test in report.test.ts (or in
+  markdown.test.ts) that seeds a `reason`, a `quote` and a Session id
+  containing `\x1b]52;c;...\x07` and `\x1b[2J`, and asserts that stdout has no
+  `\x1b`. Because this changes the report text, it follows the strict TDD order
+  (test commit first).
+
+  2. **nit**: the read-only `report` command creates and changes files.
+     - **Where:** /Users/lyk/skill-scope/packages/cli/src/main.ts:41 calls
+  `openSqliteStorage`
+  (/Users/lyk/skill-scope/packages/store/src/sqlite-storage.ts:32-38).
+     - **Checklist item:** A06 Insecure Design (safe defaults).
+     - **Problem:**
+       - A mistyped `--db` creates folders (mode 0700) and an empty SQLite file
+  (mode 0600) with the schema in it.
+       - An existing file at that path gets `chmod 0600`.
+       - An empty file there gets the schema written into it.
+
+       This is documented as intended in cli.md 1.5 and is limited to a path the
+  user typed themselves, so the risk is low.
+     - **Fix (optional, KISS allows leaving it):** for `report`, print the
+  empty-store message when the file does not exist, without opening the store,
+  or open SQLite read-only. Otherwise leave it as documented.
+
+  ## Checked and clean
+
+  - **Stdout and stderr:**
+    - A fatal error prints only `skill-scope: ${parsed.kind} failed
+  (${errorCode})`. `parsed.kind` is always `grade` or `report`, and `errorCode`
+  reads only a string `code`, else its `cause`'s `code`, never the message.
+    - The corrupt-row error message, which contains the Session id, is never
+  printed. REP-07 checks this with `ROW_MARKER`.
+    - The new `parseProblem` helper in args.ts returns fixed text and never
+  echoes the given value. An empty `--db` gives a fixed problem line.
+  - **Dev mode:** `renderMarkdown` is called with no options, so `dev=false`.
+  `cannot_judge`, "Grader failed" and the "Grader Failures" section are left
+  out, and REP-04 checks this with `FAILURE_MARKER`. The CLI has no `--dev`
+  option.
+  - **Network and upload:** report.ts, main.ts, args.ts and packages/report/src
+  make no network, `child_process` or upload calls.
+  - **SQL:** the store's queries are parameterized, and the report path adds no
+  SQL.
+  - **Grading lock:** `report` never calls `acquireGradingLock` or
+  `releaseGradingLock`. REP-06 checks that a lock held by another store stays
+  held.
+  - **Dependency:** `@skill-scope/report` is `workspace:*`, a local link, so no
+  registry package is added. The 3-line pnpm-lock.yaml change is only that
+  `link:../report` importer entry, and `@skill-scope/report` depends only on
+  `@skill-scope/grader` (also a workspace package).
+  - **`pnpm audit --audit-level high`:** 1 low and 2 moderate, no high or
+  critical.
+  - **Tests:** /Users/lyk/skill-scope/packages/cli/src/report.test.ts uses
+  temporary folders and stubs `HOME`, so it never touches the real
+  `~/.skill-scope`. Its fixtures are made up, with no real Session content and
+  no secrets.
+  - **Docs:** the CLAUDE.md and docs/tech/cli.md changes only describe the
+  command, apart from the escaping claim noted in finding 1.
+
+⏺ The security review is in, and one finding needs your decision. I'll bring it
+  to you together with the code review result, which is still running.
+
+  Should-fix: terminal control characters in the report.
+  - What happens: @skill-scope/report escapes Markdown characters but not
+    control characters. So an escape sequence in model-written text would go
+    straight to the user's terminal.
+  - Which text: a reason, a quote, a suggestion, a Skill name or a Session id.
+  - Why it matters: text injected into a Session could steer the Grader into
+    writing such sequences. They could write to the clipboard (OSC 52), create
+    links that hide their real URL, or erase report lines.
+  - What's new in #44: report is the first command that prints this text to a
+    terminal.
+  - Fix: strip control characters in packages/report/src/markdown.ts.
+  - Scope: that file is in packages/report, which the scope for #44 rules out.
+
+  Nit, no change planned: report creates the database file if it's missing. That
+  is the documented design in cli.md 1.5, so I'll leave it.
+
+  Everything else in the security review is clean:
+  - Only error codes are printed, never messages, row text, Session ids or
+    input.
+  - There is no network or upload path, and the grading lock is untouched.
+  - The dependency is a local workspace link.
+  - pnpm audit finds nothing high or critical.
+
+✻ Sautéed for 6s · done 12:33 PM
+
+⏺ Agent "Security review for issue 44" finished · 51s
+
+› Message from reviewer
+  Step 8 code review for #44 (`report` command): clean. There are no must-fix or
+  should-fix findings. One nit is below; it is optional and is the only
+  refactor I would consider.
+
+  **Checks (run from /Users/lyk/skill-scope, working tree unchanged)**
+  - `pnpm format:check`, `pnpm lint` and `pnpm typecheck` pass.
+  - `pnpm test:unit`: 22 files and 595 tests pass. Coverage is 91.61%
+  statements, 87.9% branches, 92.69% functions and 92.31% lines, all above 70%.
+  - `git diff a7d6c63 --stat -- '*.test.ts'` is empty, so no test file changed
+  since the test commit. `package.json` and `pnpm-lock.yaml` are also unchanged
+  since a7d6c63, so the dependency stayed in the test commit as planned.
+
+  **Checked against plan §2 and §6, docs/tech/cli.md 1.3, 1.5 and 1.6, and
+  scope.md**
+  - `/Users/lyk/skill-scope/packages/cli/src/report.ts` matches the plan
+  exactly:
+    - It reads `list()`. When the store is empty it prints the fixed message and
+  returns 0; otherwise it prints `renderMarkdown(buildReport(outputs))` and
+  returns 0.
+    - `renderMarkdown` is called without options.
+    - It takes no grading lock, does not use `io.steps`, does not catch errors
+  and has no unused `ReportArgs` parameter.
+  - `/Users/lyk/skill-scope/packages/cli/src/main.ts:41-51`:
+    - The store is opened once, and `finally` always closes it, including when
+  the command throws.
+    - `grade` still goes to `runGradeCommand` with the same arguments.
+    - The fatal message `skill-scope: ${parsed.kind} failed (...)` gives the
+  unchanged `grade failed` for `grade` and `report failed` for `report`. It
+  prints only `errorCode`, never the error message, so a corrupt row prints
+  `(unknown)` and no Session id.
+  - `/Users/lyk/skill-scope/packages/cli/src/args.ts`:
+    - `ReportArgs`, the `ParsedArgs` variant, `REPORT_OPTIONS` and `USAGE` match
+  the plan text, and the doc comment no longer says "Lists only `grade`".
+    - The new `parseProblem` helper is the old inline `grade` code moved as is,
+  so `grade` messages and behaviour are unchanged.
+    - The report rules are in the planned order: strict parse, then help, then
+  empty `--db`, then the default path.
+    - The plan rules out a `parseGrade` / `parseReport` split in the feat
+  commit, and the implementation follows that.
+  - `/Users/lyk/skill-scope/CLAUDE.md:76` adds the single planned Commands line,
+  with the comment aligned to the lines around it.
+  - `/Users/lyk/skill-scope/docs/tech/cli.md` has exactly the plan §6 edits:
+    - The "(#44)" markers are gone from 1.2, the 1.3 code block, the 1.3
+  heading, 4.1, the 4.2 tree and the 5 table.
+    - The "(only `grade` until #44)" text is dropped, and the 1.7 bullet is
+  deleted.
+    - 1.8 is in the past tense.
+    - The 4.2 `package.json` comment has the planned wording.
+    - Nothing else in docs/ was reformatted, and no "#44" or "until #44" text is
+  left apart from the 1.8 history note.
+  - Glossary terms are used throughout ("Sessions", "Evaluation Results").
+  - KISS/YAGNI: there is no unneeded code, and the security checklist is met
+  (error messages are never printed and the report text is escaped by
+  `@skill-scope/report`).
+
+  **Findings**
+
+  1. nit, optional refactor.
+  `/Users/lyk/skill-scope/packages/cli/src/args.ts:79-94` and `:110`.
+     - **Problem:** the `report` branch is readable but slightly uneven next to
+  the `grade` code below it. It uses `reportValues` instead of `values`, and
+  builds its `usage_error` objects inline at `:89` and `:92`, because
+  `usageError` is a local const only defined at `:110`.
+     - **Fix:** move `usageError` to module scope as a plain function next to
+  `parseProblem`, for example `function usageError(problem: string): ParsedArgs
+  { return { kind: 'usage_error', problem }; }`. Then use it in both branches,
+  including the two catch blocks, the `missing command` check and the `unknown
+  command` check.
+     - **Optional further step:** move the report branch into a small
+  `parseReport(rest: string[]): ParsedArgs` so the name `values` can be reused.
+     - Neither change alters behaviour. If you do it, put it in a separate
+  `refactor(cli): ... (#44)` commit as plan §5.3 allows. It is fine to skip it:
+  the current code is correct and short.
+
+⏺ Answered Claude's questions:
+  ⎿  · Security should-fix for #44: @skill-scope/report escapes Markdown but not
+     terminal control characters, and `skill-scope report` is the first command
+     that prints model-written text (reasons, quotes, Session ids) to a 
+     terminal. An injected Session could steer the Grader into writing escape 
+     sequences such as OSC 52, which writes to the clipboard, or sequences that 
+     erase lines. The fix is in packages/report/src/markdown.ts, which the #44 
+     scope rules out. How should it be handled? → Follow-up issue (Recommended)
+     · The code review is clean, with one optional nit: in args.ts, move 
+     `usageError` to module scope so that the `report` branch and the `grade` 
+     code both use it, as a separate refactor(cli) commit. No behaviour changes.
+     Do it? → Do the refactor
+
+⏺ Agent "Code review for issue 44" finished · 1m 10s
+
+⏺ Bash(git status --short && git add packages/cli/src/report.ts
+      packages/cli/src/args.ts packages/cli/src/main.ts CLAUDE.md
+      docs/tech/cli.md && git diff --cached --sta…)
+  ⎿   M CLAUDE.md
+      M docs/tech/cli.md
+      M packages/cli/src/args.ts
+     … +10 lines (ctrl+o to expand)
+  ⎿  Resuming agent a42751e
+
+⏺ Bash(gh label list --limit 50 | cut -f1 | tr '\n' ' '; echo; grep -n "escaped"
+      docs/tech/cli.md)
+  ⎿  accessibility bug documentation duplicate enhancement good first issue
+      help wanted invalid question wontfix area:core area:db area:runner ar
+     ea:web chore dependencies docs feature javascript priority:high priori
+     … +6 lines (ctrl+o to expand)
+
+⏺ Bash(gh issue create --title "fix(report): strip terminal control characters
+      from model-written text" --label bug --label priority:high --label size:S
+      --body-file -…)
+  ⎿  https://github.com/yike2/skill-scope/issues/53
+  ⎿  (another command ran in this repository at the same time; a change 
+     made by either may show under either result)
+
+⏺ I committed ce31d43 feat(cli): report command (#44) and opened the follow-up
+  issue #53 for control characters (labels: bug, priority:high, size:S). Now the
+  implementer is doing the usageError refactor, and a reviewer will check it
+  before the refactor(cli) commit.
+
+✻ Baked for 34s · done 12:46 PM
+
+› Message from implementer
+  The `usageError` refactor is done in
+  `/Users/lyk/skill-scope/packages/cli/src/args.ts`, the only file changed, and
+  the four checks pass. Nothing is committed, and no behaviour or test changed.
+
+  **Diff summary** (9 insertions, 6 deletions):
+  - Added `function usageError(problem: string): ParsedArgs { return { kind:
+  'usage_error', problem }; }` at module scope, right after `parseProblem`.
+  - Removed the local arrow `const usageError = ...` from the `grade` path of
+  `parseCliArgs`.
+  - Every place that built a `{ kind: 'usage_error', problem }` object now calls
+  `usageError(...)`:
+    - the `missing command` and `unknown command` returns
+    - both catch blocks, as `usageError(parseProblem(error))`
+    - the report branch's `--db must not be empty` return (now at line 96)
+  - The report branch's catch was one of the inline objects you listed (old
+  :89). It is covered by the catch-block item above.
+  - The only `{ kind: 'usage_error', ... }` objects left are inside `usageError`
+  itself and in the `ParsedArgs` type.
+  - There is still no parseGrade/parseReport split, and `reportValues` is
+  unchanged.
+
+  **Checks**
+  - `pnpm format:check`: "All matched files use Prettier code style!"
+  - `pnpm lint`: passed with no output.
+  - `pnpm typecheck`: passed.
+  - `pnpm test:unit`: 22 test files and 595 tests passed. Coverage is 91.6%
+  statements, 87.9% branches, 92.69% functions and 92.31% lines, all above 70%.
+  ⎿  Resuming agent abde152
+
+⏺ Agent "Implement report command 44" finished · 53s
+
+⏺ The usageError refactor is done; only packages/cli/src/args.ts changed. The
+  implementer reports that format, lint, typecheck and all 595 tests pass
+  (coverage about 92%). The code reviewer is checking the refactor now. Once
+  it's clean, I'll commit refactor(cli).
+
+✻ Worked for 4s · done 12:47 PM
+
+› Message from reviewer
+  Review of the uncommitted `usageError` refactor in
+  `/Users/lyk/skill-scope/packages/cli/src/args.ts`, on top of ce31d43: clean.
+  No must-fix or should-fix findings.
+
+  - **Behaviour is identical.** `usageError(problem)` returns the same `{ kind:
+  'usage_error', problem }` object as the local const it replaces. Every return
+  that changed (`missing command`, `unknown command`, the two catch blocks and
+  the empty report `--db`) produces the same problem text as before. The `grade`
+  value checks still call `usageError` with the same messages. The order of the
+  checks is unchanged.
+  - **No tests touched.** `git status --short` shows only
+  `packages/cli/src/args.ts` modified, and `git diff a7d6c63 --stat --
+  '*.test.ts'` is empty.
+  - **All checks pass.**
+    - `pnpm format:check`, `pnpm lint` and `pnpm typecheck` pass.
+    - `pnpm test:unit`: 22 files and 595 tests pass.
+    - Coverage is 91.6% statements, 87.9% branches, 92.69% functions and 92.31%
+  lines, all at least 70%.
+  - **Scope is as described.** There is no `parseGrade` / `parseReport` split,
+  and `reportValues` is kept.
+
+  One optional nit, no action needed: the new `usageError` at `args.ts:67` has
+  no one-line doc comment, while its neighbours `parseProblem` and `toInteger`
+  have one. For example: `/** A usage error with a fixed problem; never the
+  given text. */`.
+
+  This refactor is ready to commit as `refactor(cli): ... (#44)`.
+
+⏺ Bash(git add packages/cli/src/args.ts && git diff --cached --stat && git
+      commit -q -F - <<'EOF'
+      refactor(cli): shared usageError helper in args (#44)…)  ⎿   packages/cli/src/args.ts | 15 +++++++++------
+      1 file changed, 9 insertions(+), 6 deletions(-)
+     c158ad3 refactor(cli): shared usageError helper in args (#44)
+     … +11 lines (ctrl+o to expand)
+
+⏺ Agent "Code review for issue 44" finished · 45s
+
+⏺ The skill-scope report command (#44) is built and committed on
+  feat/44-report-command. Every local Definition of Done check passes; nothing
+  is pushed yet.
+
+  Commits
+  - a7d6c63 test(cli): report command tests and stub (#44): the failing tests,
+    the stub and the @skill-scope/report dependency. The message explains why
+    the #43 tests that treated report as an unknown command changed.
+  - ce31d43 feat(cli): report command (#44): the command, the report parsing and
+    usage text, the routing in main.ts, the new CLAUDE.md line, and the "(#44)"
+    notes removed from docs/tech/cli.md.
+  - c158ad3 refactor(cli): shared usageError helper in args (#44): the refactor
+    you approved.
+
+  Checks (I re-ran them on the final commit)
+
+  ┌──────────────────────┬──────────────────────────────────────────────────┐
+  │        Check         │                      Result                      │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ format:check, lint,  │ pass                                             │
+  │ typecheck            │                                                  │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │                      │ 595 of 595 tests pass; coverage 91.6%            │
+  │ test:unit            │ statements, 87.9% branches, 92.69% functions,    │
+  │                      │ 92.31% lines                                     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ pnpm audit           │ exit 0 (1 low and 2 moderate issues, nothing     │
+  │ --audit-level high   │ high)                                            │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Code review          │ clean                                            │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Security review      │ one should-fix, moved to follow-up issue #53 as  │
+  │                      │ you chose                                        │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ Benchmark            │ not needed: the Session Reader and the Grader    │
+  │                      │ are untouched                                    │
+  └──────────────────────┴──────────────────────────────────────────────────┘
+
+  The code reviewer also suggested a one-line doc comment on usageError. It was
+  optional, and I left it out.
+
+  Follow-up issue: I opened #53, "fix(report): strip terminal control characters
+  from model-written text" (labels: bug, priority:high, size:S).
+  docs/tech/cli.md 1.6 still says the report text is "escaped by
+  @skill-scope/report". That is only true for Markdown, and #53 includes
+  correcting it.
+
+  Still needs you: pushing the branch, and opening the PR with --base 
+  feat/43-grade-command once you say go. The PR's Out of scope section will name
+  #53. CI can only go green after the push.
+
+✻ Baked for 24m 47s · done 12:49 PM
+
+❯ Push the branch. Then, before gh pr create:                                   
+  1. Update issue #53: title "fix(cli): strip terminal control characters from  
+  printed output",                                                              
+     milestone "Sprint 1". In the body, say the fix goes at the CLI's output    
+  boundary                                                                      
+     (the stdout/stderr writers in packages/cli), so packages/report stays      
+  unchanged: Markdown                                                           
+     from @skill-scope/report may later go to other targets such as the web UI, 
+  which need                                                                    
+     different escaping. Stripping there also covers the Session ids and paths  
+  that grade prints                                                             
+     (the #43 security nit). Keep \n and \t; strip other C0 and C1 control      
+  characters, including                                                         
+     ESC. Keep the docs/tech/cli.md 1.6 "escaped" correction in it. Show me the 
+  new body before                                                               
+     running gh issue edit.                                                     
+  2. Show me the full PR title and body. Use --base feat/43-grade-command, end  
+  with "Closes #44",                                                            
+     no "Generated with Claude Code" line. Out of scope names #53 as above. AI  
+  Disclosure: Tool                                                              
+     names the /feature skill and its subagents; Human review lists my          
+  decisions (follow-up issue                                                    
+     for control characters at the CLI layer, doing the usageError refactor).   
+
+⏺ Bash(git push 2>&1 | tail -3; git status -sb | head -1; gh api
+      repos/yike2/skill-scope/milestones --jq '.[].title'; grep -n
+      "stdout\|stderr" packages/cli/src/bin.ts…)
+  ⎿  To https://github.com/yike2/skill-scope.git
+        c2312b6..c158ad3  feat/44-report-command -> feat/44-report-command
+     ## feat/44-report-command...origin/feat/44-report-command
+     … +13 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ The branch is pushed: c2312b6..c158ad3 feat/44-report-command. I haven't
+  edited issue #53 or created the PR yet; both drafts are below for you to
+  check.
+
+  1. Issue #53: new title and body
+
+  Title: fix(cli): strip terminal control characters from printed output
+  Milestone: Sprint 1. The labels stay as they are (bug, priority:high, size:S).
+
+  ## Problem
+  `skill-scope` writes text it did not write itself to the terminal without
+  removing terminal control characters:
+  - `report` (#44) prints `renderMarkdown(buildReport(outputs))`. This includes
+  model-written text (a `reason`, `cause`, suggestion or `quote`) and names
+  taken from the Session (Skill names, Rule File paths, Session ids).
+  `@skill-scope/report` escapes only Markdown characters, backticks and line
+  breaks. The Grader output is checked only for length
+  (`packages/grader/src/validate.ts`).
+  - `grade` (#43) prints Session ids and paths in its summary and warnings (the
+  #43 security nit).
+
+  Text injected into a Session could steer the Grader into writing escape
+  sequences. Examples are OSC 52 (writes the clipboard), OSC 8 (links that hide
+  their target) and cursor or erase sequences that hide or rewrite lines. This
+  was found by the security review of #44 (OWASP A05 Injection in
+  `docs/dev/security.md`).
+
+  ## Approach
+  Fix it at the CLI's output boundary: the stdout/stderr writers in
+  `packages/cli` (`CliIo` as wired in `bin.ts`). `packages/report` stays
+  unchanged. Markdown from `@skill-scope/report` may later go to other targets,
+  such as the web UI, which need different escaping, so terminal escaping
+  belongs to the terminal writer. Stripping at the writers covers everything the
+  CLI prints, including the Session ids and paths that `grade` prints.
+
+  ## Acceptance criteria
+  - [ ] Everything the CLI writes to stdout or stderr keeps `\n` and `\t` and
+  has every other C0 control character (`\x00-\x08`, `\x0b`, `\x0c`,
+  `\x0e-\x1f`, including ESC `\x1b`), DEL `\x7f` and every C1 control character
+  (`\x80-\x9f`) removed
+  - [ ] Tests seed a `reason`, a `quote` and a Session id containing
+  `\x1b]52;c;...\x07` and `\x1b[2J`, run `report` and `grade` through the CLI,
+  and check that the output has no control characters other than `\n` and `\t`;
+  plain text and the Markdown escaping are unchanged
+  - [ ] `packages/report` is not changed
+  - [ ] `docs/tech/cli.md` 1.6 is corrected: it says the `report` Markdown is
+  "escaped by `@skill-scope/report`", which is true only for Markdown; it should
+  say that the CLI strips control characters from all of its output
+
+  ## Notes
+  This changes only printed text, not Evaluation Results, so no benchmark is
+  needed.
+
+  Follow-up of #44.
+
+  2. The PR
+
+  Command: gh pr create --base feat/43-grade-command --head 
+  feat/44-report-command
+
+  Title: feat(cli): report command (#44)
+
+  Body:
+  ## Summary
+
+  Adds `skill-scope report [--db <path>]`. It reads every stored output from the
+  local store with `list()` and prints `renderMarkdown(buildReport(outputs))`
+  (no options, so no dev mode) as Markdown. If no Session has been graded yet,
+  it prints `No graded Sessions yet. Run "skill-scope grade" first.` instead.
+  The command:
+  - does not take the grading lock, so it works while a grading run is going;
+  - runs through the same open/close block in `main` as `grade`;
+  - on a fatal error prints only `skill-scope: report failed (<code>)`, never
+  the error message;
+  - shares `--help` with `grade`: one usage text that lists both commands.
+
+  The design follows `docs/tech/cli.md` (1.3, 1.5, 1.6, 3, 4, 5). This PR is
+  stacked on #52 (`feat/43-grade-command`).
+
+  ## Commits
+
+  - `a7d6c63` test(cli): report command tests and stub (#44). Also changes the
+  #43 tests that expected `report` to be an unknown command; the commit message
+  gives the reason.
+  - `ce31d43` feat(cli): report command (#44). Also adds the `pnpm skill-scope
+  report` command to CLAUDE.md and removes the "(#44)" markers from
+  `docs/tech/cli.md`.
+  - `c158ad3` refactor(cli): shared usageError helper in args (#44)
+
+  ## Checks
+
+  - format:check, lint, typecheck: pass
+  - test:unit: 595/595 pass; coverage 91.6% statements, 87.9% branches, 92.69%
+  functions, 92.31% lines
+  - pnpm audit --audit-level high: no high or critical issues (1 low, 2
+  moderate)
+  - Security checklist (`docs/dev/security.md`): reviewed. Only error codes are
+  printed, nothing is uploaded and the grading lock is untouched. One
+  should-fix, control characters in printed text, is moved to #53.
+  - Benchmark: not run; the Session Reader and the Grader are untouched, so
+  Evaluation Results cannot change.
+
+  ## Out of scope
+
+  - #53: stripping terminal control characters from everything the CLI prints.
+  The fix goes at the CLI's stdout/stderr writers, so `packages/report` stays
+  unchanged for other output targets such as the web UI. It also covers the
+  Session ids and paths that `grade` prints, and corrects the "escaped" wording
+  in `docs/tech/cli.md` 1.6.
+  - Any change to `packages/report`, `packages/store`, `packages/core` or the
+  Grader.
+  - New report options or formats.
+
+  ## AI Disclosure
+
+  - Tool: Claude Code (Claude Opus 5.5), with the `/feature` skill and its
+  subagents: planner, test-writer, implementer, reviewer and security-reviewer
+  - Approx. % AI-generated: ~95%
+  - Human review:
+    - approved the plan and the test case list;
+    - confirmed that `report --help` prints the shared usage and that a corrupt
+  row gives `report failed (unknown)`;
+    - decided to move control characters to follow-up issue #53, fixed at the
+  CLI layer;
+    - decided to do the `usageError` refactor.
+
+  Closes #44
+
+  Before I continue, please check these:
+  - The ~95% AI-generated figure is my estimate. Change it if you see it
+    differently.
+  - Your review steps: I listed the plan and test-list approvals and the two
+    confirmations along with your two decisions. Say if you want only the two
+    decisions.
+
+  Once you approve, I'll run gh issue edit 53 with this title, milestone and
+  body, then gh pr create.
+
+✻ Cogitated for 29s · done 12:51 PM
+
+❯ PR body: approved as is, keep ~95% and the full Human review list.            
+  Issue #53, two changes, then run gh issue edit 53 and gh pr create:           
+  1. In Approach and the first acceptance criterion, put the stripping in main: 
+  main wraps the                                                                
+     io.stdout and io.stderr it is given, so every write goes through it and    
+  the tests that call                                                           
+     main cover it. bin.ts stays as it is.                                      
+  2. Follow the repo's issue format: add "## User story" at the top ("As a      
+  developer using Skill                                                         
+     Scope, I want the CLI to strip terminal control characters from everything 
+  it prints, so                                                                 
+     that text from a Session or the Grader cannot run escape sequences in my   
+  terminal.") and                                                               
+     "## Estimate" at the end ("1 point"). Keep the Problem section as context. 
+
+⏺ Bash(S=/private/tmp/claude-501/s/829158638110/scratchpad && cat >
+      $S/issue53.md <<'EOF'
+      ## User story…)
+  ⎿  https://github.com/yike2/skill-scope/issues/53
+     {
+       "labels": [
+     … +8 lines (ctrl+o to expand)
+
+⏺ Bash(S=/private/tmp/claude-501/s/829158638110/scratchpad && cat > $S/pr44.md
+      <<'EOF'
+      ## Summary…)
+  ⎿  https://github.com/yike2/skill-scope/pull/54
+     hint: if you need to wait for this pull request to be reviewed, merged
+     , or closed before continuing, use this instead of polling:
+     … +11 lines (ctrl+o to expand)
+
+⏺ Bash(gh pr checks 54 2>&1 | head)
+  ⎿  no checks reported on the 'feat/44-report-command' branch
+
+⏺ Bash(sed -n '1,15p' .github/workflows/ci.yml)
+  ⎿  name: CI
+
+     on:
+     … +13 lines (ctrl+o to expand)
+
+⏺ Bash(gh pr checks 54 2>&1 | head; gh run list --branch feat/44-report-command
+      --limit 3)
+  ⎿  Format, lint, typecheck, test, audit    pending 0
+     https://github.com/yike2/s
+     kill-scope/actions/runs/48123487051/job/147680126694
+     queued          feat(cli): report command (#44) CI
+     feat/44-report-command  pull_requ
+     est     48123487051     6s      2026-12-08T17:52:35Z
+
+⏺ I've updated issue #53 and opened the PR; CI is now running on it.
+
+  - Issue #53: the title is now "fix(cli): strip terminal control characters
+    from printed output" and it's in the Sprint 1 milestone. The body has your
+    two changes:
+    - A User story at the top and "1 point" under Estimate at the end, with
+      Problem kept as context.
+    - Approach and the first acceptance criterion put the stripping in main: it
+      wraps the io.stdout and io.stderr it is given, and bin.ts stays as it is.
+  - PR #54: https://github.com/yike2/skill-scope/pull/54, opened against
+    feat/43-grade-command with the body you approved, ending in "Closes #44".
+    - Its Out of scope line still says the fix goes at "the CLI's stdout/stderr
+      writers", wording written before you moved it into main. It isn't wrong,
+      but I can change it to say main if you want them to match.
+  - CI: the "Format, lint, typecheck, test, audit" job is queued and hasn't
+    reported a result yet.
+
+  Merging stays with you. Because #54 is stacked on #52, #52 should be merged
+  first.
+
+✻ Sautéed for 38s · done 12:52 PM
