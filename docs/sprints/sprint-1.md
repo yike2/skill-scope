@@ -102,12 +102,13 @@ Async standups are posted in [GitHub Discussions](https://github.com/yike2/skill
 
 **What went well**
 
-- _To be added by Zhimin Gan._
+- **A good start for both of us.** The monorepo (#1), CLAUDE.md and the shared Claude Code settings (#2) and the first CI pipeline (#3) were ready on the first day, so every later change already had lint, typecheck, tests and audit.
+- **Security in the CLI.** Removing terminal control characters from the CLI output (#53) fixed a terminal injection problem early.
 
 **What could be better**
 
-- _To be added by Zhimin Gan._
+- **Large pull requests.** The store and CLI changes (#41–#44) came in big pull requests, so it was hard to review them together.
 
 **Suggestions for Sprint 2**
 
-- _To be added by Zhimin Gan._
+- Split the work into smaller pull requests.
