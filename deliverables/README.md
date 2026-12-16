@@ -13,7 +13,7 @@
 ## Claude Code evidence
 
 - Session logs: [evidence/](evidence/)
-- Auto-memory: _to be added_
+- Auto-memory: [evidence/auto-memory/](evidence/auto-memory/), a feedback memory Claude Code saved after it proposed commit titles over our 72-character limit (copied from `~/.claude/projects/<project>/memory/`)
 - Skill iterated from v1 to v2: [history of the web-design skill](https://github.com/yike2/skill-scope/commits/main/.claude/skills/web-design)
 - Parallel worktrees: the WebSocket server (#88) and the runtime daemon (#89) were built at the same time in two worktrees (PRs #99 and #100)
 - Writer/reviewer with C.L.E.A.R. and AI disclosure: every pull request, for example #99 and #122
