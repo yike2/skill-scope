@@ -11,6 +11,15 @@
 - Project board (issues by sprint and status): https://github.com/users/Pha-e-thon/projects/3
 - Async standups: [GitHub Discussions](https://github.com/yike2/skill-scope/discussions)
 
+## Demo account
+
+The demo account shows an example of the grading results on the web page. Log in at https://skill-scope.94.72.126.118.sslip.io/login:
+
+- Email: `demo@skill-scope.dev`
+- Password: `SkillScope-Demo-2026`
+
+It holds example Evaluation Results from three machines (and one revoked one) over several days. The account is shared and public: do not connect your own machine to it or upload your own results.
+
 ## Claude Code evidence
 
 - Session logs: [evidence/](evidence/)
